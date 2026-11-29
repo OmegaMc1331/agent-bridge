@@ -29,7 +29,7 @@ Agents are ordinary command-line programs. Agent Bridge starts each one in its o
 | `bridge-storage` | SQLite through SQLx: migrations, projects, profiles, sessions, terminal snapshots, workspace state, browser sessions. |
 | `bridge-git` | A hardened wrapper around the `git` command line for inspecting repositories and cloning. |
 | `bridge-daemon` | The Axum server: REST API, WebSocket endpoints, authentication, the security middleware, embedded web assets, session supervision, single-instance lock and discovery file. |
-| `bridge-cli` | The `agent-bridge` binary: command-line parsing, daemon discovery, detached start-up, readiness handshake, stop, status and the browser sign-in link. |
+| `bridge-cli` (package `agent-bridge`) | The `agent-bridge` binary: command-line parsing, daemon discovery, detached start-up, readiness handshake, stop, status and the browser sign-in link. |
 | `bridge-fixture` | A small terminal program used by the tests (echo, colours, alternate screen, floods, process trees, ignoring hang-ups, …). Never shipped. |
 
 The web interface lives in `web/` (React, TypeScript, Vite, Tailwind, xterm.js). `npm run build` writes `web/dist`, which `rust-embed` compiles into the daemon. In debug builds the files are read from disk, so a rebuilt frontend is picked up without recompiling Rust.

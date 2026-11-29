@@ -88,7 +88,7 @@ All endpoints are under `/api/v1`, take and return JSON, and require a token exc
 
 | Method and path | Purpose |
 |---|---|
-| `GET /health` | Liveness (`{"status":"ok"}`). |
+| `GET /health` | Liveness (`{"service":"agent-bridge","status":"ok"}`). |
 | `POST /auth/launch-code` | Issue a one-time browser sign-in code (CLI token only). |
 | `POST /auth/exchange` | Exchange a launch code for a browser token. |
 | `POST /auth/logout` | Revoke the calling browser token. |

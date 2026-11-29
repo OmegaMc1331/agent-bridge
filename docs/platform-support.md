@@ -36,6 +36,7 @@ Terminals render with WebGL when available and fall back to xterm.js's DOM rende
 - Hang-up closes the pseudo-console, which sends `CTRL_CLOSE_EVENT` to the attached programs.
 - npm-installed agents are `.cmd` scripts; see [agent-profiles.md](agent-profiles.md#windows-cmd-launchers) for how they are launched and which arguments are refused.
 - The data directory is `%LOCALAPPDATA%\AgentBridge`.
+- Release binaries are not code-signed. SmartScreen may warn when a downloaded `agent-bridge.exe` is first run; check the checksum, then choose *More info → Run anyway*, or unblock the file in its properties.
 - On a FAT32 or exFAT drive, Git refuses repositories with "dubious ownership" because those file systems record no owner. Agent Bridge reports such a project as unsafe instead of trusting it; mark it safe with `git config --global --add safe.directory <path>` if you trust it, or keep projects on NTFS.
 
 ## Linux

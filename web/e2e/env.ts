@@ -60,6 +60,34 @@ export function cli(args: string[], options: { allowFailure?: boolean } = {}) {
   return { code: result.status, stdout: result.stdout, stderr: result.stderr };
 }
 
+export async function api<T = unknown>(
+  token: string,
+  method: string,
+  path: string,
+  body?: unknown,
+): Promise<T> {
+  const response = await fetch(`http://127.0.0.1:${state().port}${path}`, {
+    method,
+    headers: {
+      Authorization: `Bearer ${token}`,
+      ...(body === undefined ? {} : { "Content-Type": "application/json" }),
+    },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const text = await response.text();
+  if (!response.ok) throw new Error(`${method} ${path} failed (${response.status}): ${text}`);
+  return (text ? JSON.parse(text) : null) as T;
+}
+
+export function processAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "EPERM";
+  }
+}
+
 export function signInLink(): string {
   const current = state();
   const { stdout } = cli(["--no-browser", "--port", String(current.port)]);

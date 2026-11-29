@@ -71,7 +71,7 @@ jobs:
           name: web-dist
           path: web/dist
       - name: Build
-        run: cargo build --release --locked -p bridge-cli --target ${{ matrix.target }}
+        run: cargo build --release --locked -p agent-bridge --target ${{ matrix.target }}
       - name: Locate the binary
         id: binary
         run: |
@@ -81,19 +81,7 @@ jobs:
           echo "name=agent-bridge${suffix}" >> "$GITHUB_OUTPUT"
       - name: Smoke test
         if: matrix.smoke
-        run: |
-          set -euo pipefail
-          bin="${{ steps.binary.outputs.path }}"
-          export AGENT_BRIDGE_HOME="$RUNNER_TEMP/agent-bridge-smoke"
-          port=47432
-          "$bin" --version | grep -qx "agent-bridge ${GITHUB_REF_NAME#v}"
-          "$bin" start --port "$port"
-          "$bin" status --json | tee status.json
-          grep -q '"running":true' status.json
-          curl -fsS "http://127.0.0.1:${port}/api/v1/health"
-          curl -fsS "http://127.0.0.1:${port}/" | grep -q '<div id="root">'
-          "$bin" stop --yes
-          if "$bin" status; then exit 1; fi
+        run: bash scripts/smoke-test.sh "${{ steps.binary.outputs.path }}" 47432 "${GITHUB_REF_NAME#v}"
       - name: Package
         id: package
         run: |

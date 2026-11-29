@@ -35,7 +35,7 @@ You need:
 git clone https://github.com/OmegaMc1331/agent-bridge
 cd agent-bridge
 cd web && npm ci && npm run build && cd ..
-cargo build --release -p bridge-cli
+cargo build --release -p agent-bridge
 ```
 
 The binary is `target/release/agent-bridge` (`agent-bridge.exe` on Windows). Release builds embed `web/dist`, so build the interface first; a binary built without it starts but shows a page explaining that the interface is missing.
@@ -46,10 +46,10 @@ Use a separate data directory and port so that development never touches your re
 
 ```sh
 export AGENT_BRIDGE_HOME="$PWD/target/dev-home"     # PowerShell: $env:AGENT_BRIDGE_HOME = "$PWD\target\dev-home"
-cargo run -p bridge-cli -- start --port 7433
+cargo run -p agent-bridge -- start --port 7433
 ```
 
-**Backend changes:** stop with `cargo run -p bridge-cli -- stop --yes` and start again. Debug builds read the interface from `web/dist` on disk at run time, so after `npm run build` a reload is enough.
+**Backend changes:** stop with `cargo run -p agent-bridge -- stop --yes` and start again. Debug builds read the interface from `web/dist` on disk at run time, so after `npm run build` a reload is enough.
 
 **Interface changes:** run the Vite dev server against that daemon. It proxies `/api` and `/ws` to it:
 
@@ -58,7 +58,7 @@ cd web
 AGENT_BRIDGE_DEV_TARGET=http://127.0.0.1:7433 npm run dev
 ```
 
-Then get a sign-in link with `cargo run -p bridge-cli -- --no-browser --port 7433` and open it with the dev server's address instead: replace `http://localhost:7433` by `http://127.0.0.1:5173`, keeping the `#launch=…` part.
+Then get a sign-in link with `cargo run -p agent-bridge -- --no-browser --port 7433` and open it with the dev server's address instead: replace `http://localhost:7433` by `http://127.0.0.1:5173`, keeping the `#launch=…` part.
 
 `AGENT_BRIDGE_LOG=debug` (any [`tracing` filter](https://docs.rs/tracing-subscriber/latest/tracing_subscriber/filter/struct.EnvFilter.html)) makes the daemon's log, in `logs/` under the data directory, more detailed. `--foreground` keeps the daemon in your terminal.
 
@@ -77,7 +77,7 @@ npm run typecheck
 npm run format:check
 npm test
 npm run build
-npm run test:e2e          # after cargo build -p bridge-cli -p bridge-fixture and npx playwright install chromium firefox
+npm run test:e2e          # after cargo build -p agent-bridge -p bridge-fixture and npx playwright install chromium firefox
 npm run test:fidelity     # when you touch the terminal engine
 ```
 

@@ -555,3 +555,57 @@ fn logs_and_stored_state_never_hold_terminal_traffic_or_secrets() {
         }
     }
 }
+
+#[test]
+fn the_daemon_outlives_the_terminal_it_was_started_from() {
+    let home = Home::new();
+    let port = free_port();
+    let terminal = bridge_pty::spawn(&bridge_pty::SpawnSpec {
+        program: bridge_pty::ResolvedProgram {
+            path: PathBuf::from(env!("CARGO_BIN_EXE_agent-bridge")),
+            kind: bridge_pty::ProgramKind::Native,
+        },
+        args: vec!["start".to_owned(), "--port".to_owned(), port.to_string()],
+        cwd: home.dir.path().to_path_buf(),
+        env_set: vec![(
+            "AGENT_BRIDGE_HOME".to_owned(),
+            home.data().to_string_lossy().into_owned(),
+        )],
+        env_remove: vec!["AGENT_BRIDGE_PORT".to_owned()],
+        size: bridge_pty::PtySize::default(),
+    })
+    .expect("the command line starts in a terminal");
+    let (chunks, received) = std::sync::mpsc::channel::<Vec<u8>>();
+    let reader = terminal.reader;
+    let reading = std::thread::spawn(move || {
+        reader.run(|chunk| {
+            let _ = chunks.send(chunk.to_vec());
+        });
+    });
+    let exit = terminal.waiter.wait().expect("the command line exits");
+    assert!(exit.success(), "{exit:?}");
+
+    let mut printed = Vec::new();
+    let deadline = Instant::now() + WAIT;
+    while !String::from_utf8_lossy(&printed).contains("started") {
+        assert!(Instant::now() < deadline, "nothing printed: {printed:?}");
+        if let Ok(chunk) = received.recv_timeout(Duration::from_millis(100)) {
+            printed.extend(chunk);
+        }
+    }
+    let pid = home.info().expect("discovery file")["pid"]
+        .as_u64()
+        .expect("daemon pid");
+
+    terminal.control.hang_up();
+    terminal.control.kill_tree();
+    terminal.control.close();
+    reading.join().expect("the terminal reader finishes");
+    std::thread::sleep(Duration::from_secs(1));
+
+    let status = home.run(&["status", "--json"]).succeeds().json();
+    assert_eq!(status["running"], true);
+    assert_eq!(status["pid"], pid);
+    let (code, health) = home.call(port, "GET", "/api/v1/health", None);
+    assert_eq!(code, 200, "{health}");
+}

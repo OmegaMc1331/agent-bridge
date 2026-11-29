@@ -4,7 +4,7 @@ use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, PoisonError};
 
-use portable_pty::{Child, CommandBuilder, MasterPty, PtySystem, native_pty_system};
+use portable_pty::{Child, CommandBuilder, MasterPty, native_pty_system};
 
 use crate::{ExitStatus, PlatformParts, PtySize, READ_CHUNK_SIZE, SpawnError, SpawnSpec};
 
@@ -77,7 +77,7 @@ fn portable_size(size: PtySize) -> portable_pty::PtySize {
     }
 }
 
-fn into_io_error(error: portable_pty::Error) -> io::Error {
+fn into_io_error(error: anyhow::Error) -> io::Error {
     match error.downcast::<io::Error>() {
         Ok(io_error) => io_error,
         Err(other) => io::Error::other(format!("{other:#}")),
@@ -154,10 +154,11 @@ impl Control {
             groups.push(session);
         }
         let master = self.master.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(foreground) = master.as_ref().and_then(|m| m.process_group_leader()) {
-            if foreground > 0 && !groups.contains(&foreground) {
-                groups.push(foreground);
-            }
+        if let Some(foreground) = master.as_ref().and_then(|m| m.process_group_leader())
+            && foreground > 0
+            && !groups.contains(&foreground)
+        {
+            groups.push(foreground);
         }
         groups
     }
@@ -189,10 +190,10 @@ fn kill_session_members(session_id: u32) {
         let Ok(stat) = std::fs::read_to_string(entry.path().join("stat")) else {
             continue;
         };
-        if session_of(&stat) == Some(session_id) {
-            if let Ok(pid) = libc::pid_t::try_from(pid) {
-                unsafe { libc::kill(pid, libc::SIGKILL) };
-            }
+        if session_of(&stat) == Some(session_id)
+            && let Ok(pid) = libc::pid_t::try_from(pid)
+        {
+            unsafe { libc::kill(pid, libc::SIGKILL) };
         }
     }
 }

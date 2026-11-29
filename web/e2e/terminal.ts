@@ -78,6 +78,30 @@ export async function screenText(token: string, sessionId: string, settle = 400)
   return lines.join("\n");
 }
 
+export async function typeInto(token: string, sessionId: string, text: string): Promise<void> {
+  const { port } = state();
+  const socket = new WebSocket(`ws://127.0.0.1:${port}/ws/v1/sessions/${sessionId}`, [
+    "agent-bridge.v1",
+    `auth.${token}`,
+  ]);
+  await new Promise<void>((typed, reject) => {
+    socket.onerror = () => reject(new Error("terminal socket failed"));
+    socket.onmessage = (event) => {
+      if (typeof event.data !== "string") return;
+      const message = JSON.parse(event.data) as { type: string; controller?: boolean };
+      if (message.type !== "attached") return;
+      if (!message.controller) {
+        socket.close();
+        reject(new Error("another client controls this session"));
+        return;
+      }
+      socket.send(new TextEncoder().encode(text));
+      socket.close();
+      typed();
+    };
+  });
+}
+
 export async function waitForScreen(
   token: string,
   sessionId: string,

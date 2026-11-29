@@ -881,3 +881,83 @@ fn a_clean_shutdown_stops_agents_and_keeps_their_history() {
     terminal.wait_until(&mut socket, "history", |t| t.has_message("exit").is_some());
     assert!(String::from_utf8_lossy(&terminal.snapshots[0].1).contains("SLEEPING"));
 }
+
+#[test]
+fn ten_sessions_of_one_agent_keep_their_input_and_output_apart() {
+    const SESSIONS: usize = 10;
+    let daemon = Daemon::start();
+    let token = daemon.browser_token();
+    fixture_profile(&daemon, &token, "lines", &["lines"]);
+    let projects = [
+        import_named_project(&daemon, &token, "first"),
+        import_named_project(&daemon, &token, "second"),
+    ];
+    let sessions: Vec<Value> = (0..SESSIONS)
+        .map(|index| create_session(&daemon, &token, &projects[index % 2], "lines"))
+        .collect();
+    let mut pids: Vec<u64> = sessions
+        .iter()
+        .map(|session| session["process_id"].as_u64().expect("process id"))
+        .collect();
+    pids.sort_unstable();
+    pids.dedup();
+    assert_eq!(pids.len(), SESSIONS, "every session runs its own process");
+
+    let text = |terminal: &Terminal| {
+        let mut text = terminal
+            .snapshots
+            .iter()
+            .map(|(_, data)| String::from_utf8_lossy(data).into_owned())
+            .collect::<String>();
+        text.push_str(&terminal.output_text());
+        text
+    };
+    let mut sockets: Vec<(Socket, Terminal)> = sessions
+        .iter()
+        .map(|session| {
+            let id = session["id"].as_str().expect("id");
+            let mut socket =
+                connect(&daemon, &format!("/ws/v1/sessions/{id}"), &token, None).expect("attach");
+            let mut terminal = Terminal::default();
+            terminal.wait_until(&mut socket, "ready", |t| text(t).contains("READY"));
+            assert_eq!(
+                terminal.has_message("attached").unwrap()["controller"],
+                true
+            );
+            (socket, terminal)
+        })
+        .collect();
+
+    let marker = |index: usize| format!("marker-{index:02}-of-{SESSIONS}");
+    for round in 0..3 {
+        for (index, (socket, _)) in sockets.iter_mut().enumerate() {
+            let input = format!("{} round {round}\r", marker(index));
+            socket
+                .send(Message::Binary(input.into_bytes().into()))
+                .expect("send input");
+        }
+    }
+    for (index, (socket, terminal)) in sockets.iter_mut().enumerate() {
+        terminal.wait_until(socket, "all echoes", |t| {
+            text(t).contains(&format!("LINE {} round 2", marker(index)))
+        });
+        let seen = text(terminal);
+        for round in 0..3 {
+            assert!(seen.contains(&format!("LINE {} round {round}", marker(index))));
+        }
+        for other in (0..SESSIONS).filter(|other| *other != index) {
+            assert!(
+                !seen.contains(&marker(other)),
+                "session {index} received the input of session {other}"
+            );
+        }
+    }
+
+    let (_, listed) = daemon.call("GET", "/api/v1/sessions", Some(&token), None);
+    let listed = listed.as_array().expect("sessions");
+    assert_eq!(listed.len(), SESSIONS);
+    assert!(listed.iter().all(|session| session["status"] == "running"));
+    for (socket, _) in &mut sockets {
+        close_gracefully(socket);
+    }
+}

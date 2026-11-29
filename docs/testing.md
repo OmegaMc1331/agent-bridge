@@ -4,9 +4,9 @@ Every test in this repository runs real code against real processes: real pseudo
 
 | Suite | What | Where it runs |
 |---|---|---|
-| Rust | 123 tests (on Windows; a few are specific to one platform) | `cargo test --workspace`, CI on Windows, Linux and macOS |
+| Rust | 125 tests (on Windows; a few are specific to one platform) | `cargo test --workspace`, CI on Windows, Linux and macOS |
 | Web unit | 30 Vitest tests | `npm test` in `web/` |
-| End-to-end | 14 Playwright scenarios × 2 browsers | `npm run test:e2e` in `web/` |
+| End-to-end | 17 Playwright scenarios × 2 browsers | `npm run test:e2e` in `web/` |
 | Terminal fidelity | 7 recordings of real terminal programs | `npm run test:fidelity` in `web/` |
 | Real agents | Codex, Claude Code, OpenCode, Gemini CLI | `node scripts/real-agents.mjs`, on demand |
 | Performance | latency, throughput, memory, CPU, clean-up | `node scripts/measure.mjs`, on demand |
@@ -26,7 +26,7 @@ npm run format:check
 npm test
 npm run build
 
-cargo build -p bridge-cli -p bridge-fixture
+cargo build -p agent-bridge -p bridge-fixture
 npx playwright install chromium firefox
 npm run test:e2e
 npm run test:fidelity
@@ -46,8 +46,8 @@ The `bridge-fixture` crate builds a small terminal program that the tests start 
 | `bridge-core` (44) | Validation, presets, the terminal state engine (output ring, offsets, eviction, snapshots of screens, modes, scrollback, character sets), the session runtime (controller rules, answers to terminal queries while no browser is attached, exit reporting, stopping programs that ignore hang-ups, resize, single launch). |
 | `bridge-storage` (8) | Migrations and refusing newer schemas, uniqueness, seeding built-in profiles once, launch snapshots, marking sessions `interrupted` after a restart, workspace state, browser session expiry. |
 | `bridge-git` (11) | Branch, head and remote, detached heads, unborn branches, worktrees, rejecting non-repositories, cloning local repositories without overwriting destinations, URL validation and credential redaction. |
-| `bridge-daemon` (17) | The HTTP API, WebSockets, authentication and the security checks below, terminal streaming with reconnection and control hand-over, restarts, exits, project protection, clean shutdown. |
-| `bridge-cli` (8) | Starting, status, opening, stopping with confirmation, refusing to move a running daemon to another port, reporting a port held by another program, a killed daemon taking its agents down and leaving `interrupted` sessions, logs and stored files free of terminal traffic and secrets. |
+| `bridge-daemon` (18) | The HTTP API, WebSockets, authentication and the security checks below, terminal streaming with reconnection and control hand-over, restarts, exits, project protection, clean shutdown, and ten simultaneous sessions of one profile in two projects, each receiving three rounds of input at once and echoing only its own. |
+| `bridge-cli` (9) | Starting, status, opening, stopping with confirmation, the daemon surviving the terminal it was started from (the command line runs in a real pseudo-terminal that is then hung up and has its process tree killed), refusing to move a running daemon to another port, reporting a port held by another program, a killed daemon taking its agents down and leaving `interrupted` sessions, logs and stored files free of terminal traffic and secrets. |
 
 ### Security checks
 
@@ -67,7 +67,15 @@ Vitest with jsdom covers the sign-in flow (taking the launch code from the fragm
 
 ## End-to-end tests
 
-Playwright drives the real binary in Chromium and Firefox, with a fresh data directory and a temporary Git repository. The 14 scenarios, run in order:
+Playwright drives the real binary in Chromium and Firefox, with a fresh data directory and temporary Git repositories. Each spec cleans up after itself, so both run against the same daemon.
+
+`e2e/persistence.spec.ts` creates two projects with one session each:
+
+1. Moving between projects keeps every session running: typing into each, switching back and forth and collapsing a project leave both processes running with the same process ids and separate output.
+2. Closing the browser keeps agents running and reopening it restores sessions, terminals and the workspace: with both sessions in a Split layout, the whole browser context is closed; the sessions keep their processes and have no viewer left; a separate client types into one of them; a new browser context with the same stored sign-in reopens the Split layout with the same sessions in the same panes, live and in control, showing the output typed before and while the browser was closed.
+3. The pages logged no errors.
+
+`e2e/workspace.spec.ts` covers the rest of the interface, in order:
 
 1. A visit without a sign-in link is refused.
 2. The one-time link signs in, disappears from the address bar and cannot be reused.

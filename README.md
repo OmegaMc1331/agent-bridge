@@ -6,19 +6,21 @@ Agent Bridge runs your command-line coding agents (Codex, Claude Code, OpenCode,
 
 ![Agent Bridge running Codex, Claude Code, OpenCode and a PowerShell session in the Quad layout](docs/images/workspace.png)
 
-Each agent runs exactly as it would in your own terminal: its own process, its own login, its own configuration, its own permission prompts. Agent Bridge does not talk to any AI provider, does not read or rewrite what agents say, does not coordinate them, and never types for you. It gives each one a faithful terminal and keeps them organised by project.
+Each agent runs exactly as it would in your own terminal: its own process, its own login, its own configuration, its own permission prompts. Agent Bridge does not talk to any AI provider, does not read or rewrite what agents say, does not coordinate them, and never types for you.
+
+## Features
 
 - **Real terminals.** Every session is a pseudo-terminal (ConPTY on Windows, a Unix PTY elsewhere) rendered with xterm.js: colours, the alternate screen, mouse, bracketed paste and resizing all work.
-- **Sessions that survive the browser.** Close the tab, reload, open a second window: agents keep running and every view is restored exactly, scrollback included.
-- **Single, Split and Quad layouts** to watch and drive up to four agents at once.
-- **Projects are Git repositories** you import or clone. Agent Bridge shows the branch and never pulls, resets or commits.
+- **Sessions that outlive the browser.** Close the tab or the whole browser, reload, open a second window: agents keep running and every view comes back exactly as it was, scrollback included.
+- **Single, Split and Quad layouts** to watch and drive up to four agents at once, with resizable panes.
+- **Projects are Git repositories** you import from disk or clone. Agent Bridge shows the branch and never pulls, resets or commits.
 - **One controller per session.** Any number of tabs can watch; one types. Taking control is explicit.
 - **Clean stops.** Stopping a session ends the agent and everything it started. After a crash, sessions are marked *interrupted* and are never relaunched behind your back.
-- **Local only.** One small native binary with the interface built in. No account, no cloud service, no telemetry, nothing loaded from the internet. It listens on `localhost` only and requires a sign-in token.
+- **Local and locked down.** One small native binary with the interface built in. No account, no cloud service, no telemetry, nothing loaded from the internet. It listens on `localhost` only, needs a sign-in token for every request, and checks Host and Origin headers against DNS rebinding and cross-site requests. See [security](docs/security.md).
 
-## Install
+## Installation
 
-Download the archive for your platform from the [latest release](https://github.com/OmegaMc1331/agent-bridge/releases/latest), check it against `SHA256SUMS`, and put `agent-bridge` (or `agent-bridge.exe`) somewhere on your `PATH`.
+Download the archive for your platform from the [latest release](https://github.com/OmegaMc1331/agent-bridge/releases/latest), check it against `SHA256SUMS`, extract it and put `agent-bridge` (or `agent-bridge.exe`) somewhere on your `PATH`. Nothing else is needed to run it: no Rust, no Node.js.
 
 | Platform | Archive |
 |---|---|
@@ -37,11 +39,11 @@ shasum -a 256 -c SHA256SUMS --ignore-missing      # macOS
 Get-FileHash agent-bridge-v0.1.0-x86_64-pc-windows-msvc.zip -Algorithm SHA256   # Windows
 ```
 
-You also need [Git](https://git-scm.com/) for projects, and the agents you want to use, installed with their own installers. Sign in to each agent once in a regular terminal if it asks you to. See [platform support](docs/platform-support.md) for requirements and what is tested where.
+The binaries are not code-signed: Windows SmartScreen may warn on first run, and macOS quarantines downloaded files (`xattr -d com.apple.quarantine agent-bridge` after checking the checksum).
 
-To build from source instead, see [CONTRIBUTING.md](CONTRIBUTING.md#building).
+You also need [Git](https://git-scm.com/) for projects, and the agents you want to use, each installed with its own installer.
 
-## Use
+## Quick start
 
 ```sh
 agent-bridge
@@ -67,23 +69,57 @@ starts Agent Bridge in the background if it is not running, waits until it is re
 | `--foreground` | Run in this terminal instead of the background; stop with Ctrl+C. |
 | `--no-browser` | Print a single-use sign-in link instead of opening a browser. |
 
-The workspace is at <http://localhost:7432>. Opening it requires the sign-in link the command line opens for you; if a page says you are not signed in, run `agent-bridge open`.
+The workspace is at <http://localhost:7432>. Opening it needs the sign-in link that the command line opens for you; if a page says you are not signed in, run `agent-bridge open`. In a terminal, select text and press Ctrl+Shift+C (Cmd+C on macOS) to copy.
 
-In a terminal, select text and press Ctrl+Shift+C (Cmd+C on macOS) to copy.
+## Supported agents
 
-### Agents
+Four agents are configured out of the box. Agent Bridge runs them with no extra arguments, so each one asks for approvals exactly as it does in a terminal.
 
-Codex (`codex`), Claude Code (`claude`), OpenCode (`opencode`) and Gemini CLI (`gemini`) are configured out of the box, with no extra arguments. Add any other terminal program in **Settings → Agents**: a command, arguments and environment variables. Agent Bridge never adds arguments of its own, in particular none that skip an agent's approvals. See [agent profiles](docs/agent-profiles.md).
+| Agent | Command | Checked with a real installation |
+|---|---|---|
+| [Codex](https://github.com/openai/codex) | `codex` | Yes (Windows) |
+| [Claude Code](https://github.com/anthropics/claude-code) | `claude` | Yes (Windows) |
+| [OpenCode](https://github.com/sst/opencode) | `opencode` | Yes (Windows) |
+| [Gemini CLI](https://github.com/google-gemini/gemini-cli) | `gemini` | No, it was not installed on the test machine |
 
-### Data
+Install and sign in to each agent the usual way first. Settings shows which agents are found on your `PATH`.
 
-Everything is stored in one folder: `%LOCALAPPDATA%\AgentBridge` on Windows, `~/Library/Application Support/AgentBridge` on macOS, `~/.local/share/agent-bridge` on Linux (or `AGENT_BRIDGE_HOME`). It holds the SQLite database, the discovery file of the running instance and the logs. Terminal input and output are never written to the logs. Removing a project from Agent Bridge never deletes its files.
+## Custom agent profiles
 
-## Security
+Any program that runs in a terminal can be added in **Settings → Agents** without touching the code: a name, a command (looked up on `PATH`, or a path), arguments (one per line, passed exactly as written, never through a shell) and environment variables. Several sessions of the same profile can run at once. Agent Bridge never adds arguments of its own, in particular none that skip an agent's approvals. Details in [agent profiles](docs/agent-profiles.md).
 
-Agent Bridge exposes terminals that can run anything you can, so it is locked down: loopback-only listener, a token for every request, Host and Origin checks against DNS rebinding and cross-site requests, no CORS, a strict Content Security Policy, no shell in between when starting programs, and no credentials collected or stored. Read [docs/security.md](docs/security.md) for the details and [SECURITY.md](SECURITY.md) to report a vulnerability.
+## Session persistence
 
-## Documentation
+Agents run in the Agent Bridge daemon, not in the browser:
+
+- Closing a tab or the whole browser does not stop anything. When you come back, the same sessions are there and each terminal is restored from a snapshot of its full state (screen, scrollback, colours, cursor and modes), including output produced while no browser was open.
+- Closing the terminal you started `agent-bridge` from does not stop the daemon either.
+- `agent-bridge stop` ends every session cleanly and keeps its last screen, which stays visible until you restart or delete the session.
+- If the daemon dies (a crash, a kill, a reboot), its sessions end with it. On the next start they are marked *interrupted*, keep their last saved screen and are **never relaunched automatically**; restart them when you want.
+- The workspace (layout, panes, pane sizes, collapsed projects, preferences) is saved and restored.
+
+All of it is stored locally in `%LOCALAPPDATA%\AgentBridge` on Windows, `~/Library/Application Support/AgentBridge` on macOS and `~/.local/share/agent-bridge` on Linux (or `AGENT_BRIDGE_HOME`). Terminal input and output are never written to the logs. See [session lifecycle](docs/session-lifecycle.md).
+
+## Supported platforms
+
+| Platform | Status |
+|---|---|
+| Windows 10 1809+ / 11, x64 | Tested on a real machine (all suites, real agents, performance) and in CI. |
+| Linux x64 | Tested in CI (Rust, end-to-end, terminal fidelity, release binary). |
+| macOS, Apple silicon | Tested in CI (Rust, end-to-end, release binary). |
+| Linux arm64 | Release binary built and smoke-tested on an arm64 runner. |
+| macOS, Intel | Release binary cross-compiled; not run. |
+
+Browsers: tested with Microsoft Edge, Chromium and Firefox. See [platform support](docs/platform-support.md).
+
+## Development
+
+```sh
+cd web && npm ci && npm run build && cd ..
+cargo build --release -p agent-bridge
+```
+
+needs Rust 1.94+, Node.js 24+ and a C compiler. [CONTRIBUTING.md](CONTRIBUTING.md) covers the development workflow, the dev server and the checks to run. Reference documentation:
 
 - [Architecture](docs/architecture.md)
 - [Agent profiles](docs/agent-profiles.md)
@@ -93,9 +129,21 @@ Agent Bridge exposes terminals that can run anything you can, so it is locked do
 - [Platform support](docs/platform-support.md)
 - [Testing and performance](docs/testing.md)
 
+## Current limitations
+
+- Real agents and performance were only measured on Windows. Linux and macOS are covered by automated tests in CI, not by daily use.
+- Gemini CLI has not been run with a real installation.
+- On Windows, ConPTY adds up to one frame (about 16 ms) to keystroke echo and caps output at roughly 14 MiB/s.
+- On Linux and macOS, if the daemon is killed, an agent that ignores `SIGHUP` can outlive it.
+- Sessions do not survive the daemon: after a crash or a reboot they are *interrupted* and must be restarted by hand.
+- A reconnecting browser gets the last 2,000 lines of scrollback.
+- One user on one machine: no remote access, no sharing, and the interface is in English only.
+- Profile environment variables are stored in plain text in the local database.
+- Binaries are not signed or notarized; there is no Windows on Arm build yet; Safari is untested.
+
 ## Contributing
 
-Bug reports and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md).
+Bug reports, platform reports and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md), and [SECURITY.md](SECURITY.md) for reporting vulnerabilities privately.
 
 ## License
 

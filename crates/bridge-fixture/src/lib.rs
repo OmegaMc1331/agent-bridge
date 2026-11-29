@@ -1,44 +1,50 @@
 use std::path::PathBuf;
-use std::process::Command;
+use std::process::{Command, Stdio};
 use std::sync::OnceLock;
 
 pub fn binary_path() -> PathBuf {
     static PATH: OnceLock<PathBuf> = OnceLock::new();
-    PATH.get_or_init(locate_or_build).clone()
+    PATH.get_or_init(build).clone()
 }
 
-fn locate_or_build() -> PathBuf {
-    let test_exe = std::env::current_exe().expect("test executable path");
-    let profile_dir = test_exe
-        .parent()
-        .and_then(|deps| deps.parent())
-        .expect("test executable lives in target/<profile>/deps")
-        .to_path_buf();
-    let binary = profile_dir.join(format!("bridge-fixture{}", std::env::consts::EXE_SUFFIX));
-    if !binary.is_file() {
-        let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
-        let mut command = Command::new(cargo);
-        command.args([
-            "build",
-            "--quiet",
-            "-p",
-            "bridge-fixture",
-            "--bin",
-            "bridge-fixture",
-        ]);
-        if profile_dir
-            .file_name()
-            .is_some_and(|name| name == "release")
-        {
-            command.arg("--release");
-        }
-        let status = command
-            .status()
-            .expect("run cargo build for bridge-fixture");
-        assert!(status.success(), "building bridge-fixture failed");
+fn build() -> PathBuf {
+    let release = std::env::current_exe().is_ok_and(|exe| {
+        exe.ancestors()
+            .any(|dir| dir.file_name().is_some_and(|name| name == "release"))
+    });
+    let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
+    let mut command = Command::new(cargo);
+    command.args([
+        "build",
+        "--quiet",
+        "--message-format=json",
+        "-p",
+        "bridge-fixture",
+        "--bin",
+        "bridge-fixture",
+    ]);
+    if release {
+        command.arg("--release");
     }
+    let output = command
+        .stderr(Stdio::inherit())
+        .output()
+        .expect("run cargo build for bridge-fixture");
+    assert!(output.status.success(), "building bridge-fixture failed");
+    let binary = String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .find_map(fixture_executable)
+        .expect("cargo reports where it built bridge-fixture");
     assert!(binary.is_file(), "{} was not built", binary.display());
     binary
+}
+
+fn fixture_executable(message: &str) -> Option<PathBuf> {
+    let message: serde_json::Value = serde_json::from_str(message).ok()?;
+    if message["reason"] != "compiler-artifact" || message["target"]["name"] != "bridge-fixture" {
+        return None;
+    }
+    message["executable"].as_str().map(PathBuf::from)
 }
 
 #[cfg(unix)]
