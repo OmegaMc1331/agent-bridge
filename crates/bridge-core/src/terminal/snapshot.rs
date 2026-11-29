@@ -107,6 +107,85 @@ struct DumpRewriter<'a> {
     terminal: &'a Terminal,
     top_margin: usize,
     origin_mode: bool,
+    blank_style: BlankStyle,
+}
+
+/// The parts of the pen that make a blank cell look different from an empty one.
+#[derive(Clone, Copy, Default)]
+struct BlankStyle {
+    background: bool,
+    underline: bool,
+    inverse: bool,
+    strikethrough: bool,
+}
+
+impl BlankStyle {
+    fn is_visible(self) -> bool {
+        self.background || self.underline || self.inverse || self.strikethrough
+    }
+
+    fn apply_sgr(&mut self, params: &str) {
+        let mut params = params.split(';').map(|param| {
+            param
+                .split(':')
+                .next()
+                .unwrap_or("")
+                .parse::<u16>()
+                .unwrap_or(0)
+        });
+        while let Some(param) = params.next() {
+            match param {
+                0 => *self = Self::default(),
+                4 => self.underline = true,
+                24 => self.underline = false,
+                7 => self.inverse = true,
+                27 => self.inverse = false,
+                9 => self.strikethrough = true,
+                29 => self.strikethrough = false,
+                40..=47 | 100..=107 => self.background = true,
+                49 => self.background = false,
+                38 | 48 => {
+                    // A colour written with semicolons spans the following parameters.
+                    let skip = match params.next() {
+                        Some(5) => 1,
+                        Some(2) => 3,
+                        _ => 0,
+                    };
+                    for _ in 0..skip {
+                        params.next();
+                    }
+                    if param == 48 {
+                        self.background = true;
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
+/// Removes blank cells written at the end of a row (spaces and repetitions of a space).
+///
+/// avt dumps every cell of a row, so a restored row would otherwise hold explicit spaces where
+/// the original terminal had empty cells. They look the same, but xterm.js counts them as text:
+/// they would be copied with a selection, and narrowing the terminal would wrap every restored
+/// row into an extra blank line.
+fn trim_trailing_blanks(out: &mut String) {
+    loop {
+        if out.ends_with(' ') {
+            out.pop();
+            continue;
+        }
+        if let Some(rest) = out.strip_suffix('b') {
+            let digits = rest.len() - rest.trim_end_matches(|c: char| c.is_ascii_digit()).len();
+            let start = rest.len() - digits;
+            if rest[..start].ends_with("\x1b[") && rest[..start - 2].ends_with(' ') {
+                out.truncate(start - 2);
+                continue;
+            }
+        }
+        break;
+    }
 }
 
 const DCS: char = '\u{90}';
@@ -121,6 +200,7 @@ impl<'a> DumpRewriter<'a> {
             terminal,
             top_margin: 1,
             origin_mode: false,
+            blank_style: BlankStyle::default(),
         }
     }
 
@@ -144,6 +224,14 @@ impl<'a> DumpRewriter<'a> {
                     OSC.len_utf8()
                 }
                 '\x1b' if rest[1..].starts_with('[') => self.control_sequence(rest, out),
+                // The end of a row that does not wrap: avt writes CR LF only there.
+                '\r' if rest[1..].starts_with('\n') => {
+                    if !self.blank_style.is_visible() {
+                        trim_trailing_blanks(out);
+                    }
+                    out.push_str("\r\n");
+                    2
+                }
                 other => {
                     out.push(other);
                     other.len_utf8()
@@ -241,6 +329,10 @@ impl<'a> DumpRewriter<'a> {
                     .unwrap_or(1);
                 out.push_str(&input[..consumed]);
             }
+            "m" => {
+                self.blank_style.apply_sgr(params);
+                out.push_str(&input[..consumed]);
+            }
             _ => out.push_str(&input[..consumed]),
         }
         consumed
@@ -283,6 +375,42 @@ mod tests {
         DumpRewriter::new(&terminal)
             .rewrite("\x1b[3;8r\u{90}1$t5;2;1;@;@;A;0;2;@;BBBB\u{9c}", &mut out);
         assert_eq!(out, "\x1b[3;8r\x1b[?6h\x1b[3;2H");
+    }
+
+    #[test]
+    fn blank_cells_at_the_end_of_rows_are_not_written() {
+        let terminal = Terminal::new(10, 3).unwrap();
+        let rewrite = |dump: &str| {
+            let mut out = String::new();
+            DumpRewriter::new(&terminal).rewrite(dump, &mut out);
+            out
+        };
+        assert_eq!(rewrite("ab \x1b[7b\r\ncd  \r\nef   "), "ab\r\ncd\r\nef   ");
+        assert_eq!(rewrite("x\x1b[3b\r\nab"), "x\x1b[3b\r\nab");
+        assert_eq!(rewrite("\x1b[41mab  \r\n"), "\x1b[41mab  \r\n");
+        assert_eq!(
+            rewrite("\x1b[41mab \x1b[49m  \r\n"),
+            "\x1b[41mab \x1b[49m\r\n"
+        );
+        assert_eq!(rewrite("\x1b[48;5;1m  \r\n"), "\x1b[48;5;1m  \r\n");
+        assert_eq!(
+            rewrite("\x1b[48:5:1m  \x1b[0m  \r\n"),
+            "\x1b[48:5:1m  \x1b[0m\r\n"
+        );
+        assert_eq!(
+            rewrite("\x1b[7;31m  \x1b[27m \r\n"),
+            "\x1b[7;31m  \x1b[27m\r\n"
+        );
+    }
+
+    #[test]
+    fn restored_rows_hold_only_what_was_written() {
+        let mut terminal = Terminal::new(20, 4).unwrap();
+        terminal.feed("$ ls\r\nsrc\r\n\x1b[44mblue\x1b[m\r\n$ ");
+        let mut out = String::new();
+        DumpRewriter::new(&terminal).rewrite(&terminal.dump(), &mut out);
+        assert!(out.starts_with("$ ls\r\nsrc\r\n"), "{out:?}");
+        assert!(!out.contains("ls "), "{out:?}");
     }
 
     #[test]

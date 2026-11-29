@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 // Drives the real interface in a real browser: signs in with the one-time link, imports a
 // repository, adds a shell as a custom agent, starts it from the New session dialog, types
-// commands into its terminal and checks their results, optionally starts a built-in agent from
-// the same dialog, then stops everything and checks that no process is left.
+// commands into its terminal and checks their results, interrupts a long command with Ctrl+C,
+// edits a file in Vim (when installed) through the alternate screen, optionally starts a
+// built-in agent from the same dialog, then stops everything and checks that no process is left.
 //
 // It prints outcomes only. The built-in agent is never answered and its screen is never printed.
 //
@@ -15,6 +16,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   realpathSync,
   rmSync,
   writeFileSync,
@@ -45,18 +47,40 @@ const shell = windows
       name: "Windows PowerShell",
       command: "powershell",
       args: ["-NoLogo", "-NoProfile"],
-      prompt: /^PS .*> ?$/m,
+      prompt: /^PS .*>/,
       compute: "Write-Output ('agent' + '-bridge ' + (6 * 7))",
       location: "Get-Location | Select-Object -ExpandProperty Path",
+      long: "Start-Sleep -Seconds 300",
+      after: "Write-Output ('interrupted' + ' ok')",
+      // Prints a + b; the typed line itself never contains the result.
+      join: (a, b) => `Write-Output ('${a}' + '${b}')`,
     }
   : {
       name: "POSIX shell",
       command: "sh",
       args: [],
-      prompt: /[$#] ?$/m,
+      prompt: /^\S*[$#]( |$)/,
       compute: "echo agent-bridge $((6 * 7))",
       location: "pwd -P",
+      long: "sleep 300",
+      after: "echo interrupted' 'ok",
+      join: (a, b) => `echo ${a}''${b}`,
     };
+
+// Vim from Git for Windows on Windows, from PATH elsewhere.
+function findVim() {
+  if (windows) {
+    const exec = spawnSync("git", ["--exec-path"], {
+      encoding: "utf8",
+    }).stdout?.trim();
+    const candidate = exec
+      ? resolve(exec, "..", "..", "..", "usr", "bin", "vim.exe")
+      : "";
+    return candidate && existsSync(candidate) ? candidate : null;
+  }
+  const found = spawnSync("sh", ["-c", "command -v vim"], { encoding: "utf8" });
+  return found.status === 0 ? found.stdout.trim() : null;
+}
 
 function binary() {
   if (process.env.AGENT_BRIDGE_BIN)
@@ -150,8 +174,11 @@ async function screen(token, id) {
     allowProposedApi: true,
   });
   const writes = [];
-  const write = (bytes) =>
+  let received = 0;
+  const write = (bytes) => {
+    received += bytes.length;
     writes.push(new Promise((done) => terminal.write(bytes, done)));
+  };
   await new Promise((done, fail) => {
     const socket = new WebSocket(
       `ws://127.0.0.1:${port}/ws/v1/sessions/${id}`,
@@ -188,12 +215,44 @@ async function screen(token, id) {
   await Promise.all(writes);
   const buffer = terminal.buffer.active;
   const lines = [];
+  // Logical lines: a row that continues the previous one (soft wrap in a narrow pane) is joined to it.
   for (let index = 0; index < buffer.length; index++) {
-    lines.push(buffer.getLine(index)?.translateToString(true) ?? "");
+    const row = buffer.getLine(index);
+    const text = row?.translateToString(true) ?? "";
+    if (row?.isWrapped && lines.length > 0) lines[lines.length - 1] += text;
+    else lines.push(text);
   }
   const alternate = buffer.type === "alternate";
   terminal.dispose();
-  return { lines, alternate };
+  return { lines, alternate, received };
+}
+
+// Printed when a step in the check's own shell fails. That screen only holds what this script
+// typed, so it is safe to show; an agent's screen is never printed.
+async function diagnose(token, id, pid) {
+  const shown = await screen(token, id).catch(() => null);
+  if (shown) {
+    console.log(
+      `shell screen (${shown.received} bytes received, alternate: ${shown.alternate}):`,
+    );
+    for (const line of shown.lines.filter((text) => text.trim()))
+      console.log(`  | ${line}`);
+  }
+  if (process.platform === "linux" && pid) {
+    const ps = spawnSync(
+      "ps",
+      [
+        "-o",
+        "pid,ppid,pgid,sid,tpgid,stat,tty,wchan:20,args",
+        "--sid",
+        String(pid),
+      ],
+      {
+        encoding: "utf8",
+      },
+    );
+    console.log(`processes in the shell's session:\n${ps.stdout}${ps.stderr}`);
+  }
 }
 
 async function until(what, check, timeout = 30_000) {
@@ -275,8 +334,10 @@ try {
     `interface: added "${shell.name}" (${shell.command}) as a custom agent`,
   );
 
-  async function startFromDialog(profile, name) {
-    await page.getByRole("button", { name: "New session" }).first().click();
+  async function startFromDialog(profile, name, opener) {
+    await (
+      opener ?? page.getByRole("button", { name: "New session" }).first()
+    ).click();
     const dialog = page.getByRole("dialog", { name: "New session" });
     await dialog.getByText(profile, { exact: true }).click();
     await dialog.getByLabel("Session name (optional)").fill(name);
@@ -310,28 +371,177 @@ try {
       `working directory is the project: ${shellRun.session.cwd === repo}, ` +
       `browser pane in control: ${(await shellRun.terminal.getAttribute("data-controller")) === "true"}`,
   );
-  await until("the shell prompt", async () =>
-    shell.prompt.test((await screen(token, shellRun.id)).lines.join("\n")),
-  );
-  await shellRun.terminal.click();
-  await page.keyboard.type(shell.compute);
-  await page.keyboard.press("Enter");
-  await until("the computed result", async () =>
-    (await screen(token, shellRun.id)).lines.some(
-      (line) => line.trim() === "agent-bridge 42",
-    ),
-  );
+  const prompts = async () =>
+    (await screen(token, shellRun.id)).lines.filter((line) =>
+      shell.prompt.test(line),
+    ).length;
+  const useShell = async () => {
+    await until("the shell prompt", async () => (await prompts()) > 0);
+    if (process.env.INTERFACE_CHECK_DEBUG) {
+      const shown = await screen(token, shellRun.id);
+      console.log(
+        `DEBUG first prompt rows: ${JSON.stringify(shown.lines.filter((line) => line))}`,
+      );
+    }
+    await shellRun.terminal.click();
+    await page.keyboard.type(shell.compute);
+    await page.keyboard.press("Enter");
+    await until("the computed result", async () =>
+      (await screen(token, shellRun.id)).lines.some(
+        (line) => line.trim() === "agent-bridge 42",
+      ),
+    );
+    report(
+      `${shell.name}: a command typed in the browser printed its computed result`,
+    );
+    await page.keyboard.type(shell.location);
+    await page.keyboard.press("Enter");
+    await until("the working directory", async () =>
+      (await screen(token, shellRun.id)).lines.some(
+        (line) => line.trim() === repo,
+      ),
+    );
+    report(
+      `${shell.name}: printed the project folder as its working directory`,
+    );
+
+    await page.keyboard.type(shell.long);
+    await page.keyboard.press("Enter");
+    await sleep(1500);
+    const before = await prompts();
+    await page.keyboard.press("Control+c");
+    // Like a person, wait for the next prompt: shells discard keys typed while they handle Ctrl+C.
+    await until(
+      "a new prompt after Ctrl+C",
+      async () => (await prompts()) > before,
+      20_000,
+    );
+    await page.keyboard.type(shell.after);
+    await page.keyboard.press("Enter");
+    await until(
+      "the shell to answer after Ctrl+C",
+      async () =>
+        (await screen(token, shellRun.id)).lines.some(
+          (line) => line.trim() === "interrupted ok",
+        ),
+      20_000,
+    );
+    const afterInterrupt = await api(
+      token,
+      "GET",
+      `/api/v1/sessions/${shellRun.id}`,
+    );
+    if (afterInterrupt.status !== "running")
+      throw new Error("Ctrl+C ended the shell");
+    report(
+      `${shell.name}: Ctrl+C from the browser interrupted a 300-second command; the shell kept running and answered`,
+    );
+  };
+  await useShell().catch(async (error) => {
+    await diagnose(token, shellRun.id, shellRun.session.process_id);
+    throw error;
+  });
+
+  const vim = findVim();
+  if (!vim) {
+    report("vim: not found, full-screen editing step skipped");
+  } else {
+    await api(token, "POST", "/api/v1/agents", {
+      id: "interface-check-vim",
+      name: "Vim (interface check)",
+      command: vim,
+      // No vimrc, no viminfo and no swap file: nothing outside the project is read or written.
+      args: ["-u", "NONE", "-i", "NONE", "-N", "-n", "note.txt"],
+    });
+    const vimRun = await startFromDialog(
+      "Vim (interface check)",
+      "vim from the dialog",
+    );
+    await until(
+      "vim's alternate screen",
+      async () => (await screen(token, vimRun.id)).alternate,
+    );
+    await vimRun.terminal.click();
+    await page.keyboard.press("i");
+    await page.keyboard.type("Typed in vim from the browser");
+    await page.keyboard.press("Escape");
+    await sleep(300);
+    await page.keyboard.type(":wq");
+    await page.keyboard.press("Enter");
+    const ended = await until("vim to exit", async () => {
+      const now = await api(token, "GET", `/api/v1/sessions/${vimRun.id}`);
+      return now.status === "exited" ? now : null;
+    });
+    const saved = readFileSync(join(repo, "note.txt"), "utf8");
+    const restored = !(await screen(token, vimRun.id)).alternate;
+    const ok =
+      saved === "Typed in vim from the browser\n" &&
+      ended.exit_code === 0 &&
+      restored;
+    if (!ok) failed = true;
+    report(
+      `vim: opened on the alternate screen; insert mode, Escape and :wq typed in the browser ` +
+        `saved the file (${saved === "Typed in vim from the browser\n" ? "content as typed" : "unexpected content"}), ` +
+        `exit code ${ended.exit_code}, back on the main screen: ${restored}, ` +
+        `process still alive: ${alive(vimRun.session.process_id)}`,
+    );
+  }
+
+  // Quad: the first shell in pane 1, three more started from the empty panes' own buttons.
+  await page
+    .getByRole("complementary", { name: "Projects" })
+    .getByTestId("session-item")
+    .filter({ hasText: "shell from the dialog" })
+    .click();
+  await page.getByRole("radio", { name: "Quad layout" }).click();
+  const panes = page.getByTestId("pane");
+  await until("four panes", async () => (await panes.count()) === 4);
+  const quad = [shellRun];
+  for (let index = 1; index < 4; index++) {
+    const run = await startFromDialog(
+      shell.name,
+      `quad pane ${index + 1}`,
+      panes.nth(index).getByRole("button", { name: "New session" }),
+    );
+    started.push([`${shell.name} (pane ${index + 1})`, run]);
+    quad.push(run);
+  }
+  for (const [index, run] of quad.entries()) {
+    const shown = await panes
+      .nth(index)
+      .getByTestId("terminal")
+      .getAttribute("data-session");
+    if (shown !== run.id)
+      throw new Error(`pane ${index + 1} shows another session`);
+    await until(`a prompt in pane ${index + 1}`, async () =>
+      (await screen(token, run.id)).lines.some((line) =>
+        shell.prompt.test(line),
+      ),
+    );
+  }
+  for (const [index, run] of quad.entries()) {
+    await run.terminal.click();
+    await page.keyboard.type(shell.join("quad-pane-", String(index + 1)));
+    await page.keyboard.press("Enter");
+  }
+  for (const [index, run] of quad.entries()) {
+    const own = `quad-pane-${index + 1}`;
+    const lines = await until(`the result in pane ${index + 1}`, async () => {
+      const shown = await screen(token, run.id);
+      return shown.lines.some((line) => line.trim() === own)
+        ? shown.lines
+        : null;
+    });
+    const foreign = lines.filter(
+      (line) => /^quad-pane-\d$/.test(line.trim()) && line.trim() !== own,
+    );
+    if (foreign.length > 0)
+      throw new Error(`pane ${index + 1} shows another pane's output`);
+  }
   report(
-    `${shell.name}: a command typed in the browser printed its computed result`,
+    "Quad layout: three more shells started from the empty panes' New session buttons; " +
+      "each of the four live panes took its own typed command and showed only its own result",
   );
-  await page.keyboard.type(shell.location);
-  await page.keyboard.press("Enter");
-  await until("the working directory", async () =>
-    (await screen(token, shellRun.id)).lines.some(
-      (line) => line.trim() === repo,
-    ),
-  );
-  report(`${shell.name}: printed the project folder as its working directory`);
 
   if (options.agent) {
     const presets = await api(token, "GET", "/api/v1/agents");

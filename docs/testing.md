@@ -8,7 +8,7 @@ Every test in this repository runs real code against real processes: real pseudo
 | Web unit | 30 Vitest tests | `npm test` in `web/` |
 | End-to-end | 17 Playwright scenarios × 2 browsers | `npm run test:e2e` in `web/` |
 | Terminal fidelity | 7 recordings of real terminal programs | `npm run test:fidelity` in `web/` |
-| Interface check | a real shell (and optionally a built-in agent) started and typed into from the interface | `node scripts/interface-check.mjs`, CI on Windows, Linux and macOS |
+| Interface check | a real shell, Vim and optionally a built-in agent started and used from the interface, including Ctrl+C | `node scripts/interface-check.mjs`, CI on Windows, Linux and macOS |
 | Real agents | Codex, Claude Code, OpenCode, Gemini CLI | `node scripts/real-agents.mjs`, on demand |
 | Performance | latency, throughput, memory, CPU, clean-up | `node scripts/measure.mjs`, on demand |
 
@@ -107,9 +107,9 @@ Result: 7/7 recordings reconstructed faithfully.
 
 ## Interface check
 
-`scripts/interface-check.mjs` drives the interface the way a person does. In a real browser it signs in with the one-time link, imports a repository through the import dialog, adds the system shell as a custom agent in Settings (Windows PowerShell on Windows, `sh` elsewhere), starts it from the New session dialog, types two commands into the terminal pane and waits for their results (a computed value, and the project folder as the working directory), then stops the session and checks that its process is gone. With `--agent <id>` it also starts that built-in agent from the same dialog, waits for its first screen and stops it without answering anything. The script prints outcomes only.
+`scripts/interface-check.mjs` drives the interface the way a person does. In a real browser it signs in with the one-time link, imports a repository through the import dialog, adds the system shell as a custom agent in Settings (Windows PowerShell on Windows, `sh` elsewhere), starts it from the New session dialog, types two commands into the terminal pane and waits for their results (a computed value, and the project folder as the working directory), presses Ctrl+C during a 300-second command and checks that the shell stops it, keeps running and answers the next command. If Vim is installed (Git for Windows ships one), it then starts Vim from the dialog on a file in the project, checks that it switched to the alternate screen, types insert mode, text, Escape and `:wq`, and checks the saved file, the exit code and the return to the main screen. Finally it stops the sessions and checks that their processes are gone. With `--agent <id>` it also starts that built-in agent from the same dialog, waits for its first screen and stops it without answering anything. The script prints outcomes only.
 
-CI runs it without `--agent` on Windows, Linux and macOS. On Windows 11, with the release binary built by CI for commit `fb5111b` and `--agent codex --channel msedge`, both sessions ran in the project folder with the browser pane in control, PowerShell printed the computed result, Codex drew its first screen on the alternate screen, both processes were gone after stopping, and the page logged no errors.
+CI runs it without `--agent` on Windows, Linux and macOS. On Windows 11, with the release binary built by CI for commit `fb5111b` and `--agent codex --channel msedge`: every session ran in the project folder with the browser pane in control; PowerShell printed the computed result and survived Ctrl+C; Vim saved exactly the typed line, exited with code 0 and left the alternate screen; Codex drew its first screen on the alternate screen; no process was left after stopping; the page logged no errors.
 
 ## Real agents
 
