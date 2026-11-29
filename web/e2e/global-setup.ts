@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -19,7 +19,7 @@ function freePort(): Promise<number> {
 
 export default async function globalSetup() {
   const { agentBridge, fixture } = locateBinaries();
-  const home = mkdtempSync(join(tmpdir(), "agent-bridge-e2e-"));
+  const home = realpathSync.native(mkdtempSync(join(tmpdir(), "agent-bridge-e2e-")));
   const repo = join(home, "demo-repo");
   mkdirSync(repo, { recursive: true });
   git(repo, ["init", "--quiet"]);

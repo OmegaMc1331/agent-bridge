@@ -6,11 +6,13 @@ Agent Bridge is one native binary per platform. It needs a modern browser and, f
 
 | Platform | Release binary | How it is tested |
 |---|---|---|
-| Windows 10 1809+ / 11, x64 | `x86_64-pc-windows-msvc` | Every test suite on a developer machine (Windows 11, build 26200) and in CI (`windows-latest`); real agents; performance measurements. |
-| Linux, x64 | `x86_64-unknown-linux-gnu` | Rust tests, end-to-end tests and terminal fidelity in CI (`ubuntu-latest`). The release binary is built on Ubuntu 22.04 and needs glibc 2.35 or newer. |
-| Linux, arm64 | `aarch64-unknown-linux-gnu` | Built and smoke-tested (start, status, stop) on an arm64 runner. |
-| macOS 11+, Apple silicon | `aarch64-apple-darwin` | Rust tests and end-to-end tests in CI (`macos-latest`). |
-| macOS 11+, Intel | `x86_64-apple-darwin` | Cross-compiled on Apple silicon; not run in CI. |
+| Windows 10 1809+ / 11, x64 | `x86_64-pc-windows-msvc` | Every suite on a developer machine (Windows 11, build 26200): Rust, web unit, end-to-end in Edge and Firefox, fidelity, real agents, performance. In CI (`windows-latest`): Rust tests, clippy, end-to-end in Chromium and Firefox, release build with a start-up test. |
+| Linux, x64 | `x86_64-unknown-linux-gnu` | In CI (`ubuntu-latest`): Rust tests, clippy, formatting, minimum Rust version, end-to-end in Chromium and Firefox, terminal fidelity, release build with a start-up test in a stripped environment. The published binary is built on Ubuntu 22.04 and needs glibc 2.35 or newer. |
+| Linux, arm64 | `aarch64-unknown-linux-gnu` | Built and start-up tested on an arm64 runner (Ubuntu 22.04) by the release workflow. |
+| macOS 11+, Apple silicon | `aarch64-apple-darwin` | In CI (`macos-latest`): Rust tests, clippy, end-to-end in Chromium and Firefox, release build with a start-up test in a stripped environment. |
+| macOS 11+, Intel | `x86_64-apple-darwin` | Cross-compiled on Apple silicon by the release workflow; never run. |
+
+A start-up test runs the binary's `--version`, `start`, `status`, a request for the health endpoint and the interface, and `stop`. On Linux and macOS it runs with `PATH=/usr/bin:/bin` and an otherwise empty environment, where neither Rust nor Node.js is available, and prints the binary's shared libraries (only system libraries).
 
 Real-agent runs (Codex, Claude Code, OpenCode) and the performance figures in [testing.md](testing.md) were measured on Windows only. Windows on Arm is not built yet; the x64 binary is expected to run under emulation, untested.
 
