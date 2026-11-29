@@ -1,0 +1,251 @@
+use std::sync::Arc;
+
+use axum::Router;
+use axum::extract::{DefaultBodyLimit, Request, State};
+use axum::http::header::{
+    AUTHORIZATION, CACHE_CONTROL, CONTENT_SECURITY_POLICY, HOST, ORIGIN, REFERRER_POLICY,
+    SEC_WEBSOCKET_PROTOCOL, X_CONTENT_TYPE_OPTIONS, X_FRAME_OPTIONS,
+};
+use axum::http::{HeaderMap, HeaderName, HeaderValue};
+use axum::middleware::{self, Next};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post};
+
+use crate::error::ApiError;
+use crate::{App, api, assets, ws};
+
+const MAX_BODY: usize = 256 * 1024;
+const PUBLIC_API: &[&str] = &["/api/v1/health", "/api/v1/auth/exchange"];
+const LOOPBACK_NAMES: &[&str] = &["127.0.0.1", "localhost", "[::1]"];
+
+pub fn router(app: Arc<App>) -> Router {
+    Router::new()
+        .route("/api/v1/health", get(api::health))
+        .route("/api/v1/auth/exchange", post(api::exchange))
+        .route("/api/v1/auth/launch-code", post(api::launch_code))
+        .route("/api/v1/auth/logout", post(api::logout))
+        .route("/api/v1/status", get(api::status))
+        .route("/api/v1/shutdown", post(api::shutdown))
+        .route(
+            "/api/v1/projects",
+            get(api::list_projects).post(api::import_project),
+        )
+        .route("/api/v1/projects/clone", post(api::clone_project))
+        .route(
+            "/api/v1/projects/{id}",
+            get(api::get_project)
+                .patch(api::update_project)
+                .delete(api::delete_project),
+        )
+        .route(
+            "/api/v1/agents",
+            get(api::list_profiles).post(api::create_profile),
+        )
+        .route("/api/v1/agents/presets", get(api::presets))
+        .route("/api/v1/agents/validate", post(api::validate_command))
+        .route(
+            "/api/v1/agents/{id}",
+            get(api::get_profile)
+                .put(api::update_profile)
+                .delete(api::delete_profile),
+        )
+        .route("/api/v1/agents/{id}/validate", post(api::validate_profile))
+        .route(
+            "/api/v1/sessions",
+            get(api::list_sessions).post(api::create_session),
+        )
+        .route(
+            "/api/v1/sessions/{id}",
+            get(api::get_session)
+                .patch(api::rename_session)
+                .delete(api::delete_session),
+        )
+        .route("/api/v1/sessions/{id}/stop", post(api::stop_session))
+        .route("/api/v1/sessions/{id}/restart", post(api::restart_session))
+        .route(
+            "/api/v1/workspace",
+            get(api::get_workspace).put(api::put_workspace),
+        )
+        .route("/api/v1/fs/directories", get(api::list_directories))
+        .route("/ws/v1/sessions/{id}", get(ws::session_socket))
+        .route("/ws/v1/events", get(ws::events_socket))
+        .fallback(assets::serve)
+        .layer(DefaultBodyLimit::max(MAX_BODY))
+        .layer(middleware::from_fn_with_state(Arc::clone(&app), guard))
+        .with_state(app)
+}
+
+async fn guard(State(app): State<Arc<App>>, mut request: Request, next: Next) -> Response {
+    let port = app.port;
+    let headers = request.headers();
+    if !host_allowed(headers, port) {
+        return with_security_headers(
+            ApiError::forbidden("requests must be addressed to the loopback interface")
+                .into_response(),
+            port,
+        );
+    }
+    if let Some(origin) = headers.get(ORIGIN)
+        && !origin
+            .to_str()
+            .is_ok_and(|origin| origin_allowed(origin, port))
+    {
+        return with_security_headers(
+            ApiError::forbidden("cross-origin requests are not allowed").into_response(),
+            port,
+        );
+    }
+    let path = request.uri().path();
+    let api = path.starts_with("/api/");
+    let protected = (api && !PUBLIC_API.contains(&path)) || path.starts_with("/ws/");
+    if protected {
+        let token = request_token(headers).map(str::to_owned);
+        let principal = match token {
+            Some(token) => app.auth.authorize(&token).await,
+            None => None,
+        };
+        match principal {
+            Some(principal) => {
+                request.extensions_mut().insert(principal);
+            }
+            None => {
+                return with_security_headers(ApiError::unauthorized().into_response(), port);
+            }
+        }
+    }
+    let mut response = next.run(request).await;
+    if api {
+        response
+            .headers_mut()
+            .insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    }
+    with_security_headers(response, port)
+}
+
+fn with_security_headers(mut response: Response, port: u16) -> Response {
+    let headers = response.headers_mut();
+    let csp = format!(
+        "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; \
+         img-src 'self' data:; font-src 'self' data:; \
+         connect-src 'self' ws://127.0.0.1:{port} ws://localhost:{port} ws://[::1]:{port}; \
+         manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+    );
+    if let Ok(value) = HeaderValue::from_str(&csp) {
+        headers.insert(CONTENT_SECURITY_POLICY, value);
+    }
+    headers.insert(X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
+    headers.insert(X_FRAME_OPTIONS, HeaderValue::from_static("DENY"));
+    headers.insert(REFERRER_POLICY, HeaderValue::from_static("no-referrer"));
+    headers.insert(
+        HeaderName::from_static("cross-origin-opener-policy"),
+        HeaderValue::from_static("same-origin"),
+    );
+    headers.insert(
+        HeaderName::from_static("cross-origin-resource-policy"),
+        HeaderValue::from_static("same-origin"),
+    );
+    headers.insert(
+        HeaderName::from_static("permissions-policy"),
+        HeaderValue::from_static("camera=(), microphone=(), geolocation=(), payment=(), usb=()"),
+    );
+    response
+}
+
+pub fn host_allowed(headers: &HeaderMap, port: u16) -> bool {
+    let Some(host) = headers.get(HOST).and_then(|value| value.to_str().ok()) else {
+        return false;
+    };
+    let host = host.to_ascii_lowercase();
+    LOOPBACK_NAMES
+        .iter()
+        .any(|name| host == format!("{name}:{port}") || (port == 80 && host == *name))
+}
+
+pub fn origin_allowed(origin: &str, port: u16) -> bool {
+    let origin = origin.to_ascii_lowercase();
+    LOOPBACK_NAMES.iter().any(|name| {
+        origin == format!("http://{name}:{port}")
+            || (port == 80 && origin == format!("http://{name}"))
+    })
+}
+
+fn request_token(headers: &HeaderMap) -> Option<&str> {
+    if let Some(token) = headers
+        .get(AUTHORIZATION)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.strip_prefix("Bearer "))
+    {
+        return Some(token.trim());
+    }
+    headers
+        .get_all(SEC_WEBSOCKET_PROTOCOL)
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .flat_map(|value| value.split(','))
+        .map(str::trim)
+        .find_map(|protocol| protocol.strip_prefix("auth."))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn headers(pairs: &[(&'static str, &str)]) -> HeaderMap {
+        let mut map = HeaderMap::new();
+        for (name, value) in pairs {
+            map.append(*name, HeaderValue::from_str(value).unwrap());
+        }
+        map
+    }
+
+    #[test]
+    fn only_loopback_hosts_on_our_port_are_accepted() {
+        for host in [
+            "127.0.0.1:7432",
+            "localhost:7432",
+            "LOCALHOST:7432",
+            "[::1]:7432",
+        ] {
+            assert!(host_allowed(&headers(&[("host", host)]), 7432), "{host}");
+        }
+        for host in [
+            "evil.example:7432",
+            "127.0.0.1:8080",
+            "localhost",
+            "127.0.0.1.nip.io:7432",
+            "localhost.evil.example:7432",
+        ] {
+            assert!(!host_allowed(&headers(&[("host", host)]), 7432), "{host}");
+        }
+        assert!(!host_allowed(&HeaderMap::new(), 7432));
+    }
+
+    #[test]
+    fn only_our_origin_is_accepted() {
+        assert!(origin_allowed("http://localhost:7432", 7432));
+        assert!(origin_allowed("http://127.0.0.1:7432", 7432));
+        assert!(!origin_allowed("https://localhost:7432", 7432));
+        assert!(!origin_allowed("http://localhost:3000", 7432));
+        assert!(!origin_allowed("null", 7432));
+        assert!(!origin_allowed("http://evil.example", 7432));
+    }
+
+    #[test]
+    fn tokens_come_from_bearer_or_websocket_protocol() {
+        assert_eq!(
+            request_token(&headers(&[("authorization", "Bearer abc")])),
+            Some("abc")
+        );
+        assert_eq!(
+            request_token(&headers(&[(
+                "sec-websocket-protocol",
+                "agent-bridge.v1, auth.def"
+            )])),
+            Some("def")
+        );
+        assert_eq!(
+            request_token(&headers(&[("authorization", "Basic x")])),
+            None
+        );
+    }
+}

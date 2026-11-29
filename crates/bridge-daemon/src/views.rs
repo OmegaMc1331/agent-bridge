@@ -1,0 +1,158 @@
+use std::path::Path;
+
+use bridge_core::launch;
+use bridge_core::model::{AgentProfile, LaunchConfiguration, Project, Session, SessionId};
+use bridge_core::runtime::SessionRuntime;
+use bridge_git::{Git, GitError, Repository};
+use bridge_pty::{ProgramKind, ResolveError};
+use serde::Serialize;
+
+#[derive(Debug, Clone, Serialize)]
+pub struct SessionView {
+    #[serde(flatten)]
+    pub session: Session,
+    pub live: Option<LiveView>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct LiveView {
+    pub clients: usize,
+    pub controlled: bool,
+    pub cols: u16,
+    pub rows: u16,
+}
+
+impl SessionView {
+    pub fn new(session: Session, runtime: Option<&SessionRuntime>) -> Self {
+        let live = runtime
+            .filter(|runtime| !runtime.is_exited())
+            .map(|runtime| {
+                let view = runtime.view();
+                LiveView {
+                    clients: runtime.client_count(),
+                    controlled: view.controller.is_some(),
+                    cols: view.size.cols,
+                    rows: view.size.rows,
+                }
+            });
+        Self { session, live }
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ProjectView {
+    #[serde(flatten)]
+    pub project: Project,
+    pub git: GitView,
+}
+
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct GitView {
+    pub available: bool,
+    pub root: Option<String>,
+    pub branch: Option<String>,
+    pub head: Option<String>,
+    pub detached: bool,
+    pub linked_worktree: bool,
+    pub error_code: Option<&'static str>,
+    pub error: Option<String>,
+}
+
+impl GitView {
+    pub fn from_result(result: Result<Repository, GitError>) -> Self {
+        match result {
+            Ok(repository) => Self {
+                available: true,
+                root: Some(repository.root.to_string_lossy().into_owned()),
+                branch: repository.branch,
+                head: repository.head,
+                detached: repository.detached,
+                linked_worktree: repository.linked_worktree,
+                error_code: None,
+                error: None,
+            },
+            Err(error) => Self {
+                error_code: Some(match &error {
+                    GitError::MissingDirectory(_) => "missing_directory",
+                    GitError::NotARepository(_) => "not_a_repository",
+                    GitError::UnsafeRepository(_) => "unsafe_repository",
+                    GitError::NotInstalled => "git_not_installed",
+                    _ => "git_failed",
+                }),
+                error: Some(error.to_string()),
+                ..Self::default()
+            },
+        }
+    }
+}
+
+pub async fn project_view(git: Option<&Git>, project: Project) -> ProjectView {
+    let result = match git {
+        Some(git) => git.inspect(Path::new(&project.path)).await,
+        None => Err(GitError::NotInstalled),
+    };
+    ProjectView {
+        project,
+        git: GitView::from_result(result),
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ProfileView {
+    #[serde(flatten)]
+    pub profile: AgentProfile,
+    pub availability: Availability,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct Availability {
+    pub status: &'static str,
+    pub path: Option<String>,
+    pub kind: Option<&'static str>,
+    pub message: Option<String>,
+}
+
+impl Availability {
+    pub fn check(config: &LaunchConfiguration, cwd: &Path) -> Self {
+        match launch::resolve(config, cwd) {
+            Ok(program) => Self {
+                status: "available",
+                path: Some(program.path.to_string_lossy().into_owned()),
+                kind: Some(match program.kind {
+                    ProgramKind::Native => "native",
+                    ProgramKind::BatchScript => "batch",
+                }),
+                message: None,
+            },
+            Err(error) => Self {
+                status: match error {
+                    ResolveError::NotFound(_) | ResolveError::MissingFile(_) => "not_found",
+                    _ => "invalid",
+                },
+                path: None,
+                kind: None,
+                message: Some(error.to_string()),
+            },
+        }
+    }
+}
+
+impl ProfileView {
+    pub fn new(profile: AgentProfile, cwd: &Path) -> Self {
+        let availability = Availability::check(&LaunchConfiguration::from_profile(&profile), cwd);
+        Self {
+            profile,
+            availability,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Event {
+    SessionUpdated { session: Box<SessionView> },
+    SessionDeleted { id: SessionId },
+    ProjectsChanged,
+    ProfilesChanged,
+    Shutdown,
+}

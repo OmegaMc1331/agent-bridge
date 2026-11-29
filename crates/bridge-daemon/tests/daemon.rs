@@ -1,0 +1,765 @@
+use std::net::TcpStream;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::mpsc;
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
+
+use bridge_core::runtime::RuntimeConfig;
+use bridge_daemon::{DaemonInfo, Paths, ServeOptions};
+use serde_json::{Value, json};
+use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+use tokio_tungstenite::tungstenite::http::HeaderValue;
+use tokio_tungstenite::tungstenite::stream::MaybeTlsStream;
+use tokio_tungstenite::tungstenite::{self, Message, WebSocket};
+
+const WAIT: Duration = Duration::from_secs(20);
+
+struct Daemon {
+    info: DaemonInfo,
+    home: tempfile::TempDir,
+    thread: Option<JoinHandle<anyhow::Result<()>>>,
+}
+
+impl Daemon {
+    fn start() -> Self {
+        Self::start_in(tempfile::tempdir().expect("temporary home"))
+    }
+
+    fn start_in(home: tempfile::TempDir) -> Self {
+        let paths = Paths::at(home.path().join("data"));
+        let (ready_tx, ready_rx) = mpsc::channel();
+        let thread = std::thread::spawn(move || {
+            let runtime = tokio::runtime::Builder::new_multi_thread()
+                .enable_all()
+                .build()?;
+            runtime.block_on(bridge_daemon::serve(
+                ServeOptions {
+                    port: 0,
+                    paths,
+                    runtime: RuntimeConfig {
+                        stop_grace: Duration::from_millis(800),
+                        ..RuntimeConfig::default()
+                    },
+                },
+                move |ready| {
+                    let _ = ready_tx.send(ready.info.clone());
+                },
+            ))
+        });
+        let info = ready_rx.recv_timeout(WAIT).expect("daemon becomes ready");
+        Self {
+            info,
+            home,
+            thread: Some(thread),
+        }
+    }
+
+    fn url(&self, path: &str) -> String {
+        format!("http://127.0.0.1:{}{path}", self.info.port)
+    }
+
+    fn agent(&self) -> ureq::Agent {
+        ureq::Agent::config_builder()
+            .http_status_as_error(false)
+            .build()
+            .into()
+    }
+
+    fn call(
+        &self,
+        method: &str,
+        path: &str,
+        token: Option<&str>,
+        body: Option<Value>,
+    ) -> (u16, Value) {
+        let agent = self.agent();
+        let url = self.url(path);
+        let mut request = ureq::http::Request::builder().method(method).uri(&url);
+        if let Some(token) = token {
+            request = request.header("Authorization", format!("Bearer {token}"));
+        }
+        let response = match body {
+            Some(body) => agent.run(
+                request
+                    .header("Content-Type", "application/json")
+                    .body(body.to_string())
+                    .expect("request"),
+            ),
+            None => agent.run(request.body(()).expect("request")),
+        }
+        .expect("daemon answers");
+        let status = response.status().as_u16();
+        let text = response.into_body().read_to_string().unwrap_or_default();
+        (status, serde_json::from_str(&text).unwrap_or(Value::Null))
+    }
+
+    fn cli(&self, method: &str, path: &str, body: Option<Value>) -> (u16, Value) {
+        self.call(method, path, Some(&self.info.token), body)
+    }
+
+    fn browser_token(&self) -> String {
+        let (status, code) = self.cli("POST", "/api/v1/auth/launch-code", None);
+        assert_eq!(status, 200);
+        let (status, token) = self.call(
+            "POST",
+            "/api/v1/auth/exchange",
+            None,
+            Some(json!({"code": code["code"]})),
+        );
+        assert_eq!(status, 200, "{token}");
+        token["token"].as_str().expect("token").to_owned()
+    }
+
+    fn stop(mut self) -> tempfile::TempDir {
+        self.shutdown();
+        std::mem::replace(&mut self.home, tempfile::tempdir().expect("placeholder"))
+    }
+
+    fn shutdown(&mut self) {
+        if let Some(thread) = self.thread.take() {
+            for attempt in 1..=5 {
+                let sent = self
+                    .agent()
+                    .post(&self.url("/api/v1/shutdown"))
+                    .header("Authorization", format!("Bearer {}", self.info.token))
+                    .send_empty();
+                match sent {
+                    Ok(response) if response.status().as_u16() == 202 => break,
+                    Ok(response) => panic!("shutdown refused with {}", response.status()),
+                    Err(error) => {
+                        eprintln!("shutdown request attempt {attempt} failed: {error}");
+                        std::thread::sleep(Duration::from_millis(200));
+                    }
+                }
+            }
+            thread
+                .join()
+                .expect("daemon thread")
+                .expect("daemon stops cleanly");
+        }
+    }
+}
+
+impl Drop for Daemon {
+    fn drop(&mut self) {
+        self.shutdown();
+    }
+}
+
+type Socket = WebSocket<MaybeTlsStream<TcpStream>>;
+
+fn connect(
+    daemon: &Daemon,
+    path: &str,
+    token: &str,
+    origin: Option<&str>,
+) -> Result<Socket, tungstenite::Error> {
+    let mut request = format!("ws://127.0.0.1:{}{path}", daemon.info.port)
+        .into_client_request()
+        .expect("request");
+    request.headers_mut().insert(
+        "Sec-WebSocket-Protocol",
+        HeaderValue::from_str(&format!("agent-bridge.v1, auth.{token}")).expect("header"),
+    );
+    if let Some(origin) = origin {
+        request
+            .headers_mut()
+            .insert("Origin", HeaderValue::from_str(origin).expect("origin"));
+    }
+    let (mut socket, response) = tungstenite::connect(request)?;
+    assert_eq!(
+        response
+            .headers()
+            .get("sec-websocket-protocol")
+            .and_then(|value| value.to_str().ok()),
+        Some("agent-bridge.v1")
+    );
+    if let MaybeTlsStream::Plain(stream) = socket.get_mut() {
+        stream
+            .set_read_timeout(Some(Duration::from_millis(200)))
+            .expect("timeout");
+    }
+    Ok(socket)
+}
+
+#[derive(Default)]
+struct Terminal {
+    messages: Vec<Value>,
+    snapshots: Vec<(u64, Vec<u8>)>,
+    output: Vec<u8>,
+    next_offset: Option<u64>,
+    closed: bool,
+}
+
+impl Terminal {
+    fn pump(&mut self, socket: &mut Socket) {
+        match socket.read() {
+            Ok(Message::Text(text)) => self
+                .messages
+                .push(serde_json::from_str(text.as_str()).expect("json message")),
+            Ok(Message::Binary(frame)) => match frame[0] {
+                1 => {
+                    let offset = u64::from_be_bytes(frame[1..9].try_into().expect("offset"));
+                    if let Some(expected) = self.next_offset {
+                        assert_eq!(offset, expected, "output frames are contiguous");
+                    }
+                    self.next_offset = Some(offset + (frame.len() - 9) as u64);
+                    self.output.extend_from_slice(&frame[9..]);
+                }
+                2 => {
+                    let sequence = u64::from_be_bytes(frame[1..9].try_into().expect("sequence"));
+                    self.snapshots.push((sequence, frame[13..].to_vec()));
+                    self.next_offset = Some(sequence);
+                }
+                other => panic!("unknown frame type {other}"),
+            },
+            Ok(Message::Close(_)) | Err(tungstenite::Error::ConnectionClosed) => self.closed = true,
+            Ok(_) => {}
+            Err(tungstenite::Error::Io(error))
+                if matches!(
+                    error.kind(),
+                    std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+                ) => {}
+            Err(tungstenite::Error::AlreadyClosed) => self.closed = true,
+            Err(error) => panic!("socket error: {error}"),
+        }
+    }
+
+    fn wait_until(&mut self, socket: &mut Socket, what: &str, mut done: impl FnMut(&Self) -> bool) {
+        let deadline = Instant::now() + WAIT;
+        while !done(self) {
+            assert!(Instant::now() < deadline, "timed out waiting for {what}");
+            assert!(!self.closed, "socket closed while waiting for {what}");
+            self.pump(socket);
+        }
+    }
+
+    fn has_message(&self, kind: &str) -> Option<&Value> {
+        self.messages.iter().find(|message| message["type"] == kind)
+    }
+
+    fn output_text(&self) -> String {
+        String::from_utf8_lossy(&self.output).into_owned()
+    }
+}
+
+fn git_repository(root: &Path, name: &str) -> PathBuf {
+    let repo = root.join(name);
+    std::fs::create_dir_all(&repo).expect("repo dir");
+    let git = |args: &[&str]| {
+        let output = Command::new("git")
+            .args([
+                "-c",
+                "user.name=Agent Bridge Tests",
+                "-c",
+                "user.email=tests@agent-bridge.invalid",
+                "-c",
+                "init.defaultBranch=main",
+                "-c",
+                "commit.gpgsign=false",
+            ])
+            .arg("-C")
+            .arg(&repo)
+            .args(args)
+            .output()
+            .expect("git");
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    };
+    git(&["init", "--quiet"]);
+    std::fs::write(repo.join("README.md"), "hi\n").expect("readme");
+    git(&["add", "."]);
+    git(&["commit", "--quiet", "-m", "init"]);
+    repo
+}
+
+fn fixture_profile(daemon: &Daemon, token: &str, id: &str, args: &[&str]) {
+    let (status, body) = daemon.call(
+        "POST",
+        "/api/v1/agents",
+        Some(token),
+        Some(json!({
+            "id": id,
+            "name": format!("Fixture {id}"),
+            "command": bridge_fixture::binary_path().to_string_lossy(),
+            "args": args,
+        })),
+    );
+    assert_eq!(status, 201, "{body}");
+    assert_eq!(body["availability"]["status"], "available");
+}
+
+fn import_project(daemon: &Daemon, token: &str) -> Value {
+    import_named_project(daemon, token, "work repo é")
+}
+
+fn import_named_project(daemon: &Daemon, token: &str, name: &str) -> Value {
+    let repo = git_repository(daemon.home.path(), name);
+    let (status, project) = daemon.call(
+        "POST",
+        "/api/v1/projects",
+        Some(token),
+        Some(json!({"path": repo.to_string_lossy()})),
+    );
+    assert_eq!(status, 201, "{project}");
+    project
+}
+
+fn create_session(daemon: &Daemon, token: &str, project: &Value, profile: &str) -> Value {
+    let (status, session) = daemon.call(
+        "POST",
+        "/api/v1/sessions",
+        Some(token),
+        Some(json!({"project_id": project["id"], "profile_id": profile, "cols": 100, "rows": 30})),
+    );
+    assert_eq!(status, 201, "{session}");
+    assert_eq!(session["status"], "running", "{session}");
+    session
+}
+
+#[test]
+fn requests_are_restricted_to_loopback_origins_and_authenticated_clients() {
+    let daemon = Daemon::start();
+    let (status, body) = daemon.call("GET", "/api/v1/health", None, None);
+    assert_eq!((status, body["status"].as_str()), (200, Some("ok")));
+
+    let (status, body) = daemon.call("GET", "/api/v1/status", None, None);
+    assert_eq!(status, 401);
+    assert_eq!(body["error"]["code"], "unauthorized");
+
+    let (status, _) = daemon.call("GET", "/api/v1/status", Some("forged"), None);
+    assert_eq!(status, 401);
+
+    let agent = daemon.agent();
+    let rebinding = agent
+        .get(&daemon.url("/api/v1/health"))
+        .header("Host", format!("attacker.example:{}", daemon.info.port))
+        .call()
+        .expect("response");
+    assert_eq!(rebinding.status().as_u16(), 403);
+
+    let cross_site = agent
+        .post(&daemon.url("/api/v1/shutdown"))
+        .header("Authorization", format!("Bearer {}", daemon.info.token))
+        .header("Origin", "http://attacker.example")
+        .send_empty()
+        .expect("response");
+    assert_eq!(cross_site.status().as_u16(), 403);
+
+    let other_port = agent
+        .get(&daemon.url("/api/v1/status"))
+        .header("Authorization", format!("Bearer {}", daemon.info.token))
+        .header("Origin", "http://localhost:3000")
+        .call()
+        .expect("response");
+    assert_eq!(other_port.status().as_u16(), 403);
+
+    let response = agent.get(&daemon.url("/")).call().expect("response");
+    let csp = response
+        .headers()
+        .get("content-security-policy")
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or_default()
+        .to_owned();
+    assert!(csp.contains("script-src 'self'"), "{csp}");
+    assert!(csp.contains("frame-ancestors 'none'"));
+    assert_eq!(
+        response
+            .headers()
+            .get("x-frame-options")
+            .and_then(|v| v.to_str().ok()),
+        Some("DENY")
+    );
+    assert!(
+        response
+            .headers()
+            .get("access-control-allow-origin")
+            .is_none()
+    );
+
+    let (status, body) = daemon.cli("GET", "/api/v1/nothing-here", None);
+    assert_eq!(status, 404);
+    assert_eq!(body["error"]["code"], "not_found");
+
+    let huge = "x".repeat(300 * 1024);
+    let (status, _) = daemon.cli(
+        "POST",
+        "/api/v1/agents/validate",
+        Some(json!({"command": huge})),
+    );
+    assert_eq!(status, 413);
+}
+
+#[test]
+fn launch_codes_grant_single_use_browser_tokens() {
+    let daemon = Daemon::start();
+    let (_, code) = daemon.cli("POST", "/api/v1/auth/launch-code", None);
+    let exchange = json!({"code": code["code"]});
+    let (status, token) = daemon.call(
+        "POST",
+        "/api/v1/auth/exchange",
+        None,
+        Some(exchange.clone()),
+    );
+    assert_eq!(status, 200);
+    let token = token["token"].as_str().unwrap().to_owned();
+    let (status, _) = daemon.call("POST", "/api/v1/auth/exchange", None, Some(exchange));
+    assert_eq!(status, 401);
+
+    let (status, body) = daemon.call("GET", "/api/v1/status", Some(&token), None);
+    assert_eq!(status, 200);
+    assert_eq!(body["version"], env!("CARGO_PKG_VERSION"));
+    let (status, _) = daemon.call("POST", "/api/v1/auth/launch-code", Some(&token), None);
+    assert_eq!(status, 403);
+
+    let (status, _) = daemon.call("POST", "/api/v1/auth/logout", Some(&token), None);
+    assert_eq!(status, 204);
+    let (status, _) = daemon.call("GET", "/api/v1/status", Some(&token), None);
+    assert_eq!(status, 401);
+}
+
+#[test]
+fn projects_profiles_and_directory_browsing() {
+    let daemon = Daemon::start();
+    let token = daemon.browser_token();
+    let (status, profiles) = daemon.call("GET", "/api/v1/agents", Some(&token), None);
+    assert_eq!(status, 200);
+    let ids: Vec<&str> = profiles
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|profile| profile["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(ids, ["codex", "claude-code", "opencode", "gemini-cli"]);
+    for profile in profiles.as_array().unwrap() {
+        assert_eq!(profile["args"], json!([]));
+    }
+
+    let (status, missing) = daemon.call(
+        "POST",
+        "/api/v1/agents/validate",
+        Some(&token),
+        Some(json!({"command": "agent-bridge-missing-cli"})),
+    );
+    assert_eq!(status, 200);
+    assert_eq!(missing["status"], "not_found");
+
+    let (status, invalid) = daemon.call(
+        "POST",
+        "/api/v1/agents",
+        Some(&token),
+        Some(json!({"name": "Bad", "command": "x", "env": {"BAD-NAME": "1"}})),
+    );
+    assert_eq!(status, 422);
+    assert_eq!(invalid["error"]["code"], "invalid_input");
+
+    let project = import_project(&daemon, &token);
+    assert_eq!(project["git"]["branch"], "main");
+    assert_eq!(project["git"]["available"], true);
+    let path = project["path"].as_str().unwrap().to_owned();
+    let (status, duplicate) = daemon.call(
+        "POST",
+        "/api/v1/projects",
+        Some(&token),
+        Some(json!({"path": path})),
+    );
+    assert_eq!(status, 409, "{duplicate}");
+
+    let plain = daemon.home.path().join("plain");
+    std::fs::create_dir(&plain).unwrap();
+    let (status, not_repo) = daemon.call(
+        "POST",
+        "/api/v1/projects",
+        Some(&token),
+        Some(json!({"path": plain.to_string_lossy()})),
+    );
+    assert_eq!(status, 422, "{not_repo}");
+    assert_eq!(not_repo["error"]["code"], "not_a_repository");
+
+    let id = project["id"].as_str().unwrap();
+    let (status, renamed) = daemon.call(
+        "PATCH",
+        &format!("/api/v1/projects/{id}"),
+        Some(&token),
+        Some(json!({"name": "Renamed 漢字"})),
+    );
+    assert_eq!(status, 200);
+    assert_eq!(renamed["name"], "Renamed 漢字");
+
+    let parent = Path::new(&path)
+        .parent()
+        .unwrap()
+        .to_string_lossy()
+        .into_owned();
+    let (status, listing) = daemon.call(
+        "GET",
+        &format!("/api/v1/fs/directories?path={}", urlencode(&parent)),
+        Some(&token),
+        None,
+    );
+    assert_eq!(status, 200, "{listing}");
+    let entry = listing["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|entry| entry["name"] == "work repo é")
+        .expect("repository listed");
+    assert_eq!(entry["repository"], true);
+
+    let (status, _) = daemon.call(
+        "DELETE",
+        &format!("/api/v1/projects/{id}"),
+        Some(&token),
+        None,
+    );
+    assert_eq!(status, 204);
+    assert!(Path::new(&path).join("README.md").is_file());
+}
+
+fn urlencode(value: &str) -> String {
+    value
+        .bytes()
+        .map(|byte| match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                (byte as char).to_string()
+            }
+            other => format!("%{other:02X}"),
+        })
+        .collect()
+}
+
+#[test]
+fn terminals_stream_reconnect_and_hand_over_control() {
+    let daemon = Daemon::start();
+    let token = daemon.browser_token();
+    fixture_profile(&daemon, &token, "lines", &["lines"]);
+    let project = import_project(&daemon, &token);
+    let session = create_session(&daemon, &token, &project, "lines");
+    let id = session["id"].as_str().unwrap().to_owned();
+    let path = format!("/ws/v1/sessions/{id}");
+
+    assert!(matches!(
+        connect(&daemon, &path, &token, Some("http://attacker.example")),
+        Err(tungstenite::Error::Http(response)) if response.status() == 403
+    ));
+    assert!(matches!(
+        connect(&daemon, &path, "forged", None),
+        Err(tungstenite::Error::Http(response)) if response.status() == 401
+    ));
+
+    let origin = format!("http://localhost:{}", daemon.info.port);
+    let mut first = connect(&daemon, &path, &token, Some(&origin)).expect("first client");
+    let mut one = Terminal::default();
+    one.wait_until(&mut first, "attach", |t| {
+        t.has_message("attached").is_some() && !t.snapshots.is_empty()
+    });
+    assert_eq!(one.has_message("attached").unwrap()["controller"], true);
+    one.wait_until(&mut first, "ready", |t| {
+        t.output_text().contains("READY")
+            || String::from_utf8_lossy(&t.snapshots[0].1).contains("READY")
+    });
+    first
+        .send(Message::Binary(b"hello bridge\r".to_vec().into()))
+        .unwrap();
+    one.wait_until(&mut first, "echo", |t| {
+        t.output_text().contains("LINE hello bridge")
+    });
+
+    let mut second = connect(&daemon, &path, &token, None).expect("second client");
+    let mut two = Terminal::default();
+    two.wait_until(&mut second, "attach", |t| !t.snapshots.is_empty());
+    assert_eq!(two.has_message("attached").unwrap()["controller"], false);
+    assert!(String::from_utf8_lossy(&two.snapshots[0].1).contains("LINE hello bridge"));
+    second
+        .send(Message::Binary(b"ignored\r".to_vec().into()))
+        .unwrap();
+    two.wait_until(&mut second, "rejection", |t| {
+        t.messages
+            .iter()
+            .any(|m| m["type"] == "error" && m["code"] == "not_controller")
+    });
+
+    let (_, listed) = daemon.call("GET", &format!("/api/v1/sessions/{id}"), Some(&token), None);
+    assert_eq!(listed["live"]["clients"], 2);
+
+    first.close(None).unwrap();
+    drop(first);
+    two.wait_until(&mut second, "control handover", |t| {
+        t.messages
+            .iter()
+            .any(|m| m["type"] == "control" && m["controller"] == true)
+    });
+    second
+        .send(Message::Binary(b"from second\r".to_vec().into()))
+        .unwrap();
+    two.wait_until(&mut second, "second echo", |t| {
+        t.output_text().contains("LINE from second")
+    });
+    assert!(!two.output_text().contains("LINE ignored"));
+    second
+        .send(Message::Text(
+            json!({"type": "resize", "cols": 90, "rows": 25})
+                .to_string()
+                .into(),
+        ))
+        .unwrap();
+    two.wait_until(&mut second, "resize notice", |t| {
+        t.messages
+            .iter()
+            .any(|m| m["type"] == "resize" && m["cols"] == 90)
+    });
+    drop(second);
+
+    let mut third = connect(&daemon, &path, &token, None).expect("reconnect");
+    let mut three = Terminal::default();
+    three.wait_until(&mut third, "restore", |t| !t.snapshots.is_empty());
+    let restored = String::from_utf8_lossy(&three.snapshots[0].1).into_owned();
+    assert!(restored.contains("LINE hello bridge") && restored.contains("LINE from second"));
+    assert_eq!(three.has_message("attached").unwrap()["cols"], 90);
+
+    let (status, stopped) = daemon.call(
+        "POST",
+        &format!("/api/v1/sessions/{id}/stop"),
+        Some(&token),
+        None,
+    );
+    assert_eq!(status, 200);
+    assert_eq!(stopped["status"], "exited", "{stopped}");
+    three.wait_until(&mut third, "exit", |t| t.has_message("exit").is_some());
+    three.wait_until(&mut third, "close", |t| t.closed);
+
+    let mut fourth = connect(&daemon, &path, &token, None).expect("exited session");
+    let mut four = Terminal::default();
+    four.wait_until(&mut fourth, "stored terminal", |t| {
+        t.has_message("exit").is_some()
+    });
+    assert!(String::from_utf8_lossy(&four.snapshots[0].1).contains("LINE from second"));
+    assert_eq!(four.has_message("attached").unwrap()["controller"], false);
+}
+
+#[test]
+fn sessions_restart_report_exits_and_protect_their_project() {
+    let daemon = Daemon::start();
+    let token = daemon.browser_token();
+    fixture_profile(&daemon, &token, "sleeper", &["sleep", "120"]);
+    fixture_profile(&daemon, &token, "quitter", &["exit", "3"]);
+    let project = import_project(&daemon, &token);
+
+    let quitter = create_session(&daemon, &token, &project, "quitter");
+    let quitter_id = quitter["id"].as_str().unwrap().to_owned();
+    let deadline = Instant::now() + WAIT;
+    let exited = loop {
+        let (_, current) = daemon.call(
+            "GET",
+            &format!("/api/v1/sessions/{quitter_id}"),
+            Some(&token),
+            None,
+        );
+        if current["status"] == "exited" {
+            break current;
+        }
+        assert!(Instant::now() < deadline, "session did not exit");
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    assert_eq!(exited["exit_code"], 3);
+    assert!(exited["live"].is_null());
+
+    let sleeper = create_session(&daemon, &token, &project, "sleeper");
+    let sleeper_id = sleeper["id"].as_str().unwrap().to_owned();
+    let first_pid = sleeper["process_id"].as_u64().unwrap();
+    let (status, restarted) = daemon.call(
+        "POST",
+        &format!("/api/v1/sessions/{sleeper_id}/restart"),
+        Some(&token),
+        None,
+    );
+    assert_eq!(status, 200, "{restarted}");
+    assert_eq!(restarted["status"], "running");
+    assert_ne!(restarted["process_id"].as_u64().unwrap(), first_pid);
+    assert!(!bridge_fixture::process_alive(
+        u32::try_from(first_pid).unwrap()
+    ));
+
+    let (status, refused) = daemon.call(
+        "DELETE",
+        &format!("/api/v1/sessions/{sleeper_id}"),
+        Some(&token),
+        None,
+    );
+    assert_eq!(status, 409);
+    assert_eq!(refused["error"]["code"], "session_active");
+
+    let project_id = project["id"].as_str().unwrap();
+    let (status, blocked) = daemon.call(
+        "DELETE",
+        &format!("/api/v1/projects/{project_id}"),
+        Some(&token),
+        None,
+    );
+    assert_eq!(status, 409);
+    assert_eq!(blocked["error"]["code"], "project_has_active_sessions");
+
+    let second_pid = u32::try_from(restarted["process_id"].as_u64().unwrap()).unwrap();
+    let (status, _) = daemon.call(
+        "DELETE",
+        &format!("/api/v1/projects/{project_id}?stop_sessions=true"),
+        Some(&token),
+        None,
+    );
+    assert_eq!(status, 204);
+    assert!(!bridge_fixture::process_alive(second_pid));
+    let (_, sessions) = daemon.call("GET", "/api/v1/sessions", Some(&token), None);
+    assert_eq!(sessions, json!([]));
+
+    let (status, failed) = daemon.call(
+        "POST",
+        "/api/v1/agents",
+        Some(&token),
+        Some(json!({"id": "ghost", "name": "Ghost", "command": "agent-bridge-missing-cli"})),
+    );
+    assert_eq!(status, 201, "{failed}");
+    let other = import_named_project(&daemon, &token, "second");
+    let (status, ghost) = daemon.call(
+        "POST",
+        "/api/v1/sessions",
+        Some(&token),
+        Some(json!({"project_id": other["id"], "profile_id": "ghost"})),
+    );
+    assert_eq!(status, 201);
+    assert_eq!(ghost["status"], "failed");
+    assert!(ghost["error"].as_str().unwrap().contains("not found"));
+}
+
+#[test]
+fn a_clean_shutdown_stops_agents_and_keeps_their_history() {
+    let daemon = Daemon::start();
+    let token = daemon.browser_token();
+    fixture_profile(&daemon, &token, "sleeper", &["sleep", "120"]);
+    let project = import_project(&daemon, &token);
+    let session = create_session(&daemon, &token, &project, "sleeper");
+    let pid = u32::try_from(session["process_id"].as_u64().unwrap()).unwrap();
+    let id = session["id"].as_str().unwrap().to_owned();
+    let mut socket = connect(&daemon, &format!("/ws/v1/sessions/{id}"), &token, None).unwrap();
+    let mut terminal = Terminal::default();
+    terminal.wait_until(&mut socket, "sleeping", |t| {
+        t.output_text().contains("SLEEPING")
+            || t.snapshots
+                .iter()
+                .any(|(_, data)| String::from_utf8_lossy(data).contains("SLEEPING"))
+    });
+    drop(socket);
+    let home = daemon.stop();
+    assert!(!bridge_fixture::process_alive(pid));
+
+    let daemon = Daemon::start_in(home);
+    let (_, restored) = daemon.cli("GET", &format!("/api/v1/sessions/{id}"), None);
+    assert_eq!(restored["status"], "exited");
+    let mut socket = connect(&daemon, &format!("/ws/v1/sessions/{id}"), &token, None).unwrap();
+    let mut terminal = Terminal::default();
+    terminal.wait_until(&mut socket, "history", |t| t.has_message("exit").is_some());
+    assert!(String::from_utf8_lossy(&terminal.snapshots[0].1).contains("SLEEPING"));
+}

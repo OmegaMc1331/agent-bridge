@@ -1,0 +1,345 @@
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use bridge_core::launch;
+use bridge_core::model::{
+    AgentProfile, LaunchConfiguration, Project, Session, SessionId, SessionStatus, now_ms,
+};
+use bridge_core::runtime::{RuntimeExit, Supervisor};
+use bridge_core::terminal::TerminalSize;
+use bridge_core::validate;
+use bridge_storage::Database;
+use parking_lot::Mutex;
+use tokio::sync::{OwnedMutexGuard, broadcast};
+use uuid::Uuid;
+
+use crate::error::ApiError;
+use crate::views::{Event, SessionView};
+
+const STOP_SETTLE: Duration = Duration::from_secs(3);
+const SHUTDOWN_SETTLE: Duration = Duration::from_secs(10);
+
+pub struct Sessions {
+    database: Database,
+    supervisor: Arc<Supervisor>,
+    events: broadcast::Sender<Event>,
+    locks: Mutex<HashMap<SessionId, Arc<tokio::sync::Mutex<()>>>>,
+    persisted: Mutex<HashMap<SessionId, u64>>,
+}
+
+impl Sessions {
+    pub fn new(
+        database: Database,
+        supervisor: Arc<Supervisor>,
+        events: broadcast::Sender<Event>,
+    ) -> Self {
+        Self {
+            database,
+            supervisor,
+            events,
+            locks: Mutex::new(HashMap::new()),
+            persisted: Mutex::new(HashMap::new()),
+        }
+    }
+
+    async fn guard(&self, id: SessionId) -> OwnedMutexGuard<()> {
+        let lock = Arc::clone(self.locks.lock().entry(id).or_default());
+        lock.lock_owned().await
+    }
+
+    pub fn view(&self, session: Session) -> SessionView {
+        let runtime = self.supervisor.get(session.id);
+        SessionView::new(session, runtime.as_deref())
+    }
+
+    fn publish(&self, session: &Session) {
+        let _ = self.events.send(Event::SessionUpdated {
+            session: Box::new(self.view(session.clone())),
+        });
+    }
+
+    async fn load(&self, id: SessionId) -> Result<Session, ApiError> {
+        self.database
+            .get_session(id)
+            .await?
+            .ok_or_else(|| ApiError::not_found("session"))
+    }
+
+    pub async fn create(
+        &self,
+        project: &Project,
+        profile: &AgentProfile,
+        name: Option<&str>,
+        size: TerminalSize,
+    ) -> Result<Session, ApiError> {
+        let name = match name.filter(|name| !name.trim().is_empty()) {
+            Some(name) => validate::display_name("name", name)?,
+            None => self.default_name(project, profile).await?,
+        };
+        let now = now_ms();
+        let mut session = Session {
+            id: Uuid::new_v4(),
+            project_id: project.id,
+            agent_profile_id: Some(profile.id.clone()),
+            name,
+            launch_configuration: LaunchConfiguration::from_profile(profile),
+            cwd: project.path.clone(),
+            status: SessionStatus::Starting,
+            error: None,
+            started_at: None,
+            ended_at: None,
+            exit_code: None,
+            exit_signal: None,
+            process_id: None,
+            created_at: now,
+            updated_at: now,
+        };
+        let _guard = self.guard(session.id).await;
+        self.database.save_session(&session).await?;
+        self.launch(&mut session, size).await?;
+        Ok(session)
+    }
+
+    async fn default_name(
+        &self,
+        project: &Project,
+        profile: &AgentProfile,
+    ) -> Result<String, ApiError> {
+        let existing = self
+            .database
+            .list_sessions()
+            .await?
+            .into_iter()
+            .filter(|session| {
+                session.project_id == project.id
+                    && session.agent_profile_id.as_deref() == Some(profile.id.as_str())
+            })
+            .count();
+        Ok(format!("{} {}", profile.name, existing + 1))
+    }
+
+    async fn launch(&self, session: &mut Session, size: TerminalSize) -> Result<(), ApiError> {
+        let cwd = PathBuf::from(&session.cwd);
+        let outcome = if cwd.is_dir() {
+            launch::spawn_spec(&session.launch_configuration, &cwd, session.id, size)
+                .map_err(|error| error.to_string())
+                .and_then(|spec| {
+                    self.supervisor
+                        .start(session.id, &spec)
+                        .map_err(|error| error.to_string())
+                })
+        } else {
+            Err(format!(
+                "the project directory {} does not exist",
+                cwd.display()
+            ))
+        };
+        let now = now_ms();
+        match outcome {
+            Ok(runtime) => {
+                tracing::info!(session = %session.id, pid = runtime.pid(), "session started");
+                session.status = SessionStatus::Running;
+                session.process_id = Some(runtime.pid());
+                session.started_at = Some(runtime.started_at());
+                session.error = None;
+            }
+            Err(message) => {
+                tracing::info!(session = %session.id, %message, "session failed to start");
+                session.status = SessionStatus::Failed;
+                session.error = Some(message);
+                session.ended_at = Some(now);
+                session.process_id = None;
+            }
+        }
+        session.updated_at = now;
+        self.database.save_session(session).await?;
+        self.publish(session);
+        Ok(())
+    }
+
+    pub async fn stop(&self, id: SessionId) -> Result<Session, ApiError> {
+        let guard = self.guard(id).await;
+        let mut session = self.load(id).await?;
+        let Some(runtime) = self
+            .supervisor
+            .get(id)
+            .filter(|runtime| !runtime.is_exited())
+        else {
+            return Ok(session);
+        };
+        session.status = SessionStatus::Stopping;
+        session.updated_at = now_ms();
+        self.database.save_session(&session).await?;
+        self.publish(&session);
+        let mut events = self.events.subscribe();
+        runtime.terminate(self.supervisor.config().stop_grace).await;
+        drop(guard);
+        let _ = tokio::time::timeout(STOP_SETTLE, async {
+            loop {
+                match events.recv().await {
+                    Ok(Event::SessionUpdated { session })
+                        if session.session.id == id && !session.session.status.is_active() =>
+                    {
+                        return;
+                    }
+                    Err(broadcast::error::RecvError::Closed) => return,
+                    _ => {}
+                }
+            }
+        })
+        .await;
+        self.load(id).await
+    }
+
+    pub async fn restart(
+        &self,
+        id: SessionId,
+        size: Option<TerminalSize>,
+    ) -> Result<Session, ApiError> {
+        let _guard = self.guard(id).await;
+        let mut session = self.load(id).await?;
+        let mut size = size;
+        if let Some(runtime) = self.supervisor.get(id) {
+            size = size.or(Some(runtime.view().size));
+            if !runtime.is_exited() {
+                session.status = SessionStatus::Stopping;
+                session.updated_at = now_ms();
+                self.database.save_session(&session).await?;
+                self.publish(&session);
+                Arc::clone(&runtime)
+                    .terminate(self.supervisor.config().stop_grace)
+                    .await;
+            }
+            self.supervisor.remove(id, runtime.instance());
+        }
+        self.database.delete_terminal_state(id).await?;
+        self.persisted.lock().remove(&id);
+        session.status = SessionStatus::Starting;
+        session.error = None;
+        session.started_at = None;
+        session.ended_at = None;
+        session.exit_code = None;
+        session.exit_signal = None;
+        session.process_id = None;
+        let size = size.unwrap_or(TerminalSize {
+            cols: 120,
+            rows: 32,
+        });
+        self.launch(&mut session, size).await?;
+        Ok(session)
+    }
+
+    pub async fn rename(&self, id: SessionId, name: &str) -> Result<Session, ApiError> {
+        let _guard = self.guard(id).await;
+        let mut session = self.load(id).await?;
+        session.name = validate::display_name("name", name)?;
+        session.updated_at = now_ms();
+        self.database.save_session(&session).await?;
+        self.publish(&session);
+        Ok(session)
+    }
+
+    pub async fn delete(&self, id: SessionId) -> Result<(), ApiError> {
+        let guard = self.guard(id).await;
+        if let Some(runtime) = self.supervisor.get(id) {
+            if !runtime.is_exited() {
+                return Err(ApiError::conflict(
+                    "session_active",
+                    "stop the session before deleting it",
+                ));
+            }
+            self.supervisor.remove(id, runtime.instance());
+        }
+        if !self.database.delete_session(id).await? {
+            return Err(ApiError::not_found("session"));
+        }
+        self.persisted.lock().remove(&id);
+        drop(guard);
+        self.locks.lock().remove(&id);
+        let _ = self.events.send(Event::SessionDeleted { id });
+        Ok(())
+    }
+
+    pub fn is_active(&self, id: SessionId) -> bool {
+        self.supervisor
+            .get(id)
+            .is_some_and(|runtime| !runtime.is_exited())
+    }
+
+    pub async fn handle_exit(&self, exit: RuntimeExit) {
+        let id = exit.session_id;
+        let _guard = self.guard(id).await;
+        let current = self.supervisor.get(id).map(|runtime| runtime.instance());
+        if current != Some(exit.instance) {
+            return;
+        }
+        if let Err(error) = self
+            .database
+            .save_terminal_state(id, &exit.snapshot, exit.ended_at)
+            .await
+        {
+            tracing::warn!(session = %id, %error, "could not save the final terminal state");
+        }
+        let session = match self.database.get_session(id).await {
+            Ok(session) => session,
+            Err(error) => {
+                tracing::error!(session = %id, %error, "could not load the exited session");
+                None
+            }
+        };
+        self.supervisor.remove(id, exit.instance);
+        self.persisted.lock().remove(&id);
+        let Some(mut session) = session else {
+            return;
+        };
+        session.status = SessionStatus::Exited;
+        session.exit_code = exit.status.code;
+        session.exit_signal = exit.status.signal;
+        session.ended_at = Some(exit.ended_at);
+        session.process_id = None;
+        session.updated_at = now_ms();
+        tracing::info!(session = %id, code = ?session.exit_code, signal = ?session.exit_signal, "session exited");
+        if let Err(error) = self.database.save_session(&session).await {
+            tracing::error!(session = %id, %error, "could not record the session exit");
+        }
+        self.publish(&session);
+    }
+
+    pub async fn persist_terminals(&self) {
+        for runtime in self.supervisor.runtimes() {
+            if runtime.is_exited() {
+                continue;
+            }
+            let id = runtime.id();
+            let end = runtime.end_offset();
+            if self.persisted.lock().get(&id) == Some(&end) {
+                continue;
+            }
+            let Ok(snapshot) = tokio::task::spawn_blocking(move || runtime.snapshot()).await else {
+                continue;
+            };
+            match self
+                .database
+                .save_terminal_state(id, &snapshot, now_ms())
+                .await
+            {
+                Ok(()) => {
+                    self.persisted.lock().insert(id, end);
+                }
+                Err(error) => {
+                    tracing::debug!(session = %id, %error, "could not save terminal state");
+                }
+            }
+        }
+    }
+
+    pub async fn shutdown(&self) {
+        self.supervisor.stop_all().await;
+        let deadline = Instant::now() + SHUTDOWN_SETTLE;
+        while !self.supervisor.runtimes().is_empty() && Instant::now() < deadline {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    }
+}

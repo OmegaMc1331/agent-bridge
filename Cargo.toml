@@ -6,6 +6,7 @@ members = [
     "crates/bridge-core",
     "crates/bridge-storage",
     "crates/bridge-git",
+    "crates/bridge-daemon",
 ]
 
 
