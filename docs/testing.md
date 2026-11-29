@@ -9,6 +9,7 @@ Every test in this repository runs real code against real processes: real pseudo
 | End-to-end | 17 Playwright scenarios × 2 browsers | `npm run test:e2e` in `web/` |
 | Terminal fidelity | 7 recordings of real terminal programs | `npm run test:fidelity` in `web/` |
 | Interface check | a real shell, Vim and optionally a built-in agent started and used from the interface, including Ctrl+C | `node scripts/interface-check.mjs`, CI on Windows, Linux and macOS |
+| Clone check | a public GitHub repository cloned through the API and used by a session | `node scripts/clone-check.mjs`, CI on Windows, Linux and macOS |
 | Real agents | Codex, Claude Code, OpenCode, Gemini CLI | `node scripts/real-agents.mjs`, on demand |
 | Performance | latency, throughput, memory, CPU, clean-up | `node scripts/measure.mjs`, on demand |
 
@@ -112,6 +113,10 @@ The comparison treats an empty cell and a blank one alike, which is what the scr
 `scripts/interface-check.mjs` drives the interface the way a person does. In a real browser it signs in with the one-time link, imports a repository through the import dialog, adds the system shell as a custom agent in Settings (Windows PowerShell on Windows, `sh` elsewhere), starts it from the New session dialog, types two commands into the terminal pane and waits for their results (a computed value, and the project folder as the working directory), presses Ctrl+C during a 300-second command and checks that the shell stops it, keeps running and answers the next command. If Vim is installed (Git for Windows ships one), it then starts Vim from the dialog on a file in the project, checks that it switched to the alternate screen, types insert mode, text, Escape and `:wq`, and checks the saved file, the exit code and the return to the main screen. In the Quad layout it starts three more shells from the empty panes' own New session buttons, types a different command into each of the four panes and checks that each shows only its own result. It pastes a command into a terminal (the browser's paste event, as Ctrl+V raises it) and checks that it runs, ends a POSIX shell with Ctrl+D, and renames a running session from the sidebar menu, checking that the process is unchanged. Finally it stops the sessions and checks that their processes are gone. With `--agent <id>` it also starts that built-in agent from the same dialog, waits for its first screen and stops it without answering anything. The script prints outcomes only.
 
 CI runs it without `--agent` on Windows, Linux and macOS (Vim from Git for Windows, `/usr/bin/vim` on the Linux and macOS runners). Results of the runs used for the release are in [DELIVERY.md](../DELIVERY.md).
+
+## Clone check
+
+`scripts/clone-check.mjs` clones a remote repository through `POST /api/v1/projects/clone` (by default this project's own GitHub repository, over HTTPS without credentials), checks that the clone is a working tree that records its remote, starts a session running `git log --oneline -n 3` in it, and checks that the session ran in the clone's folder, exited with code 0 and printed the clone's last three commits.
 
 ## Real agents
 
