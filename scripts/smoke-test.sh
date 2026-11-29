@@ -23,6 +23,10 @@ case "$system" in
     echo "Shared libraries:"
     otool -L "$binary"
     ;;
+  MINGW* | MSYS* | CYGWIN*)
+    echo "DLLs:"
+    ldd "$binary"
+    ;;
 esac
 
 run() {
@@ -57,6 +61,57 @@ curl -fsS "http://127.0.0.1:${port}/api/v1/health"
 echo
 curl -fsS "http://127.0.0.1:${port}/" | grep -q '<div id="root">'
 echo "The web interface is served."
+
+# `agent-bridge` without a command opens the browser through the system's opener. On Linux that
+# is `xdg-open` looked up on PATH, so a stand-in records what it was asked to open; with no
+# opener at all, the sign-in link must be printed instead.
+if [ "$system" = Linux ]; then
+  mkdir -p "$work/opener" "$work/no-opener"
+  cat > "$work/opener/xdg-open" <<'EOF'
+#!/bin/sh
+printf '%s\n' "$1" > "$OPENED"
+EOF
+  chmod +x "$work/opener/xdg-open"
+  env -i HOME="$HOME" PATH="$work/opener:/usr/bin:/bin" AGENT_BRIDGE_HOME="$AGENT_BRIDGE_HOME" \
+    OPENED="$work/opened" "$binary" --port "$port"
+  for _ in $(seq 50); do
+    [ -s "$work/opened" ] && break
+    sleep 0.1
+  done
+  grep -Eq "^http://localhost:${port}/#launch=[0-9a-f]+$" "$work/opened"
+  echo "agent-bridge handed a sign-in link to xdg-open."
+  fallback="$(env -i HOME="$HOME" PATH="$work/no-opener" AGENT_BRIDGE_HOME="$AGENT_BRIDGE_HOME" "$binary" --port "$port" 2>&1)"
+  echo "$fallback" | sed -E 's/#launch=[0-9a-f]+/#launch=…/'
+  echo "$fallback" | grep -Eq "http://localhost:${port}/#launch=[0-9a-f]+"
+  echo "Without an opener, agent-bridge printed the sign-in link."
+elif [ -z "${CI:-}" ] && [ -z "${AGENT_BRIDGE_SMOKE_BROWSER:-}" ]; then
+  echo "Skipped opening the default browser outside CI (set AGENT_BRIDGE_SMOKE_BROWSER=1 to run it)."
+else
+  # On Windows and macOS the system opens the default browser, which loads the interface and
+  # signs in with the one-time link; the daemon logs each sign-in (never the link itself).
+  case "$system" in
+    Darwin) env -i HOME="$HOME" PATH=/usr/bin:/bin AGENT_BRIDGE_HOME="$AGENT_BRIDGE_HOME" "$binary" --port "$port" ;;
+    *) "$binary" --port "$port" ;;
+  esac
+  signed_in=""
+  for _ in $(seq 240); do
+    if grep -rqs "a browser signed in with a one-time link" "$AGENT_BRIDGE_HOME/logs"; then
+      signed_in=yes
+      break
+    fi
+    sleep 0.25
+  done
+  if [ -z "$signed_in" ]; then
+    echo "No browser signed in within 60 seconds. Browser processes:" >&2
+    case "$system" in
+      Darwin) pgrep -lf -i 'safari|chrome|firefox' >&2 || true ;;
+      *) tasklist 2>/dev/null | grep -i -E 'msedge|chrome|firefox' >&2 || true ;;
+    esac
+    exit 1
+  fi
+  echo "agent-bridge opened the default browser, which loaded the interface and signed in."
+fi
+
 run stop --yes
 if run status > /dev/null; then
   echo "Agent Bridge is still running after stop" >&2

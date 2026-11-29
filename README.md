@@ -134,6 +134,7 @@ needs Rust 1.94+, Node.js 24+ and a C compiler. [CONTRIBUTING.md](CONTRIBUTING.m
 - Real agents and performance were only measured on Windows. Linux and macOS are covered by automated tests in CI, not by daily use.
 - Gemini CLI has not been run with a real installation.
 - On Windows, ConPTY adds up to one frame (about 16 ms) to keystroke echo and caps output at roughly 14 MiB/s.
+- On Windows, programs built on MSYS2, such as Git Bash and Git's Vim, can lose the first key typed after a terminal resize; this comes from their runtime ([details](docs/platform-support.md#windows)).
 - On Linux and macOS, if the daemon is killed, an agent that ignores `SIGHUP` can outlive it.
 - Sessions do not survive the daemon: after a crash or a reboot they are *interrupted* and must be restarted by hand.
 - A reconnecting browser gets the last 2,000 lines of scrollback.

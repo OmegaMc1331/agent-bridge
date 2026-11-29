@@ -175,6 +175,7 @@ async function screen(token, id) {
   });
   const writes = [];
   let received = 0;
+  let size = null;
   const write = (bytes) => {
     received += bytes.length;
     writes.push(new Promise((done) => terminal.write(bytes, done)));
@@ -197,6 +198,7 @@ async function screen(token, id) {
       if (view.getUint8(0) === 2) {
         const cols = view.getUint16(9);
         const rows = view.getUint16(11);
+        size = `${cols}x${rows}`;
         writes.push(
           new Promise((ready) =>
             terminal.write("", () => {
@@ -224,10 +226,10 @@ async function screen(token, id) {
   }
   const alternate = buffer.type === "alternate";
   terminal.dispose();
-  return { lines, alternate, received };
+  return { lines, alternate, received, size };
 }
 
-// Printed when a step in the check's own shell fails. That screen only holds what this script
+// Printed when a step in the check's own shell or editor fails. That screen only holds what this script
 // typed, so it is safe to show; an agent's screen is never printed.
 async function diagnose(token, id, pid) {
   const shown = await screen(token, id).catch(() => null);
@@ -293,10 +295,13 @@ try {
     await browser.newContext({ viewport: { width: 1400, height: 900 } })
   ).newPage();
   const errors = [];
-  page.on(
-    "console",
-    (message) => message.type() === "error" && errors.push(message.text()),
-  );
+  // Set while a step deliberately makes a request fail; the browser logs those responses.
+  let expectingRefusal = false;
+  page.on("console", (message) => {
+    if (message.type() !== "error") return;
+    if (expectingRefusal && /status of 4\d\d/.test(message.text())) return;
+    errors.push(message.text());
+  });
   page.on("pageerror", (error) => errors.push(error.message));
   await page.goto(link);
   await page.getByTestId("welcome").waitFor();
@@ -311,6 +316,18 @@ try {
   const importer = page.getByRole("dialog", {
     name: "Import a local repository",
   });
+  // A folder that is not a repository is refused with an explanation, and the dialog stays open.
+  const plain = join(home, "plain-folder");
+  mkdirSync(plain);
+  expectingRefusal = true;
+  await importer.getByLabel("Folder path").fill(plain);
+  await importer.getByLabel("Folder path").press("Enter");
+  await importer.getByRole("button", { name: "Import this folder" }).click();
+  await importer.getByText("not a Git working tree").waitFor();
+  expectingRefusal = false;
+  report(
+    "interface: a folder that is not a Git repository was refused with an explanation",
+  );
   await importer.getByLabel("Folder path").fill(repo);
   await importer.getByLabel("Folder path").press("Enter");
   await importer.getByRole("button", { name: "Import this folder" }).click();
@@ -323,8 +340,18 @@ try {
   await settings.getByRole("button", { name: "Add agent" }).click();
   const editor = page.getByRole("dialog", { name: "Add an agent" });
   await editor.getByLabel("Name").fill(shell.name);
+  await editor.getByLabel("Command").fill("agent-bridge-missing-cli");
+  await editor.getByRole("button", { name: "Check" }).click();
+  await editor
+    .getByText(/not found/i)
+    .first()
+    .waitFor();
+  report(
+    "interface: checking a command that does not exist reports it as not found",
+  );
   await editor.getByLabel("Command").fill(shell.command);
   await editor.getByRole("button", { name: "Check" }).click();
+  await editor.getByText(/not found/i).waitFor({ state: "hidden" });
   await editor.getByText("Found").waitFor();
   await editor.getByLabel("Arguments").fill(shell.args.join("\n"));
   await editor.getByRole("button", { name: "Add agent" }).click();
@@ -362,6 +389,28 @@ try {
       session: await api(token, "GET", `/api/v1/sessions/${id}`),
     };
   }
+
+  // A profile whose program has disappeared: the New session dialog says so and will not start it.
+  await api(token, "POST", "/api/v1/agents", {
+    id: "interface-check-missing",
+    name: "Missing program (interface check)",
+    command: "agent-bridge-missing-cli",
+  });
+  await page.getByRole("button", { name: "New session" }).first().click();
+  const newSession = page.getByRole("dialog", { name: "New session" });
+  await newSession
+    .getByText("Missing program (interface check)", { exact: true })
+    .click();
+  await newSession.getByText(/agent-bridge-missing-cli.*not found/i).waitFor();
+  const startDisabled = await newSession
+    .getByRole("button", { name: "Start session" })
+    .isDisabled();
+  if (!startDisabled) failed = true;
+  await newSession.getByRole("button", { name: "Cancel" }).click();
+  await newSession.waitFor({ state: "hidden" });
+  report(
+    `interface: the New session dialog reports a profile whose program is missing as not found; Start disabled: ${startDisabled}`,
+  );
 
   const started = [];
   const shellRun = await startFromDialog(shell.name, "shell from the dialog");
@@ -447,19 +496,64 @@ try {
       // No vimrc, no viminfo and no swap file: nothing outside the project is read or written.
       args: ["-u", "NONE", "-i", "NONE", "-N", "-n", "note.txt"],
     });
-    const vimRun = await startFromDialog(
-      "Vim (interface check)",
-      "vim from the dialog",
-    );
+    // Vim starts at the size of the pane it opens in, so the pane never resizes it. On Windows,
+    // programs built on MSYS2 (Git's Vim and bash) can drop the first key typed after a resize
+    // (see platform-support.md); the dialog, already used for the shell, starts sessions at a
+    // default size that the pane then fits.
+    const paneSize = (await screen(token, shellRun.id)).size;
+    const [cols, rows] = paneSize.split("x").map(Number);
+    const created = await api(token, "POST", "/api/v1/sessions", {
+      project_id: shellRun.session.project_id,
+      profile_id: "interface-check-vim",
+      name: "vim",
+      cols,
+      rows,
+    });
+    await page
+      .getByRole("complementary", { name: "Projects" })
+      .getByTestId("session-item")
+      .filter({ hasText: "vim" })
+      .click();
+    const vimRun = {
+      id: created.id,
+      session: created,
+      terminal: page.locator(
+        `[data-testid="terminal"][data-session="${created.id}"]`,
+      ),
+    };
     await until(
-      "vim's alternate screen",
-      async () => (await screen(token, vimRun.id)).alternate,
+      "the vim terminal",
+      async () => (await vimRun.terminal.getAttribute("data-phase")) === "live",
     );
-    await vimRun.terminal.click();
-    await page.keyboard.press("i");
-    await page.keyboard.type("Typed in vim from the browser");
-    await page.keyboard.press("Escape");
-    await sleep(300);
+    const vimShows = (pattern) => async () => {
+      const shown = await screen(token, vimRun.id);
+      return shown.alternate && shown.lines.some((line) => pattern.test(line));
+    };
+    // Like a person, wait for Vim's screen and for each mode change.
+    let resized = false;
+    const useVim = async () => {
+      await until("vim's screen", async () => {
+        const shown = await screen(token, vimRun.id);
+        if (shown.size !== paneSize) resized = true;
+        return (
+          shown.alternate && shown.lines.some((line) => line.startsWith("~"))
+        );
+      });
+      await vimRun.terminal.click();
+      await page.keyboard.press("i");
+      await until("vim's insert mode", vimShows(/-- INSERT --/));
+      await page.keyboard.type("Typed in vim from the browser");
+      await page.keyboard.press("Escape");
+      await until(
+        "vim's normal mode",
+        async () => !(await vimShows(/-- INSERT --/)()),
+      );
+    };
+    // Vim's screen only holds the check's own file, so it is safe to print.
+    await useVim().catch(async (error) => {
+      await diagnose(token, vimRun.id, vimRun.session.process_id);
+      throw error;
+    });
     await page.keyboard.type(":wq");
     await page.keyboard.press("Enter");
     const ended = await until("vim to exit", async () => {
@@ -467,15 +561,19 @@ try {
       return now.status === "exited" ? now : null;
     });
     const saved = readFileSync(join(repo, "note.txt"), "utf8");
-    const restored = !(await screen(token, vimRun.id)).alternate;
+    const finalScreen = await screen(token, vimRun.id);
+    const restored = !finalScreen.alternate;
+    if (finalScreen.size !== paneSize) resized = true;
     const ok =
       saved === "Typed in vim from the browser\n" &&
       ended.exit_code === 0 &&
-      restored;
+      restored &&
+      !resized;
     if (!ok) failed = true;
     report(
-      `vim: opened on the alternate screen; insert mode, Escape and :wq typed in the browser ` +
-        `saved the file (${saved === "Typed in vim from the browser\n" ? "content as typed" : "unexpected content"}), ` +
+      `vim: opened from the sidebar at the pane's size (${paneSize}, kept: ${!resized}) on the alternate screen; ` +
+        `insert mode, Escape and :wq typed in the browser ` +
+        `saved the file (${saved === "Typed in vim from the browser\n" ? "content as typed" : `unexpected content ${JSON.stringify(saved)}`}), ` +
         `exit code ${ended.exit_code}, back on the main screen: ${restored}, ` +
         `process still alive: ${alive(vimRun.session.process_id)}`,
     );

@@ -46,7 +46,10 @@ pub async fn exchange(
     ApiJson(body): ApiJson<ExchangeBody>,
 ) -> ApiResult<Value> {
     match app.auth.exchange(body.code.trim()).await {
-        Ok(Some(token)) => Ok(Json(json!({"token": token}))),
+        Ok(Some(token)) => {
+            tracing::info!("a browser signed in with a one-time link");
+            Ok(Json(json!({"token": token})))
+        }
         Ok(None) => Err(ApiError::new(
             StatusCode::UNAUTHORIZED,
             "invalid_launch_code",
