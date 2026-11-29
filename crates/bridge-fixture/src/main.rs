@@ -229,7 +229,10 @@ fn append_pid(path: &Path) -> io::Result<()> {
         .create(true)
         .append(true)
         .open(path)?;
-    writeln!(file, "{}", std::process::id())
+    // One write per line: the processes of a tree append concurrently, and
+    // `writeln!` may split the number and the newline into two writes, which
+    // can interleave with another process's line.
+    file.write_all(format!("{}\n", std::process::id()).as_bytes())
 }
 
 fn ignore_hangup() -> io::Result<()> {
