@@ -3,6 +3,7 @@ name: Release
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -81,7 +82,10 @@ jobs:
           echo "name=agent-bridge${suffix}" >> "$GITHUB_OUTPUT"
       - name: Smoke test
         if: matrix.smoke
-        run: bash scripts/smoke-test.sh "${{ steps.binary.outputs.path }}" 47432 "${GITHUB_REF_NAME#v}"
+        run: |
+          expected=""
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then expected="${GITHUB_REF_NAME#v}"; fi
+          bash scripts/smoke-test.sh "${{ steps.binary.outputs.path }}" 47432 "$expected"
       - name: Package
         id: package
         run: |
@@ -107,6 +111,7 @@ jobs:
   publish:
     name: Publish the release
     needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
       contents: write
