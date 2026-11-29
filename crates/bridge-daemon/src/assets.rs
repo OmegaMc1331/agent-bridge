@@ -21,6 +21,12 @@ pub async fn serve(uri: Uri) -> Response {
         return ApiError::not_found("endpoint").into_response();
     }
     let requested = path.trim_start_matches('/');
+    if requested
+        .split('/')
+        .any(|segment| segment == ".." || segment.contains(['\\', ':']))
+    {
+        return (StatusCode::NOT_FOUND, "not found").into_response();
+    }
     let file = if requested.is_empty() {
         "index.html"
     } else {

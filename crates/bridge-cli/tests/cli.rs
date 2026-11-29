@@ -23,11 +23,16 @@ impl Home {
     }
 
     fn run(&self, args: &[&str]) -> Run {
+        self.run_with(args, &[])
+    }
+
+    fn run_with(&self, args: &[&str], environment: &[(&str, &str)]) -> Run {
         let started = Instant::now();
         let output = Command::new(env!("CARGO_BIN_EXE_agent-bridge"))
             .args(args)
             .env("AGENT_BRIDGE_HOME", self.data())
             .env_remove("AGENT_BRIDGE_PORT")
+            .envs(environment.iter().copied())
             .stdin(Stdio::null())
             .output()
             .expect("agent-bridge runs");
@@ -373,4 +378,180 @@ fn a_killed_daemon_takes_its_agents_down_and_leaves_interrupted_sessions() {
     let status = home.run(&["status", "--json"]).json();
     assert_eq!(status["sessions"]["active"], 0);
     home.run(&["stop"]).succeeds();
+}
+
+fn unique(label: &str) -> String {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("clock")
+        .as_nanos();
+    format!("{label}-{nanos:x}-{}", std::process::id())
+}
+
+fn files_under(root: &Path) -> Vec<PathBuf> {
+    let mut found = Vec::new();
+    let mut pending = vec![root.to_path_buf()];
+    while let Some(dir) = pending.pop() {
+        for entry in std::fs::read_dir(&dir).expect("read dir") {
+            let path = entry.expect("entry").path();
+            if path.is_dir() {
+                pending.push(path);
+            } else {
+                found.push(path);
+            }
+        }
+    }
+    found
+}
+
+fn contains(haystack: &[u8], needle: &str) -> bool {
+    haystack
+        .windows(needle.len())
+        .any(|window| window == needle.as_bytes())
+}
+
+fn type_into_session(port: u16, session_id: &str, token: &str, line: &str) {
+    use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+    use tokio_tungstenite::tungstenite::http::HeaderValue;
+    use tokio_tungstenite::tungstenite::stream::MaybeTlsStream;
+    use tokio_tungstenite::tungstenite::{self, Message};
+
+    let mut request = format!("ws://127.0.0.1:{port}/ws/v1/sessions/{session_id}")
+        .into_client_request()
+        .expect("request");
+    request.headers_mut().insert(
+        "Sec-WebSocket-Protocol",
+        HeaderValue::from_str(&format!("agent-bridge.v1, auth.{token}")).expect("header"),
+    );
+    let (mut socket, _) = tungstenite::connect(request).expect("terminal socket");
+    if let MaybeTlsStream::Plain(stream) = socket.get_mut() {
+        stream
+            .set_read_timeout(Some(Duration::from_millis(200)))
+            .expect("timeout");
+    }
+    socket
+        .send(Message::Binary(format!("{line}\r").into_bytes().into()))
+        .expect("input");
+    let echoed = format!("LINE {line}");
+    let mut screen = Vec::new();
+    let deadline = Instant::now() + WAIT;
+    while !contains(&screen, &echoed) {
+        assert!(
+            Instant::now() < deadline,
+            "the agent never echoed the input"
+        );
+        match socket.read() {
+            Ok(Message::Binary(frame)) if frame.first() == Some(&1) => {
+                screen.extend_from_slice(&frame[9..]);
+            }
+            Ok(Message::Binary(frame)) if frame.first() == Some(&2) => {
+                screen.extend_from_slice(&frame[13..]);
+            }
+            Ok(_) => {}
+            Err(tungstenite::Error::Io(error))
+                if matches!(
+                    error.kind(),
+                    std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+                ) => {}
+            Err(error) => panic!("terminal socket failed: {error}"),
+        }
+    }
+    let _ = socket.close(None);
+}
+
+#[test]
+fn logs_and_stored_state_never_hold_terminal_traffic_or_secrets() {
+    let home = Home::new();
+    let port = free_port();
+    let inherited = unique("inherited-secret");
+    let typed = unique("typed-input");
+    home.run_with(
+        &["start", "--port", &port.to_string()],
+        &[
+            ("AGENT_BRIDGE_LOG", "trace"),
+            ("AGENT_BRIDGE_TEST_INHERITED_SECRET", &inherited),
+        ],
+    )
+    .succeeds();
+    let cli_token = home.token();
+
+    let (status, profile) = home.call(
+        port,
+        "POST",
+        "/api/v1/agents",
+        Some(json!({
+            "id": "echo",
+            "name": "Echo",
+            "command": bridge_fixture::binary_path().to_string_lossy(),
+            "args": ["lines"],
+        })),
+    );
+    assert_eq!(status, 201, "{profile}");
+    let repo = git_repository(home.dir.path());
+    let (status, project) = home.call(
+        port,
+        "POST",
+        "/api/v1/projects",
+        Some(json!({"path": repo.to_string_lossy()})),
+    );
+    assert_eq!(status, 201, "{project}");
+    let (status, session) = home.call(
+        port,
+        "POST",
+        "/api/v1/sessions",
+        Some(json!({"project_id": project["id"], "profile_id": "echo"})),
+    );
+    assert_eq!(status, 201, "{session}");
+    let session_id = session["id"].as_str().expect("id").to_owned();
+
+    let (status, launch) = home.call(port, "POST", "/api/v1/auth/launch-code", None);
+    assert_eq!(status, 200, "{launch}");
+    let launch_code = launch["code"].as_str().expect("code").to_owned();
+    let (status, exchanged) = home.call(
+        port,
+        "POST",
+        "/api/v1/auth/exchange",
+        Some(json!({"code": launch_code})),
+    );
+    assert_eq!(status, 200, "{exchanged}");
+    let browser_token = exchanged["token"].as_str().expect("token").to_owned();
+
+    type_into_session(port, &session_id, &browser_token, &typed);
+    home.run(&["stop", "--yes"]).succeeds();
+
+    let logs = files_under(&home.data().join("logs"));
+    assert!(!logs.is_empty(), "the daemon wrote no log file");
+    let mut logged = Vec::new();
+    for file in &logs {
+        logged.extend(std::fs::read(file).expect("log file"));
+    }
+    assert!(
+        contains(&logged, " DEBUG "),
+        "verbose logging was not enabled, so the check would prove nothing"
+    );
+    for (what, secret) in [
+        ("typed input", typed.as_str()),
+        ("CLI token", cli_token.as_str()),
+        ("browser token", browser_token.as_str()),
+        ("launch code", launch_code.as_str()),
+        ("inherited environment", inherited.as_str()),
+    ] {
+        assert!(!contains(&logged, secret), "the logs contain the {what}");
+    }
+
+    for file in files_under(&home.data()) {
+        let bytes = std::fs::read(&file).expect("data file");
+        for (what, secret) in [
+            ("inherited environment", inherited.as_str()),
+            ("browser token", browser_token.as_str()),
+            ("launch code", launch_code.as_str()),
+            ("CLI token", cli_token.as_str()),
+        ] {
+            assert!(
+                !contains(&bytes, secret),
+                "{} stores the {what}",
+                file.display()
+            );
+        }
+    }
 }

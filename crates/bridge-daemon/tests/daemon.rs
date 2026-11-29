@@ -417,6 +417,93 @@ fn requests_are_restricted_to_loopback_origins_and_authenticated_clients() {
     assert_eq!(status, 413);
 }
 
+fn raw_get(daemon: &Daemon, target: &str) -> String {
+    use std::io::{Read, Write};
+    let mut stream = TcpStream::connect(("127.0.0.1", daemon.info.port)).expect("connect");
+    stream.set_read_timeout(Some(WAIT)).expect("timeout");
+    write!(
+        stream,
+        "GET {target} HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nConnection: close\r\n\r\n",
+        daemon.info.port
+    )
+    .expect("request");
+    let mut response = Vec::new();
+    stream.read_to_end(&mut response).expect("response");
+    String::from_utf8_lossy(&response).into_owned()
+}
+
+fn primary_interface_address() -> Option<std::net::IpAddr> {
+    let socket = std::net::UdpSocket::bind(("0.0.0.0", 0)).ok()?;
+    socket.connect(("192.0.2.1", 9)).ok()?;
+    let address = socket.local_addr().ok()?.ip();
+    (!address.is_loopback() && !address.is_unspecified()).then_some(address)
+}
+
+#[test]
+fn preflights_path_traversal_and_other_interfaces_are_refused() {
+    let daemon = Daemon::start();
+    let agent = daemon.agent();
+    let preflight = agent
+        .run(
+            ureq::http::Request::builder()
+                .method("OPTIONS")
+                .uri(daemon.url("/api/v1/sessions"))
+                .header("Origin", "http://attacker.example")
+                .header("Access-Control-Request-Method", "POST")
+                .header(
+                    "Access-Control-Request-Headers",
+                    "authorization, content-type",
+                )
+                .body(())
+                .expect("request"),
+        )
+        .expect("response");
+    assert_eq!(preflight.status().as_u16(), 403);
+    for header in [
+        "access-control-allow-origin",
+        "access-control-allow-headers",
+        "access-control-allow-methods",
+        "access-control-allow-credentials",
+    ] {
+        assert!(preflight.headers().get(header).is_none(), "{header}");
+    }
+
+    let manifest =
+        std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../Cargo.toml"))
+            .expect("workspace manifest");
+    assert!(manifest.contains("[workspace]"));
+    for target in [
+        "/../../Cargo.toml",
+        "/assets/../../../Cargo.toml",
+        "/..%2f..%2fCargo.toml",
+        "/assets/..%2F..%2F..%2FCargo.toml",
+        "/..\\..\\Cargo.toml",
+        "/C:/Windows/win.ini",
+        "/%2e%2e/%2e%2e/Cargo.toml",
+    ] {
+        let response = raw_get(&daemon, target);
+        let status = response.lines().next().unwrap_or_default().to_owned();
+        assert!(status.starts_with("HTTP/1.1 4"), "{target}: {status}");
+        assert!(!response.contains("[workspace]"), "{target} leaked a file");
+    }
+
+    match primary_interface_address() {
+        Some(address) => {
+            let reached = TcpStream::connect_timeout(
+                &std::net::SocketAddr::new(address, daemon.info.port),
+                Duration::from_secs(2),
+            );
+            assert!(
+                reached.is_err(),
+                "the daemon answered on {address}, which is not a loopback interface"
+            );
+        }
+        None => {
+            eprintln!("no non-loopback interface on this machine; listener exposure not checked")
+        }
+    }
+}
+
 #[test]
 fn launch_codes_grant_single_use_browser_tokens() {
     let daemon = Daemon::start();

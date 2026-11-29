@@ -9,6 +9,7 @@ use std::mem;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::ptr;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use windows_sys::Win32::Foundation::{HANDLE, WAIT_OBJECT_0};
 use windows_sys::Win32::Storage::FileSystem::{ReadFile, WriteFile};
@@ -25,6 +26,8 @@ use windows_sys::Win32::System::Threading::{
 use crate::{ExitStatus, PlatformParts, PtySize, READ_CHUNK_SIZE, SpawnError, SpawnSpec};
 use conpty::PseudoConsole;
 use job::Job;
+
+const CONSOLE_ATTACH_SETTLE: Duration = Duration::from_millis(200);
 
 pub(crate) fn spawn(spec: &SpawnSpec) -> Result<PlatformParts, SpawnError> {
     allow_interrupts_in_children();
@@ -67,6 +70,7 @@ pub(crate) fn spawn(spec: &SpawnSpec) -> Result<PlatformParts, SpawnError> {
             console,
             job,
             process: Arc::clone(&process),
+            started: Instant::now(),
         },
         reader: Reader { pipe: output_read },
         writer: Writer { pipe: input_write },
@@ -203,6 +207,7 @@ pub(crate) struct Control {
     console: PseudoConsole,
     job: Option<Job>,
     process: Arc<OwnedHandle>,
+    started: Instant,
 }
 
 impl Control {
@@ -211,6 +216,10 @@ impl Control {
     }
 
     pub(crate) fn hang_up(&self) {
+        if let Some(remaining) = CONSOLE_ATTACH_SETTLE.checked_sub(self.started.elapsed()) {
+            let millis = u32::try_from(remaining.as_millis()).unwrap_or(u32::MAX);
+            unsafe { WaitForSingleObject(self.process.as_raw_handle(), millis) };
+        }
         self.console.close();
     }
 

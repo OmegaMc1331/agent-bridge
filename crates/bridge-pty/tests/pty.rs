@@ -337,6 +337,23 @@ fn stopping_terminates_the_whole_process_tree() {
 }
 
 #[test]
+fn a_hang_up_right_after_spawning_still_reaches_the_program() {
+    for delay_ms in [0, 1, 2, 3, 4, 5, 6, 8, 12] {
+        for attempt in 1..=3 {
+            let session = start(&["lines"]);
+            thread::sleep(Duration::from_millis(delay_ms));
+            session.control.hang_up();
+            let exited = session.exit.recv_timeout(Duration::from_secs(2));
+            assert!(
+                exited.is_ok(),
+                "hang-up {delay_ms} ms after spawning (attempt {attempt}) never reached the program"
+            );
+            session.stop();
+        }
+    }
+}
+
+#[test]
 fn programs_ignoring_hangup_are_killed() {
     let session = start(&["ignore-hangup"]);
     session.wait_for("IGNORING");
