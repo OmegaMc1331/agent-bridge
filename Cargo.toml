@@ -31,7 +31,7 @@ bridge-storage = { path = "crates/bridge-storage" }
 anyhow = "1.0.100"
 avt = "0.21"
 axum = { version = "0.8.9", default-features = false, features = ["http1", "json", "query", "tokio", "ws"] }
-clap = { version = "4.6", features = ["derive", "env"] }
+clap = { version = "4.6", features = ["derive"] }
 directories = "6"
 dunce = "1.0.5"
 futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }

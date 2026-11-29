@@ -183,6 +183,24 @@ fn connect(
     Ok(socket)
 }
 
+fn close_gracefully(socket: &mut Socket) {
+    socket.close(None).expect("send close");
+    let deadline = Instant::now() + WAIT;
+    loop {
+        match socket.read() {
+            Ok(_) => {}
+            Err(tungstenite::Error::ConnectionClosed) => return,
+            Err(tungstenite::Error::Io(error))
+                if matches!(
+                    error.kind(),
+                    std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+                ) => {}
+            Err(error) => panic!("the server did not complete the close handshake: {error}"),
+        }
+        assert!(Instant::now() < deadline, "close handshake timed out");
+    }
+}
+
 #[derive(Default)]
 struct Terminal {
     messages: Vec<Value>,
@@ -367,6 +385,11 @@ fn requests_are_restricted_to_loopback_origins_and_authenticated_clients() {
         .to_owned();
     assert!(csp.contains("script-src 'self'"), "{csp}");
     assert!(csp.contains("frame-ancestors 'none'"));
+    assert!(
+        csp.split([';', ' '])
+            .all(|source| !source.contains('[') && !source.contains(']')),
+        "{csp}"
+    );
     assert_eq!(
         response
             .headers()
@@ -586,7 +609,7 @@ fn terminals_stream_reconnect_and_hand_over_control() {
     let (_, listed) = daemon.call("GET", &format!("/api/v1/sessions/{id}"), Some(&token), None);
     assert_eq!(listed["live"]["clients"], 2);
 
-    first.close(None).unwrap();
+    close_gracefully(&mut first);
     drop(first);
     two.wait_until(&mut second, "control handover", |t| {
         t.messages
@@ -600,6 +623,14 @@ fn terminals_stream_reconnect_and_hand_over_control() {
         t.output_text().contains("LINE from second")
     });
     assert!(!two.output_text().contains("LINE ignored"));
+    let before = two.snapshots.len();
+    second
+        .send(Message::Text(json!({"type": "resync"}).to_string().into()))
+        .unwrap();
+    two.wait_until(&mut second, "requested snapshot", |t| {
+        t.snapshots.len() > before
+    });
+    assert!(String::from_utf8_lossy(&two.snapshots[before].1).contains("LINE from second"));
     second
         .send(Message::Text(
             json!({"type": "resize", "cols": 90, "rows": 25})

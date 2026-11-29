@@ -14,7 +14,9 @@ use serde_json::json;
 use crate::launcher::State;
 
 const NOT_RUNNING: u8 = 3;
-const PORT_HELP: &str = "Port for the local web interface [default: 7432]";
+const PORT_HELP: &str =
+    "Port for the local web interface [default: 7432, or AGENT_BRIDGE_PORT when set]";
+const PORT_ENV: &str = "AGENT_BRIDGE_PORT";
 
 #[derive(Parser)]
 #[command(
@@ -35,7 +37,7 @@ struct Cli {
 
 #[derive(Args, Clone, Copy)]
 struct LaunchArgs {
-    #[arg(long, env = "AGENT_BRIDGE_PORT", value_parser = clap::value_parser!(u16).range(1..), help = PORT_HELP)]
+    #[arg(long, value_parser = clap::value_parser!(u16).range(1..), help = PORT_HELP)]
     port: Option<u16>,
     #[arg(
         long,
@@ -65,7 +67,7 @@ enum Command {
 
 #[derive(Args, Clone, Copy)]
 struct StartArgs {
-    #[arg(long, env = "AGENT_BRIDGE_PORT", value_parser = clap::value_parser!(u16).range(1..), help = PORT_HELP)]
+    #[arg(long, value_parser = clap::value_parser!(u16).range(1..), help = PORT_HELP)]
     port: Option<u16>,
     #[arg(
         long,
@@ -126,6 +128,7 @@ fn launch(
     browser: bool,
     sign_in: bool,
 ) -> anyhow::Result<ExitCode> {
+    let port = requested_port(port, std::env::var(PORT_ENV).ok().as_deref())?;
     let paths = Paths::resolve()?;
     if foreground {
         return run_foreground(&paths, port.unwrap_or(DEFAULT_PORT), browser);
@@ -150,6 +153,21 @@ fn launch(
         println!("Run `agent-bridge open` to open the workspace in your browser.");
     }
     Ok(ExitCode::SUCCESS)
+}
+
+fn requested_port(flag: Option<u16>, environment: Option<&str>) -> anyhow::Result<Option<u16>> {
+    if flag.is_some() {
+        return Ok(flag);
+    }
+    match environment.map(str::trim) {
+        None | Some("") => Ok(None),
+        Some(value) => match value.parse::<u16>() {
+            Ok(port) if port > 0 => Ok(Some(port)),
+            _ => {
+                anyhow::bail!("{PORT_ENV} must be a port number between 1 and 65535, not {value:?}")
+            }
+        },
+    }
 }
 
 fn run_foreground(paths: &Paths, port: u16, browser: bool) -> anyhow::Result<ExitCode> {
@@ -479,6 +497,23 @@ mod tests {
                 foreground: false
             }))
         ));
+    }
+
+    #[test]
+    fn the_port_flag_wins_over_the_environment() {
+        assert_eq!(
+            requested_port(Some(9000), Some("8080")).expect("flag"),
+            Some(9000)
+        );
+        assert_eq!(
+            requested_port(None, Some(" 8080 ")).expect("env"),
+            Some(8080)
+        );
+        assert_eq!(requested_port(None, Some("")).expect("empty"), None);
+        assert_eq!(requested_port(None, None).expect("unset"), None);
+        assert!(requested_port(None, Some("0")).is_err());
+        assert!(requested_port(None, Some("http")).is_err());
+        assert!(requested_port(None, Some("70000")).is_err());
     }
 
     #[test]

@@ -1,0 +1,289 @@
+import { authToken } from "../../api/client";
+import { backoff, openSocket } from "../../api/socket";
+import type { SessionStatus } from "../../api/types";
+import {
+  type ExitInfo,
+  OutputSequencer,
+  binaryString,
+  chunkInput,
+  decodeFrame,
+  parseMessage,
+} from "./protocol";
+
+export interface TerminalSink {
+  readonly cols: number;
+  readonly rows: number;
+  write(data: Uint8Array | string, callback?: () => void): void;
+  reset(): void;
+  resize(cols: number, rows: number): void;
+}
+
+export type ConnectionPhase = "connecting" | "live" | "reconnecting" | "ended";
+
+export interface ConnectionState {
+  phase: ConnectionPhase;
+  controller: boolean;
+  status: SessionStatus | null;
+  cols: number;
+  rows: number;
+  exit: ExitInfo | null;
+  notice: string | null;
+  restored: boolean;
+}
+
+export interface ConnectionOptions {
+  maxBacklog?: number;
+  socketFactory?: (path: string, token: string) => WebSocket;
+}
+
+const EMPTY = new Uint8Array(0);
+const DEFAULT_BACKLOG = 4 * 1024 * 1024;
+const encoder = new TextEncoder();
+
+export class TerminalConnection {
+  private readonly sessionId: string;
+  private readonly sink: TerminalSink;
+  private readonly listener: (state: ConnectionState) => void;
+  private readonly maxBacklog: number;
+  private readonly socketFactory: (path: string, token: string) => WebSocket;
+  private readonly sequencer = new OutputSequencer();
+  private socket: WebSocket | null = null;
+  private timer: ReturnType<typeof setTimeout> | null = null;
+  private attempt = 0;
+  private disposed = false;
+  private backlog = 0;
+  private snapshotBacklog = 0;
+  private skipping = false;
+  private resyncRequested = false;
+  private requestedSize: { cols: number; rows: number } | null = null;
+  private state: ConnectionState;
+
+  constructor(
+    sessionId: string,
+    sink: TerminalSink,
+    listener: (state: ConnectionState) => void,
+    options: ConnectionOptions = {},
+  ) {
+    this.sessionId = sessionId;
+    this.sink = sink;
+    this.listener = listener;
+    this.maxBacklog = options.maxBacklog ?? DEFAULT_BACKLOG;
+    this.socketFactory = options.socketFactory ?? openSocket;
+    this.state = {
+      phase: "connecting",
+      controller: false,
+      status: null,
+      cols: sink.cols,
+      rows: sink.rows,
+      exit: null,
+      notice: null,
+      restored: false,
+    };
+  }
+
+  get snapshot(): ConnectionState {
+    return this.state;
+  }
+
+  start(): void {
+    this.disposed = false;
+    this.connect();
+  }
+
+  dispose(): void {
+    this.disposed = true;
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = null;
+    const socket = this.socket;
+    this.socket = null;
+    if (socket && socket.readyState <= WebSocket.OPEN) socket.close(1000);
+  }
+
+  reconnect(): void {
+    if (this.disposed) return;
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = null;
+    const socket = this.socket;
+    this.socket = null;
+    if (socket && socket.readyState <= WebSocket.OPEN) socket.close(1000);
+    this.attempt = 0;
+    this.update({ phase: "connecting", exit: null, notice: null });
+    this.connect();
+  }
+
+  sendInput(data: string): boolean {
+    return this.sendBytes(encoder.encode(data));
+  }
+
+  sendBinary(data: string): boolean {
+    return this.sendBytes(binaryString(data));
+  }
+
+  takeControl(): void {
+    this.sendText({ type: "take_control" });
+  }
+
+  requestResize(cols: number, rows: number): void {
+    if (!this.state.controller || this.state.phase !== "live") return;
+    if (cols < 2 || rows < 1) return;
+    const requested = this.requestedSize;
+    if (requested && requested.cols === cols && requested.rows === rows) return;
+    if (!requested && this.state.cols === cols && this.state.rows === rows) return;
+    this.requestedSize = { cols, rows };
+    this.sendText({ type: "resize", cols, rows });
+  }
+
+  private sendBytes(bytes: Uint8Array<ArrayBuffer>): boolean {
+    const socket = this.socket;
+    if (!socket || socket.readyState !== WebSocket.OPEN || this.state.phase !== "live") return false;
+    if (!this.state.controller) return false;
+    for (const chunk of chunkInput(bytes)) socket.send(chunk);
+    return true;
+  }
+
+  private sendText(message: object): void {
+    const socket = this.socket;
+    if (socket && socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
+  }
+
+  private update(patch: Partial<ConnectionState>): void {
+    this.state = { ...this.state, ...patch };
+    this.listener(this.state);
+  }
+
+  private connect(): void {
+    const token = authToken();
+    if (this.disposed || !token) return;
+    const socket = this.socketFactory(`/ws/v1/sessions/${encodeURIComponent(this.sessionId)}`, token);
+    this.socket = socket;
+    this.sequencer.clear();
+    this.skipping = false;
+    this.resyncRequested = false;
+    this.requestedSize = null;
+    socket.onmessage = (event) => {
+      if (this.socket !== socket) return;
+      if (typeof event.data === "string") this.handleMessage(event.data);
+      else if (event.data instanceof ArrayBuffer) this.handleFrame(event.data);
+    };
+    socket.onclose = () => {
+      if (this.socket !== socket) return;
+      this.socket = null;
+      if (this.disposed) return;
+      if (this.state.phase === "ended") return;
+      this.update({ phase: "reconnecting", controller: false });
+      const delay = backoff(this.attempt++);
+      this.timer = setTimeout(() => {
+        this.timer = null;
+        this.connect();
+      }, delay);
+    };
+  }
+
+  private handleMessage(text: string): void {
+    const message = parseMessage(text);
+    if (!message) return;
+    switch (message.type) {
+      case "attached":
+        this.attempt = 0;
+        this.update({
+          phase: "live",
+          controller: message.controller,
+          status: message.status,
+          cols: message.cols,
+          rows: message.rows,
+          exit: null,
+          notice: null,
+        });
+        break;
+      case "control":
+        this.requestedSize = null;
+        this.update({ controller: message.controller });
+        break;
+      case "resize":
+        this.requestedSize = null;
+        this.enqueue(EMPTY, () => {
+          if (this.sink.cols !== message.cols || this.sink.rows !== message.rows) {
+            this.sink.resize(message.cols, message.rows);
+          }
+        });
+        this.update({ cols: message.cols, rows: message.rows });
+        break;
+      case "status":
+        this.update({ status: message.status });
+        break;
+      case "exit":
+        this.update({
+          phase: "ended",
+          controller: false,
+          status: message.status,
+          exit: {
+            status: message.status,
+            exit_code: message.exit_code,
+            exit_signal: message.exit_signal,
+            error: message.error ?? null,
+          },
+        });
+        break;
+      case "error":
+        this.update({ notice: message.message });
+        break;
+      case "pong":
+        break;
+    }
+  }
+
+  private handleFrame(buffer: ArrayBuffer): void {
+    const frame = decodeFrame(buffer);
+    if (!frame) return;
+    if (frame.kind === "snapshot") {
+      this.sequencer.restart(frame.sequence);
+      this.skipping = false;
+      this.resyncRequested = false;
+      const { cols, rows, data } = frame;
+      this.enqueue(EMPTY, () => {
+        this.sink.reset();
+        if (this.sink.cols !== cols || this.sink.rows !== rows) this.sink.resize(cols, rows);
+      });
+      const size = data.byteLength;
+      this.snapshotBacklog += size;
+      this.enqueue(data, () => {
+        this.snapshotBacklog -= size;
+      });
+      this.update({ cols, rows, restored: true });
+      return;
+    }
+    if (this.skipping) return;
+    const accepted = this.sequencer.accept(frame.offset, frame.data);
+    if (accepted.kind === "write") {
+      if (this.backlog - this.snapshotBacklog > this.maxBacklog) {
+        this.skipAhead();
+        return;
+      }
+      this.enqueue(accepted.data);
+    } else if (accepted.kind === "gap") {
+      this.skipAhead();
+    }
+  }
+
+  private skipAhead(): void {
+    this.skipping = true;
+    this.requestResyncWhenDrained();
+  }
+
+  private requestResyncWhenDrained(): void {
+    if (!this.skipping || this.resyncRequested) return;
+    if (this.backlog > this.maxBacklog / 4) return;
+    this.resyncRequested = true;
+    this.sendText({ type: "resync" });
+  }
+
+  private enqueue(data: Uint8Array, after?: () => void): void {
+    const size = data.byteLength;
+    this.backlog += size;
+    this.sink.write(data, () => {
+      this.backlog -= size;
+      after?.();
+      this.requestResyncWhenDrained();
+    });
+  }
+}

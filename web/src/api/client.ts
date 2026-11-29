@@ -1,0 +1,150 @@
+import type {
+  AgentProfile,
+  Availability,
+  DaemonStatus,
+  DirectoryListing,
+  Preset,
+  ProfileInput,
+  Project,
+  Session,
+  WorkspaceState,
+} from "./types";
+
+export class ApiError extends Error {
+  readonly status: number;
+  readonly code: string;
+
+  constructor(status: number, code: string, message: string) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+    this.code = code;
+  }
+}
+
+let token: string | null = null;
+let unauthorized: () => void = () => {};
+
+export function setAuthToken(value: string | null): void {
+  token = value;
+}
+
+export function authToken(): string | null {
+  return token;
+}
+
+export function onUnauthorized(handler: () => void): void {
+  unauthorized = handler;
+}
+
+function parse(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+}
+
+function errorDetails(data: unknown): { code?: string; message?: string } {
+  if (data && typeof data === "object" && "error" in data) {
+    const error = (data as { error: unknown }).error;
+    if (error && typeof error === "object") {
+      const { code, message } = error as { code?: unknown; message?: unknown };
+      return {
+        code: typeof code === "string" ? code : undefined,
+        message: typeof message === "string" ? message : undefined,
+      };
+    }
+  }
+  return {};
+}
+
+export async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const headers: Record<string, string> = { Accept: "application/json" };
+  if (token) headers.Authorization = `Bearer ${token}`;
+  if (body !== undefined) headers["Content-Type"] = "application/json";
+  let response: Response;
+  try {
+    response = await fetch(`/api/v1${path}`, {
+      method,
+      headers,
+      body: body === undefined ? undefined : JSON.stringify(body),
+      cache: "no-store",
+      credentials: "omit",
+      redirect: "error",
+    });
+  } catch {
+    throw new ApiError(0, "unreachable", "Agent Bridge is not reachable. Is it still running?");
+  }
+  const text = response.status === 204 ? "" : await response.text();
+  const data = text ? parse(text) : null;
+  if (!response.ok) {
+    const details = errorDetails(data);
+    if (response.status === 401 && !path.startsWith("/auth/exchange")) unauthorized();
+    throw new ApiError(
+      response.status,
+      details.code ?? `http_${response.status}`,
+      details.message ?? `The request failed with status ${response.status}.`,
+    );
+  }
+  return data as T;
+}
+
+const id = encodeURIComponent;
+
+export const api = {
+  status: () => request<DaemonStatus>("GET", "/status"),
+  exchange: (code: string) => request<{ token: string }>("POST", "/auth/exchange", { code }),
+  logout: () => request<null>("POST", "/auth/logout"),
+
+  projects: {
+    list: () => request<Project[]>("GET", "/projects"),
+    get: (projectId: string) => request<Project>("GET", `/projects/${id(projectId)}`),
+    import: (path: string, name?: string) => request<Project>("POST", "/projects", { path, name }),
+    clone: (url: string, parent: string, name?: string) =>
+      request<Project>("POST", "/projects/clone", { url, parent, name }),
+    rename: (projectId: string, name: string) =>
+      request<Project>("PATCH", `/projects/${id(projectId)}`, { name }),
+    remove: (projectId: string, stopSessions: boolean) =>
+      request<null>("DELETE", `/projects/${id(projectId)}${stopSessions ? "?stop_sessions=true" : ""}`),
+  },
+
+  agents: {
+    list: () => request<AgentProfile[]>("GET", "/agents"),
+    presets: () => request<Preset[]>("GET", "/agents/presets"),
+    create: (profile: ProfileInput) => request<AgentProfile>("POST", "/agents", profile),
+    update: (profileId: string, profile: ProfileInput) =>
+      request<AgentProfile>("PUT", `/agents/${id(profileId)}`, profile),
+    remove: (profileId: string) => request<null>("DELETE", `/agents/${id(profileId)}`),
+    validate: (command: string, env: Record<string, string>) =>
+      request<Availability>("POST", "/agents/validate", { command, env }),
+  },
+
+  sessions: {
+    list: () => request<Session[]>("GET", "/sessions"),
+    create: (input: {
+      project_id: string;
+      profile_id: string;
+      name?: string;
+      cols?: number;
+      rows?: number;
+    }) => request<Session>("POST", "/sessions", input),
+    rename: (sessionId: string, name: string) =>
+      request<Session>("PATCH", `/sessions/${id(sessionId)}`, { name }),
+    remove: (sessionId: string) => request<null>("DELETE", `/sessions/${id(sessionId)}`),
+    stop: (sessionId: string) => request<Session>("POST", `/sessions/${id(sessionId)}/stop`),
+    restart: (sessionId: string, size?: { cols: number; rows: number }) =>
+      request<Session>(
+        "POST",
+        `/sessions/${id(sessionId)}/restart${size ? `?cols=${size.cols}&rows=${size.rows}` : ""}`,
+      ),
+  },
+
+  workspace: {
+    get: () => request<WorkspaceState>("GET", "/workspace"),
+    put: (state: WorkspaceState) => request<WorkspaceState>("PUT", "/workspace", state),
+  },
+
+  directories: (path?: string) =>
+    request<DirectoryListing>("GET", `/fs/directories${path ? `?path=${encodeURIComponent(path)}` : ""}`),
+};

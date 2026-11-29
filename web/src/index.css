@@ -1,0 +1,79 @@
+@import "tailwindcss";
+@import "@xterm/xterm/css/xterm.css";
+
+@theme {
+  --color-canvas: #0a0c0f;
+  --color-surface: #0f1216;
+  --color-raised: #151920;
+  --color-hover: #1c2129;
+  --color-line: #1f242c;
+  --color-line-strong: #2a3039;
+  --color-ink: #e4e7eb;
+  --color-ink-muted: #9aa3ad;
+  --color-ink-faint: #69727d;
+  --color-accent: #6fd3a0;
+  --color-accent-strong: #52c08a;
+  --color-danger: #f47174;
+  --color-warn: #e9b949;
+  --color-orange: #f0965a;
+  --color-info: #79b2f7;
+  --font-sans:
+    ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono:
+    "JetBrains Mono", "Cascadia Mono", "Cascadia Code", "SF Mono", Menlo, Consolas, "DejaVu Sans Mono",
+    "Liberation Mono", monospace;
+}
+
+@layer base {
+  :root {
+    color-scheme: dark;
+  }
+
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  body {
+    margin: 0;
+    background: var(--color-canvas);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    font-size: 14px;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    overflow: hidden;
+  }
+
+  ::selection {
+    background: color-mix(in srgb, var(--color-accent) 35%, transparent);
+  }
+
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--color-line-strong) transparent;
+  }
+
+  button {
+    cursor: pointer;
+  }
+}
+
+.terminal-host .xterm {
+  height: 100%;
+  padding: 6px 0 0 10px;
+}
+
+.terminal-host .xterm-viewport {
+  background-color: transparent !important;
+}
+
+.terminal-host .xterm-viewport::-webkit-scrollbar {
+  width: 8px;
+}
+
+.terminal-host .xterm-viewport::-webkit-scrollbar-thumb {
+  background: var(--color-line-strong);
+  border-radius: 4px;
+}

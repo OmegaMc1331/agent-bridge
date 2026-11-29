@@ -145,22 +145,42 @@ function snapshots(recordingPath, cols, rows, cuts) {
     .map((entry) => ({ ...entry, data: Buffer.from(entry.data, "hex") }));
 }
 
+const leftoverState =
+  "\x1b[?1049h\x1b[?1000h\x1b[?1006h\x1b[?2004h\x1b[?1h\x1b=\x1b[5 q\x1b[?25l\x1b[4h\x1b[2;5r\x1b(0\x1b[31;44;1;4mleftover";
+
+async function replaceContents(term, snapshot) {
+  await write(term, "");
+  term.reset();
+  if (term.cols !== snapshot.cols || term.rows !== snapshot.rows) term.resize(snapshot.cols, snapshot.rows);
+  await write(term, snapshot.data);
+}
+
 async function checkRecording(name, manifest) {
   const recordingPath = join(recordingsDir, manifest.file);
   const bytes = readFileSync(recordingPath);
   const cuts = seededCuts(bytes.length, randomCuts, bytes.length);
   const failures = [];
+  const reused = createTerminal(manifest.cols, manifest.rows);
   for (const snapshot of snapshots(recordingPath, manifest.cols, manifest.rows, cuts)) {
     const live = createTerminal(manifest.cols, manifest.rows);
     const restored = createTerminal(snapshot.cols, snapshot.rows);
     await write(live, bytes.subarray(0, snapshot.cut));
     await write(restored, snapshot.data);
-    const atRestore = firstDifference(capture(live), capture(restored));
+    await write(reused, leftoverState);
+    await replaceContents(reused, snapshot);
+    const expected = capture(live);
+    const atRestore = firstDifference(expected, capture(restored));
     if (atRestore) failures.push(`cut ${snapshot.cut}: after restore: ${atRestore}`);
+    const atReuse = firstDifference(expected, capture(reused));
+    if (atReuse) failures.push(`cut ${snapshot.cut}: after reset and restore: ${atReuse}`);
     await write(live, bytes.subarray(snapshot.cut));
     await write(restored, bytes.subarray(snapshot.sequence));
-    const atEnd = firstDifference(capture(live), capture(restored));
+    await write(reused, bytes.subarray(snapshot.sequence));
+    const finalState = capture(live);
+    const atEnd = firstDifference(finalState, capture(restored));
     if (atEnd) failures.push(`cut ${snapshot.cut}: after live output: ${atEnd}`);
+    const atReuseEnd = firstDifference(finalState, capture(reused));
+    if (atReuseEnd) failures.push(`cut ${snapshot.cut}: after reset, restore and live output: ${atReuseEnd}`);
   }
   return { name, cuts: cuts.length, bytes: bytes.length, failures };
 }

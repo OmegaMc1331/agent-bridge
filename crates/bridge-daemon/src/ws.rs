@@ -78,6 +78,7 @@ fn configure(upgrade: WebSocketUpgrade) -> WebSocketUpgrade {
 enum ClientMessage {
     Resize { cols: u16, rows: u16 },
     TakeControl,
+    Resync,
     Ping,
 }
 
@@ -178,14 +179,15 @@ async fn live(
             _ = view.changed() => {}
             message = stream.next() => {
                 match message {
-                    None | Some(Err(_)) | Some(Ok(Message::Close(_))) => return Ok(()),
+                    None | Some(Err(_)) => return Ok(()),
+                    Some(Ok(Message::Close(_))) => return finish_close(&mut sink).await,
                     Some(Ok(Message::Binary(bytes))) => {
                         if let Err(InputError::NotController) = attachment.write(bytes.to_vec()).await {
                             send_error(&mut sink, "not_controller", "take control of the terminal to type").await?;
                         }
                     }
                     Some(Ok(Message::Text(text))) => {
-                        command(&attachment, text.as_str(), &mut sink).await?;
+                        offset = command(&attachment, text.as_str(), &mut sink, offset).await?;
                     }
                     Some(Ok(_)) => {}
                 }
@@ -198,7 +200,12 @@ async fn live(
     }
 }
 
-async fn command(attachment: &Attachment, text: &str, sink: &mut Sink) -> SendResult {
+async fn command(
+    attachment: &Attachment,
+    text: &str,
+    sink: &mut Sink,
+    offset: u64,
+) -> Result<u64, axum::Error> {
     match serde_json::from_str::<ClientMessage>(text) {
         Ok(ClientMessage::Resize { cols, rows }) => {
             if let Err(InputError::NotController) = attachment.resize(TerminalSize { cols, rows }) {
@@ -209,14 +216,19 @@ async fn command(attachment: &Attachment, text: &str, sink: &mut Sink) -> SendRe
                 )
                 .await?;
             }
-            Ok(())
+            Ok(offset)
         }
         Ok(ClientMessage::TakeControl) => {
             attachment.take_control();
-            Ok(())
+            Ok(offset)
         }
-        Ok(ClientMessage::Ping) => send_json(sink, &json!({"type": "pong"})).await,
-        Err(_) => send_error(sink, "invalid_message", "unrecognised message").await,
+        Ok(ClientMessage::Resync) => resync(attachment.runtime(), sink).await,
+        Ok(ClientMessage::Ping) => send_json(sink, &json!({"type": "pong"}))
+            .await
+            .map(|()| offset),
+        Err(_) => send_error(sink, "invalid_message", "unrecognised message")
+            .await
+            .map(|()| offset),
     }
 }
 
@@ -335,7 +347,8 @@ async fn events(app: &App, mut sink: Sink, mut stream: Stream) -> SendResult {
                 Err(broadcast::error::RecvError::Closed) => return Ok(()),
             },
             message = stream.next() => match message {
-                None | Some(Err(_)) | Some(Ok(Message::Close(_))) => return Ok(()),
+                None | Some(Err(_)) => return Ok(()),
+                Some(Ok(Message::Close(_))) => return finish_close(&mut sink).await,
                 Some(Ok(Message::Text(text))) if text.as_str().contains("\"ping\"") => {
                     send_json(&mut sink, &json!({"type": "pong"})).await?;
                 }
@@ -386,6 +399,16 @@ async fn send_error(sink: &mut Sink, code: &str, message: &str) -> SendResult {
         &json!({"type": "error", "code": code, "message": message}),
     )
     .await
+}
+
+async fn finish_close(sink: &mut Sink) -> SendResult {
+    match sink.close().await {
+        Ok(()) => Ok(()),
+        Err(error) => {
+            tracing::debug!(%error, "client went away before the close handshake finished");
+            Ok(())
+        }
+    }
 }
 
 async fn close(sink: &mut Sink, code: u16, reason: &'static str) -> SendResult {
