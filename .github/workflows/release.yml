@@ -1,0 +1,177 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  web:
+    name: Web interface
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - run: npm run build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-dist
+          path: web/dist
+          if-no-files-found: error
+          retention-days: 7
+
+  build:
+    name: Build ${{ matrix.target }}
+    needs: web
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-pc-windows-msvc
+            os: windows-latest
+            smoke: true
+          - target: x86_64-unknown-linux-gnu
+            os: ubuntu-22.04
+            smoke: true
+          - target: aarch64-unknown-linux-gnu
+            os: ubuntu-22.04-arm
+            smoke: true
+          - target: aarch64-apple-darwin
+            os: macos-latest
+            smoke: true
+          - target: x86_64-apple-darwin
+            os: macos-latest
+            smoke: false
+    runs-on: ${{ matrix.os }}
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-dist
+          path: web/dist
+      - name: Build
+        run: cargo build --release --locked -p bridge-cli --target ${{ matrix.target }}
+      - name: Locate the binary
+        id: binary
+        run: |
+          suffix=""
+          if [ "${{ runner.os }}" = "Windows" ]; then suffix=".exe"; fi
+          echo "path=target/${{ matrix.target }}/release/agent-bridge${suffix}" >> "$GITHUB_OUTPUT"
+          echo "name=agent-bridge${suffix}" >> "$GITHUB_OUTPUT"
+      - name: Smoke test
+        if: matrix.smoke
+        run: |
+          set -euo pipefail
+          bin="${{ steps.binary.outputs.path }}"
+          export AGENT_BRIDGE_HOME="$RUNNER_TEMP/agent-bridge-smoke"
+          port=47432
+          "$bin" --version | grep -qx "agent-bridge ${GITHUB_REF_NAME#v}"
+          "$bin" start --port "$port"
+          "$bin" status --json | tee status.json
+          grep -q '"running":true' status.json
+          curl -fsS "http://127.0.0.1:${port}/api/v1/health"
+          curl -fsS "http://127.0.0.1:${port}/" | grep -q '<div id="root">'
+          "$bin" stop --yes
+          if "$bin" status; then exit 1; fi
+      - name: Package
+        id: package
+        run: |
+          set -euo pipefail
+          name="agent-bridge-${GITHUB_REF_NAME}-${{ matrix.target }}"
+          mkdir -p "dist/${name}"
+          cp "${{ steps.binary.outputs.path }}" README.md LICENSE CHANGELOG.md "dist/${name}/"
+          cd dist
+          if [ "${{ runner.os }}" = "Windows" ]; then
+            7z a -tzip "${name}.zip" "${name}" > /dev/null
+            echo "file=dist/${name}.zip" >> "$GITHUB_OUTPUT"
+          else
+            tar -czf "${name}.tar.gz" "${name}"
+            echo "file=dist/${name}.tar.gz" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ matrix.target }}
+          path: ${{ steps.package.outputs.file }}
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: Publish the release
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+      - name: Read the tag message
+        id: tag
+        run: |
+          git fetch --force origin "refs/tags/${GITHUB_REF_NAME}:refs/tags/${GITHUB_REF_NAME}"
+          title="$(git for-each-ref "refs/tags/${GITHUB_REF_NAME}" --format='%(contents:subject)')"
+          if [ -z "$title" ]; then title="Agent Bridge ${GITHUB_REF_NAME}"; fi
+          echo "title=${title}" >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: release-*
+          path: dist
+          merge-multiple: true
+      - name: Checksums
+        working-directory: dist
+        run: |
+          sha256sum agent-bridge-* > SHA256SUMS
+          cat SHA256SUMS
+      - name: Release notes
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          awk -v version="$version" '
+            index($0, "## [" version "]") == 1 { found = 1; next }
+            found && /^## \[/ { exit }
+            found && /^\[[^]]+\]: / { exit }
+            found { print }
+          ' CHANGELOG.md > notes.md
+          if [ ! -s notes.md ]; then
+            echo "CHANGELOG.md has no section for ${version}" >&2
+            exit 1
+          fi
+          {
+            echo
+            echo "## Checksums"
+            echo
+            echo '```'
+            cat dist/SHA256SUMS
+            echo '```'
+            echo
+            echo "Verify a download with \`sha256sum -c SHA256SUMS --ignore-missing\` (Linux), \`shasum -a 256 -c SHA256SUMS --ignore-missing\` (macOS) or \`Get-FileHash <file> -Algorithm SHA256\` (Windows)."
+          } >> notes.md
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TITLE: ${{ steps.tag.outputs.title }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" \
+            --verify-tag \
+            --title "${TITLE}" \
+            --notes-file notes.md \
+            dist/agent-bridge-* dist/SHA256SUMS

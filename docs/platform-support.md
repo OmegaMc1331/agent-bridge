@@ -1,0 +1,56 @@
+# Platform support
+
+Agent Bridge is one native binary per platform. It needs a modern browser and, for projects, the `git` command line. It does not need Node.js, Python or any runtime at run time.
+
+## Status
+
+| Platform | Release binary | How it is tested |
+|---|---|---|
+| Windows 10 1809+ / 11, x64 | `x86_64-pc-windows-msvc` | Every test suite on a developer machine (Windows 11, build 26200) and in CI (`windows-latest`); real agents; performance measurements. |
+| Linux, x64 | `x86_64-unknown-linux-gnu` | Rust tests, end-to-end tests and terminal fidelity in CI (`ubuntu-latest`). The release binary is built on Ubuntu 22.04 and needs glibc 2.35 or newer. |
+| Linux, arm64 | `aarch64-unknown-linux-gnu` | Built and smoke-tested (start, status, stop) on an arm64 runner. |
+| macOS 11+, Apple silicon | `aarch64-apple-darwin` | Rust tests and end-to-end tests in CI (`macos-latest`). |
+| macOS 11+, Intel | `x86_64-apple-darwin` | Cross-compiled on Apple silicon; not run in CI. |
+
+Real-agent runs (Codex, Claude Code, OpenCode) and the performance figures in [testing.md](testing.md) were measured on Windows only. Windows on Arm is not built yet; the x64 binary is expected to run under emulation, untested.
+
+## Browsers
+
+The interface needs a browser from the last few years with WebSockets, ES2022 and Content Security Policy Level 3.
+
+- **Tested:** Microsoft Edge and Chromium (Playwright's Chromium in CI), Firefox.
+- **Expected to work, not tested:** Chrome, Brave, Vivaldi and other Chromium browsers; recent Safari.
+
+Terminals render with WebGL when available and fall back to xterm.js's DOM renderer.
+
+`agent-bridge` opens the default browser with the operating system's mechanism (`ShellExecute` on Windows, `open` on macOS, `xdg-open` and friends on Linux). Without a desktop (SSH, servers), use `agent-bridge --no-browser` and open the printed link in a browser on the same machine. Agent Bridge only listens on the loopback interface, and using it from another machine is not a supported setup.
+
+## Git
+
+`git` on `PATH`, preferably 2.35.2 or newer, which refuses repositories owned by other users. Without Git, Agent Bridge still starts and runs sessions in existing folders it already knows, and the interface explains that importing and cloning need Git.
+
+## Windows
+
+- Terminals use **ConPTY**, the Windows pseudo-console (Windows 10 1809 or later). ConPTY is itself a terminal emulator: it re-renders the console at about 60 frames per second and re-encodes output, so the measured keystroke echo time has a floor of about one frame (≈ 16 ms at the 95th percentile, see [testing.md](testing.md)) and throughput is capped by ConPTY, not by Agent Bridge.
+- Each session runs in a **Job Object** with *kill on close*: stopping a session or a crash of Agent Bridge ends every process the agent started, except helpers that deliberately leave the job (`CREATE_BREAKAWAY_FROM_JOB`).
+- Hang-up closes the pseudo-console, which sends `CTRL_CLOSE_EVENT` to the attached programs.
+- npm-installed agents are `.cmd` scripts; see [agent-profiles.md](agent-profiles.md#windows-cmd-launchers) for how they are launched and which arguments are refused.
+- The data directory is `%LOCALAPPDATA%\AgentBridge`.
+- On a FAT32 or exFAT drive, Git refuses repositories with "dubious ownership" because those file systems record no owner. Agent Bridge reports such a project as unsafe instead of trusting it; mark it safe with `git config --global --add safe.directory <path>` if you trust it, or keep projects on NTFS.
+
+## Linux
+
+- Terminals use `openpty` through `portable-pty`. Each session gets its own session and process group.
+- Stopping a session sends `SIGHUP` and `SIGCONT` to its process groups, then `SIGKILL` to the groups and to every process still in the terminal's session (found through `/proc`).
+- If Agent Bridge is killed, the kernel hangs up the terminals and sends `SIGHUP` to each session. A program that ignores `SIGHUP` can outlive a crash; it is not restarted, and the session is marked `interrupted`.
+- The data directory is `$XDG_DATA_HOME/agent-bridge` (by default `~/.local/share/agent-bridge`), created with mode `0700`; `daemon.json` is `0600`.
+
+## macOS
+
+- As on Linux, except that processes left in a terminal's session after its process groups were killed cannot be enumerated, so only the process groups are killed.
+- The data directory is `~/Library/Application Support/AgentBridge`.
+- Release binaries are not signed or notarized. A binary downloaded with a browser is quarantined by Gatekeeper; remove the attribute after checking the checksum: `xattr -d com.apple.quarantine agent-bridge`.
+
+## Building from source
+
+Rust 1.94 or newer and Node.js 24 or newer (for the web interface) on any of the platforms above. See [CONTRIBUTING.md](../CONTRIBUTING.md).

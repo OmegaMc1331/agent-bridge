@@ -1,0 +1,71 @@
+{
+  "machine": {
+    "os": "Windows_NT 10.0.26200",
+    "arch": "x64"
+  },
+  "version": "0.1.0",
+  "results": [
+    {
+      "agent": "codex",
+      "command": "codex",
+      "resolved": "~\\AppData\\Local\\Programs\\OpenAI\\Codex\\bin\\codex.exe",
+      "available": true,
+      "status": "running",
+      "runningAfterSettle": true,
+      "firstOutputMs": 36,
+      "outputBytes": 5026,
+      "alternateScreen": true,
+      "controller": true,
+      "resizeAcknowledged": "100x30",
+      "processTree": 1,
+      "stopMs": 14,
+      "finalStatus": "exited",
+      "leftoverProcesses": 0,
+      "outcome": "ok"
+    },
+    {
+      "agent": "claude-code",
+      "command": "claude",
+      "resolved": "~\\.local\\bin\\claude.exe",
+      "available": true,
+      "status": "running",
+      "runningAfterSettle": true,
+      "firstOutputMs": 43,
+      "outputBytes": 3675,
+      "alternateScreen": false,
+      "controller": true,
+      "resizeAcknowledged": "100x30",
+      "processTree": 1,
+      "stopMs": 493,
+      "finalStatus": "exited",
+      "leftoverProcesses": 0,
+      "outcome": "ok"
+    },
+    {
+      "agent": "opencode",
+      "command": "opencode",
+      "resolved": "~\\scoop\\shims\\opencode.exe",
+      "available": true,
+      "status": "running",
+      "runningAfterSettle": true,
+      "firstOutputMs": 31,
+      "outputBytes": 25292,
+      "alternateScreen": true,
+      "controller": true,
+      "resizeAcknowledged": "100x30",
+      "processTree": 2,
+      "stopMs": 78,
+      "finalStatus": "exited",
+      "leftoverProcesses": 0,
+      "outcome": "ok"
+    },
+    {
+      "agent": "gemini-cli",
+      "command": "gemini",
+      "resolved": null,
+      "available": false,
+      "outcome": "not installed",
+      "detail": "`gemini` was not found in PATH"
+    }
+  ]
+}

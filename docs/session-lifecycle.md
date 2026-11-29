@@ -1,0 +1,77 @@
+# Session lifecycle
+
+A session is one run of an agent profile inside a project. It has a UUID, a name, the project, the profile it came from, and a **launch configuration snapshot**: the command, arguments and environment overrides copied from the profile when the session was created. Editing or deleting the profile later does not change the session; Restart always runs the snapshot.
+
+## States
+
+| State | Meaning |
+|---|---|
+| `starting` | The session is being created or restarted and its process is being spawned. |
+| `running` | The process is alive in its pseudo-terminal. |
+| `stopping` | A stop was requested; the process has been asked to exit and is being waited for. |
+| `exited` | The process ended (on its own or after a stop). The exit code or signal is recorded. |
+| `failed` | The process could not be started (command not found, not executable, invalid working directory, …). The reason is recorded and nothing ran. |
+| `interrupted` | Agent Bridge itself stopped unexpectedly while the session was active. The process is gone and is **never** restarted automatically. |
+
+```
+            create / restart
+                  │
+                  ▼
+             ┌─────────┐  spawn fails   ┌────────┐
+             │starting │ ─────────────► │ failed │
+             └────┬────┘                └────────┘
+                  │ spawned
+                  ▼
+             ┌─────────┐  process ends  ┌────────┐
+             │ running │ ─────────────► │ exited │
+             └────┬────┘                └────────┘
+                  │ stop                     ▲
+                  ▼                          │
+             ┌─────────┐   process ends      │
+             │stopping │ ────────────────────┘
+             └─────────┘
+
+  daemon crash while starting, running or stopping  ──►  interrupted
+```
+
+`exited`, `failed` and `interrupted` sessions can be restarted or deleted. Active sessions (`starting`, `running`, `stopping`) cannot be deleted; stop them first.
+
+## Starting
+
+The command is resolved before anything runs: a bare name is looked up on `PATH` (with `PATHEXT` on Windows) and never in the project directory; a command with a path separator is resolved relative to the project. The process starts in the project directory with the user's environment, plus:
+
+- `TERM=xterm-256color`, `COLORTERM=truecolor`, `TERM_PROGRAM=AgentBridge`, `TERM_PROGRAM_VERSION`, `AGENT_BRIDGE_SESSION_ID`;
+- the profile's environment overrides;
+- minus variables describing the terminal Agent Bridge itself was started from (`TMUX`, `VSCODE_*`, `WT_*`, `ITERM_*`, `COLUMNS`, `LINES`, …), which would otherwise mislead the agent about its terminal.
+
+The initial size is the size of the pane that asked for the session.
+
+## Stopping
+
+Stop asks the agent to exit the way closing a terminal window would, then escalates:
+
+1. **Hang up.** On Unix, `SIGHUP` followed by `SIGCONT` is sent to the session's process group and to the terminal's foreground process group. On Windows the pseudo-console is closed, which sends `CTRL_CLOSE_EVENT` to every process attached to it. A Windows process that is still attaching to its console does not receive that event, so a hang-up within 200 ms of the start waits for the attach to finish (or for the process to exit) first.
+2. **Grace period.** Agent Bridge waits up to 3 seconds for the process to exit.
+3. **Kill the tree.** If it is still running, every process of the session is killed: `SIGKILL` to the process groups (and, on Linux, to every process still in the terminal's session), or `TerminateJobObject` on Windows.
+4. The final state is `exited` with the exit code or signal.
+
+When the main process exits on its own, descendants that are still running in its process groups (on Linux, anywhere in its terminal session) or its job object are killed too, so nothing an agent started is left behind. On Windows, agents may still detach helpers deliberately with `CREATE_BREAKAWAY_FROM_JOB`.
+
+After the process exits, Agent Bridge keeps reading for up to one second (or until the output has been quiet for 150 ms) so the agent's last words reach the screen.
+
+## Restarting
+
+Restart stops the session if it is active, clears its terminal, and starts the launch snapshot again in the same project, keeping the session's id and name. The terminal size is the size the session had, or the requesting pane's size.
+
+## Renaming and deleting
+
+Renaming changes only the display name. Deleting removes the session, its launch snapshot and its stored terminal; it is refused while the session is active.
+
+## When Agent Bridge stops
+
+- **`agent-bridge stop`** stops every session in parallel with the sequence above, saves each terminal, and exits. If sessions are running, it asks first (or requires `--yes` when not run from a terminal).
+- **Crash or kill.** On Windows, every session's process tree is in a Job Object marked *kill on close*, so the agents die with the daemon. On Unix, the pseudo-terminal's master side closes with the daemon and the kernel sends `SIGHUP` to the agent's session; a program that ignores `SIGHUP` can survive a crash there. On the next start, every session that was `starting`, `running` or `stopping` is marked `interrupted` with the reason "Agent Bridge stopped unexpectedly while this session was running". It keeps the last terminal snapshot that was saved (at most 15 seconds old) and is **never relaunched automatically**. You can restart it yourself.
+
+## Terminals and viewers
+
+Any number of browser tabs can watch a session. One of them is the **controller**: only its keystrokes reach the agent and only its pane size resizes the terminal. The first tab to attach becomes the controller. Another tab can take control explicitly ("Take control"); when the controller leaves, control passes to the tab that has been attached longest. Other tabs are view-only and say so. While no tab is the controller, Agent Bridge answers the agent's terminal queries (cursor position, device attributes) itself, so agents that ask do not hang.

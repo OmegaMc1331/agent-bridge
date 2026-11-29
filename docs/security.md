@@ -1,0 +1,91 @@
+# Security
+
+Agent Bridge runs programs that can read and change your code, and it exposes their terminals over HTTP. This page describes what it protects against, how, and what it deliberately does not do. To report a vulnerability, see [SECURITY.md](../SECURITY.md).
+
+## Threat model
+
+Agent Bridge is designed for one person on their own computer. It defends against:
+
+- **web pages** open in the same browser, which can make requests to `localhost` (cross-site request forgery, cross-site WebSocket hijacking, DNS rebinding);
+- **other machines** on the network;
+- **other local users** on a shared machine, who can reach the loopback interface;
+- secrets leaking into logs, the database, URLs, browser history or `Referer` headers.
+
+It does not defend against software already running as your user account: such software can read the data directory, including the CLI token, just as it could read your shell history or your agents' own credentials.
+
+## Network exposure
+
+- The server listens on `127.0.0.1` and `[::1]` only, never on `0.0.0.0` or another interface. A test connects to the machine's non-loopback address and asserts that nothing answers.
+- **Host check.** Every request must carry a `Host` of `localhost`, `127.0.0.1` or `[::1]` with Agent Bridge's port. A hostile domain that re-points its DNS to `127.0.0.1` (DNS rebinding) is refused with 403.
+- **Origin check.** A request that carries an `Origin` header (every cross-site fetch, form post and WebSocket handshake does) must come from Agent Bridge's own origin. Anything else is refused with 403, so other web pages cannot drive the API or open a terminal.
+- **No CORS.** The server never sends `Access-Control-Allow-*` headers; preflight requests are refused.
+
+## Authentication
+
+Every endpoint except `GET /api/v1/health` and `POST /api/v1/auth/exchange` needs a token. There are two kinds, each 32 bytes from the operating system's random number generator, hex encoded:
+
+- **The CLI token** is created each time the daemon starts and written to `daemon.json` in the data directory (owner-only permissions on Unix; on Windows the data directory is in your per-user profile). The command-line tool uses it.
+- **Browser tokens** are obtained through a one-time sign-in link:
+  1. `agent-bridge` (or `agent-bridge open`) asks the daemon for a **launch code**: single use, valid for 120 seconds, at most 32 outstanding.
+  2. It opens `http://localhost:7432/#launch=<code>`. The code is in the URL **fragment**, which browsers never send to servers or put in `Referer` headers. The page removes it from the address bar and history with `history.replaceState` before doing anything else.
+  3. The page exchanges the code for a browser token and keeps it in `localStorage`. The daemon stores only its SHA-256 hash.
+  4. Browser tokens last 30 days and are extended while in use. "Sign out" in Settings revokes the token on the daemon.
+
+A link that was already used or has expired shows a sign-in screen that tells you to run `agent-bridge open`. A page opened without a link gets the same screen.
+
+Tokens are sent as `Authorization: Bearer` on HTTP requests and in the `Sec-WebSocket-Protocol` header for WebSockets (browsers cannot set other headers there). Apart from the exchange response that hands a browser its own token, tokens never appear in URLs, logs or API responses.
+
+## Browser hardening
+
+Every response carries:
+
+```
+Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline';
+  img-src 'self' data:; font-src 'self' data:; connect-src 'self' ws://127.0.0.1:<port> ws://localhost:<port>;
+  manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+X-Content-Type-Options: nosniff
+X-Frame-Options: DENY
+Referrer-Policy: no-referrer
+Cross-Origin-Opener-Policy: same-origin
+Cross-Origin-Resource-Policy: same-origin
+Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=()
+```
+
+API responses are also `Cache-Control: no-store`. The interface is compiled into the binary; it loads nothing from a CDN or any other site and contains no inline scripts. Terminal output is drawn by xterm.js, never inserted as HTML, and an ESLint rule forbids `innerHTML`, `outerHTML` and `dangerouslySetInnerHTML` in the codebase.
+
+On a page opened at `http://[::1]:<port>`, WebSocket access relies on CSP Level 3, where `'self'` covers the same host's `ws:` URLs. Bracketed IPv6 addresses are not valid CSP host sources, so they are not listed.
+
+## Agents and their credentials
+
+- Agent Bridge **never asks for, stores or forwards API keys**, Git tokens or other credentials. Agents keep using their own login state, exactly as in a terminal.
+- It **never adds arguments** to an agent's command line, in particular none that skip permission prompts or approvals. Each agent asks for confirmation exactly as it would in a terminal, and you answer it yourself.
+- Agents inherit your environment, as they would in a terminal. That environment is **not stored**: a session's launch snapshot holds only the overrides written in its profile. Tests check that a secret placed in the daemon's environment appears in no file of the data directory.
+- Profile environment overrides *are* stored, in plain text, in the local database. The profile editor says so next to the field and asks you to keep API keys and tokens out of it: agents read their own credentials.
+
+## Running programs
+
+- Programs are started directly with an argument vector, **never through a shell**, and no command line is built by joining user text.
+- A bare command name is looked up on `PATH` only, never in the project directory, so a repository cannot plant an `agent.exe` that runs instead of your agent.
+- Windows `.cmd` and `.bat` launchers (how npm installs CLIs) must run through `cmd.exe`, which re-parses the command line. Arguments containing characters that `cmd.exe` expands even inside quotes (`%`, `!`), double quotes or line breaks are refused for such launchers rather than escaped. Other arguments are quoted following the Microsoft C runtime rules.
+- Input sizes are bounded: names 80 characters, commands 1,024, at most 64 arguments of 4,096 characters and 64 environment variables of 8,192. Names and commands may not contain control characters, arguments no line breaks or NUL characters. Request bodies are limited to 256 KiB and WebSocket messages to 1 MiB.
+
+## Logs
+
+Logs (`logs/daemon.<date>.log`, seven days kept) record lifecycle events: start-up, sessions starting and ending, errors. They **never contain terminal input or output, tokens or launch codes**. A test types a unique marker into a session with logging at its most verbose setting (`AGENT_BRIDGE_LOG=trace`) and checks that neither the marker nor any credential reaches the log files. Set `AGENT_BRIDGE_LOG` (for example `debug`) to change the level.
+
+## Git
+
+Agent Bridge runs the `git` executable with:
+
+- `GIT_TERMINAL_PROMPT=0`: Git never prompts for credentials (authentication uses your configured credential helper or SSH agent; Agent Bridge never sees or stores credentials);
+- `-c core.fsmonitor=false`: a repository's configuration cannot make Git run a monitor program;
+- `-c protocol.ext.allow=never -c protocol.fd.allow=never`: no command-executing transports;
+- standard input closed, and timeouts (15 seconds for inspection, 30 minutes for a clone).
+
+Clone URLs must use `https`, `http`, `ssh`, `git` or `file` (or the `user@host:path` SSH form). Credentials embedded in a URL are removed before the URL is displayed, stored or written to an error message. Git's `safe.directory` protection is respected: a repository owned by another user is refused with an explanation instead of being trusted silently.
+
+Agent Bridge never runs `pull`, `fetch`, `reset`, `checkout`, `commit` or `push`, and removing a project never deletes files.
+
+## Directory browsing
+
+The folder picker lists directory names and whether each is a Git repository. It never returns file names or contents.

@@ -20,12 +20,14 @@ export default defineConfig({
     proxy: {
       "/api": {
         target: daemon,
+        changeOrigin: true,
         configure: (proxy) => {
           proxy.on("proxyReq", (request) => request.removeHeader("origin"));
         },
       },
       "/ws": {
         target: daemon,
+        changeOrigin: true,
         ws: true,
         configure: (proxy) => {
           proxy.on("proxyReqWs", (request) => request.removeHeader("origin"));
