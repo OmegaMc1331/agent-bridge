@@ -1,0 +1,577 @@
+use std::collections::HashMap;
+use std::io::Write;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
+use std::sync::mpsc as std_mpsc;
+use std::thread;
+use std::time::{Duration, Instant};
+
+use bridge_pty::{ExitStatus, PtyControl, SpawnError, SpawnSpec};
+use parking_lot::Mutex;
+use tokio::sync::{mpsc, watch};
+
+use crate::model::{SessionId, now_ms};
+use crate::terminal::{RingRead, Snapshot, TerminalLimits, TerminalSize, TerminalState};
+
+pub type ClientId = u64;
+
+const INPUT_QUEUE: usize = 64;
+const THREAD_STACK: usize = 256 * 1024;
+const EXIT_QUIET_MS: i64 = 150;
+const EXIT_DRAIN_LIMIT: Duration = Duration::from_secs(1);
+const HANG_UP_DRAIN_LIMIT: Duration = Duration::from_secs(1);
+const CLOSE_DRAIN_LIMIT: Duration = Duration::from_secs(2);
+const KILL_WAIT: Duration = Duration::from_secs(5);
+
+#[derive(Debug, Clone, Copy)]
+pub struct RuntimeConfig {
+    pub limits: TerminalLimits,
+    pub stop_grace: Duration,
+}
+
+impl Default for RuntimeConfig {
+    fn default() -> Self {
+        Self {
+            limits: TerminalLimits::default(),
+            stop_grace: Duration::from_secs(3),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RuntimeStatus {
+    Running,
+    Stopping,
+    Exited(ExitStatus),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct View {
+    pub controller: Option<ClientId>,
+    pub size: TerminalSize,
+    pub resized_at: u64,
+}
+
+#[derive(Debug)]
+pub struct RuntimeExit {
+    pub session_id: SessionId,
+    pub instance: u64,
+    pub status: ExitStatus,
+    pub ended_at: i64,
+    pub snapshot: Snapshot,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum StartError {
+    #[error("the session is already running")]
+    AlreadyRunning,
+    #[error(transparent)]
+    Spawn(#[from] SpawnError),
+    #[error("could not start session threads: {0}")]
+    Thread(std::io::Error),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum InputError {
+    #[error("this client does not control the terminal")]
+    NotController,
+    #[error("the session no longer accepts input")]
+    Closed,
+}
+
+#[derive(Default)]
+struct Clients {
+    next: ClientId,
+    order: Vec<ClientId>,
+}
+
+pub struct SessionRuntime {
+    id: SessionId,
+    instance: u64,
+    pid: u32,
+    started_at: i64,
+    control: PtyControl,
+    terminal: Mutex<TerminalState>,
+    output: watch::Sender<u64>,
+    status: watch::Sender<RuntimeStatus>,
+    view: watch::Sender<View>,
+    clients: Mutex<Clients>,
+    has_controller: AtomicBool,
+    input: Mutex<Option<mpsc::Sender<Vec<u8>>>>,
+    last_output: AtomicI64,
+}
+
+impl SessionRuntime {
+    fn start(
+        id: SessionId,
+        instance: u64,
+        spec: &SpawnSpec,
+        limits: TerminalLimits,
+        events: mpsc::UnboundedSender<RuntimeExit>,
+    ) -> Result<Arc<Self>, StartError> {
+        let spawned = bridge_pty::spawn(spec)?;
+        let size = TerminalSize::clamped(spec.size.cols, spec.size.rows);
+        let (input_tx, input_rx) = mpsc::channel(INPUT_QUEUE);
+        let runtime = Arc::new(Self {
+            id,
+            instance,
+            pid: spawned.pid,
+            started_at: now_ms(),
+            control: spawned.control,
+            terminal: Mutex::new(TerminalState::new(size, limits)),
+            output: watch::Sender::new(0),
+            status: watch::Sender::new(RuntimeStatus::Running),
+            view: watch::Sender::new(View {
+                controller: None,
+                size,
+                resized_at: 0,
+            }),
+            clients: Mutex::new(Clients::default()),
+            has_controller: AtomicBool::new(false),
+            input: Mutex::new(Some(input_tx)),
+            last_output: AtomicI64::new(now_ms()),
+        });
+        let label = id.simple().to_string();
+        let label = &label[..8];
+        let (reader_done_tx, reader_done_rx) = std_mpsc::channel::<()>();
+
+        let reader_runtime = Arc::clone(&runtime);
+        let reader = spawned.reader;
+        let started = spawn_thread(format!("pty-read-{label}"), move || {
+            reader.run(|chunk| reader_runtime.ingest(chunk));
+            drop(reader_done_tx);
+        })
+        .and_then(|()| {
+            let mut writer = spawned.writer;
+            let mut input_rx = input_rx;
+            spawn_thread(format!("pty-write-{label}"), move || {
+                while let Some(bytes) = input_rx.blocking_recv() {
+                    if writer.write_all(&bytes).and_then(|()| writer.flush()).is_err() {
+                        break;
+                    }
+                }
+            })
+        })
+        .and_then(|()| {
+            let waiter = spawned.waiter;
+            let waiter_runtime = Arc::clone(&runtime);
+            spawn_thread(format!("pty-wait-{label}"), move || {
+                let status = waiter.wait().unwrap_or_else(|error| {
+                    tracing::warn!(session = %waiter_runtime.id, %error, "could not read exit status");
+                    ExitStatus {
+                        code: None,
+                        signal: None,
+                    }
+                });
+                waiter_runtime.finish(status, &reader_done_rx, &events);
+            })
+        });
+        if let Err(error) = started {
+            runtime.control.kill_tree();
+            runtime.control.close();
+            return Err(StartError::Thread(error));
+        }
+        Ok(runtime)
+    }
+
+    pub fn id(&self) -> SessionId {
+        self.id
+    }
+
+    pub fn instance(&self) -> u64 {
+        self.instance
+    }
+
+    pub fn pid(&self) -> u32 {
+        self.pid
+    }
+
+    pub fn started_at(&self) -> i64 {
+        self.started_at
+    }
+
+    pub fn status(&self) -> RuntimeStatus {
+        self.status.borrow().clone()
+    }
+
+    pub fn is_exited(&self) -> bool {
+        matches!(*self.status.borrow(), RuntimeStatus::Exited(_))
+    }
+
+    pub fn subscribe_output(&self) -> watch::Receiver<u64> {
+        self.output.subscribe()
+    }
+
+    pub fn subscribe_status(&self) -> watch::Receiver<RuntimeStatus> {
+        self.status.subscribe()
+    }
+
+    pub fn subscribe_view(&self) -> watch::Receiver<View> {
+        self.view.subscribe()
+    }
+
+    pub fn view(&self) -> View {
+        *self.view.borrow()
+    }
+
+    pub fn client_count(&self) -> usize {
+        self.clients.lock().order.len()
+    }
+
+    pub fn snapshot(&self) -> Snapshot {
+        self.terminal.lock().snapshot()
+    }
+
+    pub fn end_offset(&self) -> u64 {
+        self.terminal.lock().end_offset()
+    }
+
+    pub fn read_from(&self, offset: u64, max: usize) -> RingRead {
+        self.terminal.lock().read_from(offset, max)
+    }
+
+    pub fn screen_text(&self) -> Vec<String> {
+        self.terminal.lock().screen_text()
+    }
+
+    pub fn attach(self: &Arc<Self>) -> Attachment {
+        let mut clients = self.clients.lock();
+        clients.next += 1;
+        let id = clients.next;
+        clients.order.push(id);
+        self.view.send_if_modified(|view| {
+            if view.controller.is_none() {
+                view.controller = Some(id);
+                true
+            } else {
+                false
+            }
+        });
+        self.has_controller.store(true, Ordering::Release);
+        drop(clients);
+        Attachment {
+            runtime: Arc::clone(self),
+            id,
+        }
+    }
+
+    fn detach(&self, id: ClientId) {
+        let mut clients = self.clients.lock();
+        clients.order.retain(|client| *client != id);
+        let successor = clients.order.first().copied();
+        self.view.send_if_modified(|view| {
+            if view.controller == Some(id) {
+                view.controller = successor;
+                true
+            } else {
+                false
+            }
+        });
+        self.has_controller
+            .store(successor.is_some(), Ordering::Release);
+    }
+
+    fn take_control(&self, id: ClientId) {
+        let clients = self.clients.lock();
+        if clients.order.contains(&id) {
+            self.view.send_if_modified(|view| {
+                let changed = view.controller != Some(id);
+                view.controller = Some(id);
+                changed
+            });
+        }
+    }
+
+    fn is_controller(&self, id: ClientId) -> bool {
+        self.view.borrow().controller == Some(id)
+    }
+
+    async fn write(&self, id: ClientId, bytes: Vec<u8>) -> Result<(), InputError> {
+        if !self.is_controller(id) {
+            return Err(InputError::NotController);
+        }
+        let sender = self.input.lock().clone().ok_or(InputError::Closed)?;
+        sender.send(bytes).await.map_err(|_| InputError::Closed)
+    }
+
+    fn resize(&self, id: ClientId, size: TerminalSize) -> Result<TerminalSize, InputError> {
+        if !self.is_controller(id) {
+            return Err(InputError::NotController);
+        }
+        if self.is_exited() {
+            return Err(InputError::Closed);
+        }
+        let size = TerminalSize::clamped(size.cols, size.rows);
+        let mut terminal = self.terminal.lock();
+        if terminal.size() == size {
+            return Ok(size);
+        }
+        terminal.resize(size);
+        let offset = terminal.end_offset();
+        if let Err(error) = self.control.resize(size.into()) {
+            tracing::debug!(session = %self.id, %error, "pty resize failed");
+        }
+        drop(terminal);
+        self.view.send_modify(|view| {
+            view.size = size;
+            view.resized_at = offset;
+        });
+        Ok(size)
+    }
+
+    pub async fn terminate(self: Arc<Self>, grace: Duration) {
+        let mut status = self.status.subscribe();
+        let stopping = self.status.send_if_modified(|current| {
+            if *current == RuntimeStatus::Running {
+                *current = RuntimeStatus::Stopping;
+                true
+            } else {
+                false
+            }
+        });
+        if !stopping && self.is_exited() {
+            return;
+        }
+        let control = self.control.clone();
+        let _ = tokio::task::spawn_blocking(move || control.hang_up()).await;
+        if tokio::time::timeout(grace, wait_exited(&mut status))
+            .await
+            .is_ok()
+        {
+            return;
+        }
+        tracing::info!(session = %self.id, "session ignored hang-up, killing its process tree");
+        let control = self.control.clone();
+        let _ = tokio::task::spawn_blocking(move || control.kill_tree()).await;
+        if tokio::time::timeout(KILL_WAIT, wait_exited(&mut status))
+            .await
+            .is_err()
+        {
+            tracing::warn!(session = %self.id, pid = self.pid, "session process did not exit after being killed");
+        }
+    }
+
+    fn ingest(&self, chunk: &[u8]) {
+        let (end, replies) = {
+            let mut terminal = self.terminal.lock();
+            terminal.ingest(chunk);
+            let replies = if self.has_controller.load(Ordering::Acquire) {
+                terminal.discard_queries();
+                Vec::new()
+            } else {
+                terminal.take_query_replies()
+            };
+            (terminal.end_offset(), replies)
+        };
+        self.last_output.store(now_ms(), Ordering::Relaxed);
+        self.output.send_replace(end);
+        if !replies.is_empty()
+            && let Some(input) = self.input.lock().as_ref()
+        {
+            let _ = input.try_send(replies);
+        }
+    }
+
+    fn finish(
+        &self,
+        status: ExitStatus,
+        reader_done: &std_mpsc::Receiver<()>,
+        events: &mpsc::UnboundedSender<RuntimeExit>,
+    ) {
+        let mut drained = self.drain_after_exit(reader_done);
+        if !drained {
+            self.control.hang_up();
+            drained = wait_disconnected(reader_done, HANG_UP_DRAIN_LIMIT);
+        }
+        self.control.kill_tree();
+        self.control.close();
+        if !drained && !wait_disconnected(reader_done, CLOSE_DRAIN_LIMIT) {
+            tracing::warn!(session = %self.id, "terminal reader did not stop after the session closed");
+        }
+        self.input.lock().take();
+        let ended_at = now_ms();
+        let snapshot = self.snapshot();
+        self.status
+            .send_replace(RuntimeStatus::Exited(status.clone()));
+        let _ = events.send(RuntimeExit {
+            session_id: self.id,
+            instance: self.instance,
+            status,
+            ended_at,
+            snapshot,
+        });
+    }
+
+    fn drain_after_exit(&self, reader_done: &std_mpsc::Receiver<()>) -> bool {
+        let deadline = Instant::now() + EXIT_DRAIN_LIMIT;
+        loop {
+            match reader_done.recv_timeout(Duration::from_millis(50)) {
+                Err(std_mpsc::RecvTimeoutError::Timeout) => {
+                    let quiet =
+                        now_ms() - self.last_output.load(Ordering::Relaxed) >= EXIT_QUIET_MS;
+                    if quiet || Instant::now() >= deadline {
+                        return false;
+                    }
+                }
+                Ok(()) | Err(std_mpsc::RecvTimeoutError::Disconnected) => return true,
+            }
+        }
+    }
+}
+
+impl std::fmt::Debug for SessionRuntime {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SessionRuntime")
+            .field("id", &self.id)
+            .field("instance", &self.instance)
+            .field("pid", &self.pid)
+            .field("status", &*self.status.borrow())
+            .finish_non_exhaustive()
+    }
+}
+
+#[derive(Debug)]
+pub struct Attachment {
+    runtime: Arc<SessionRuntime>,
+    id: ClientId,
+}
+
+impl Attachment {
+    pub fn id(&self) -> ClientId {
+        self.id
+    }
+
+    pub fn runtime(&self) -> &Arc<SessionRuntime> {
+        &self.runtime
+    }
+
+    pub fn is_controller(&self) -> bool {
+        self.runtime.is_controller(self.id)
+    }
+
+    pub fn take_control(&self) {
+        self.runtime.take_control(self.id);
+    }
+
+    pub async fn write(&self, bytes: Vec<u8>) -> Result<(), InputError> {
+        self.runtime.write(self.id, bytes).await
+    }
+
+    pub fn resize(&self, size: TerminalSize) -> Result<TerminalSize, InputError> {
+        self.runtime.resize(self.id, size)
+    }
+}
+
+impl Drop for Attachment {
+    fn drop(&mut self) {
+        self.runtime.detach(self.id);
+    }
+}
+
+#[derive(Debug)]
+pub struct Supervisor {
+    config: RuntimeConfig,
+    runtimes: Mutex<HashMap<SessionId, Arc<SessionRuntime>>>,
+    events: mpsc::UnboundedSender<RuntimeExit>,
+    next_instance: AtomicU64,
+}
+
+impl Supervisor {
+    pub fn new(config: RuntimeConfig) -> (Self, mpsc::UnboundedReceiver<RuntimeExit>) {
+        let (events, receiver) = mpsc::unbounded_channel();
+        let supervisor = Self {
+            config,
+            runtimes: Mutex::new(HashMap::new()),
+            events,
+            next_instance: AtomicU64::new(1),
+        };
+        (supervisor, receiver)
+    }
+
+    pub fn config(&self) -> RuntimeConfig {
+        self.config
+    }
+
+    pub fn start(
+        &self,
+        id: SessionId,
+        spec: &SpawnSpec,
+    ) -> Result<Arc<SessionRuntime>, StartError> {
+        let mut runtimes = self.runtimes.lock();
+        if runtimes.contains_key(&id) {
+            return Err(StartError::AlreadyRunning);
+        }
+        let instance = self.next_instance.fetch_add(1, Ordering::Relaxed);
+        let runtime =
+            SessionRuntime::start(id, instance, spec, self.config.limits, self.events.clone())?;
+        runtimes.insert(id, Arc::clone(&runtime));
+        Ok(runtime)
+    }
+
+    pub fn get(&self, id: SessionId) -> Option<Arc<SessionRuntime>> {
+        self.runtimes.lock().get(&id).cloned()
+    }
+
+    pub fn remove(&self, id: SessionId, instance: u64) -> Option<Arc<SessionRuntime>> {
+        let mut runtimes = self.runtimes.lock();
+        if runtimes
+            .get(&id)
+            .is_some_and(|runtime| runtime.instance == instance)
+        {
+            runtimes.remove(&id)
+        } else {
+            None
+        }
+    }
+
+    pub fn runtimes(&self) -> Vec<Arc<SessionRuntime>> {
+        self.runtimes.lock().values().cloned().collect()
+    }
+
+    pub fn live_count(&self) -> usize {
+        self.runtimes
+            .lock()
+            .values()
+            .filter(|runtime| !runtime.is_exited())
+            .count()
+    }
+
+    pub async fn stop(&self, id: SessionId) -> bool {
+        match self.get(id) {
+            Some(runtime) => {
+                runtime.terminate(self.config.stop_grace).await;
+                true
+            }
+            None => false,
+        }
+    }
+
+    pub async fn stop_all(&self) {
+        let mut tasks = tokio::task::JoinSet::new();
+        for runtime in self.runtimes() {
+            tasks.spawn(runtime.terminate(self.config.stop_grace));
+        }
+        while tasks.join_next().await.is_some() {}
+    }
+}
+
+async fn wait_exited(status: &mut watch::Receiver<RuntimeStatus>) {
+    let _ = status
+        .wait_for(|status| matches!(status, RuntimeStatus::Exited(_)))
+        .await;
+}
+
+fn wait_disconnected(receiver: &std_mpsc::Receiver<()>, limit: Duration) -> bool {
+    matches!(
+        receiver.recv_timeout(limit),
+        Ok(()) | Err(std_mpsc::RecvTimeoutError::Disconnected)
+    )
+}
+
+fn spawn_thread(name: String, body: impl FnOnce() + Send + 'static) -> std::io::Result<()> {
+    thread::Builder::new()
+        .name(name)
+        .stack_size(THREAD_STACK)
+        .spawn(body)
+        .map(drop)
+}

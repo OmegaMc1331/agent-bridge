@@ -1,0 +1,70 @@
+[?1049h[22;0;0t[>4;2m[?1h=[?2004h[?1004h[1;30r[?12h[?12l[22;2t[22;1t[27m[23m[29m[m[H[2J[?25l[30;1H"sample.txt" 400L, 19600B[2;1H▽[6n[2;1H  [3;1HPzz\[0%m[6n[3;1H           [1;1H[>c]10;?]11;?[1;1Hsample line 001 with some text to scroll through
+sample line 002 with some text to scroll through[2;49H[K[3;1Hsample line 003 with some text to scroll through[3;49H[K[4;1Hsample line 004 with some text to scroll through
+sample line 005 with some text to scroll through
+sample line 006 with some text to scroll through
+sample line 007 with some text to scroll through
+sample line 008 with some text to scroll through
+sample line 009 with some text to scroll through
+sample line 010 with some text to scroll through
+sample line 011 with some text to scroll through
+sample line 012 with some text to scroll through
+sample line 013 with some text to scroll through
+sample line 014 with some text to scroll through
+sample line 015 with some text to scroll through
+sample line 016 with some text to scroll through
+sample line 017 with some text to scroll through
+sample line 018 with some text to scroll through
+sample line 019 with some text to scroll through
+sample line 020 with some text to scroll through
+sample line 021 with some text to scroll through
+sample line 022 with some text to scroll through
+sample line 023 with some text to scroll through
+sample line 024 with some text to scroll through
+sample line 025 with some text to scroll through
+sample line 026 with some text to scroll through
+sample line 027 with some text to scroll through
+sample line 028 with some text to scroll through
+sample line 029 with some text to scroll through[1;1H[?25h[?4m[?25l[30;1H[1m-- INSERT --[m[30;14H[K[30;1H[K[1;23Hheader inserted by test[1;24H[K[2;15H1[3;15H2[4;15H3[5;15H4[6;15H5[7;15H6[8;15H7[9;15H8[10;14H09[11;15H0[12;15H1[13;15H2[14;15H3[15;15H4[16;15H5[17;15H6[18;15H7[19;15H8[20;14H19[21;15H0[22;15H1[23;15H2[24;15H3[25;15H4[26;15H5[27;15H6[28;15H7[29;15H8
+[1m-- INSERT --[1;24H[?25h[?25l[m[30;1H[K[1;23H[?25h[?25l[30;1H:set number[1;1H[38;5;130m  1 [mheader inserted by test
+[38;5;130m  2 [msample line 001 with some text to scroll through
+[38;5;130m  3 [msample line 002 with some text to scroll through
+[38;5;130m  4 [msample line 003 with some text to scroll through
+[38;5;130m  5 [msample line 004 with some text to scroll through
+[38;5;130m  6 [msample line 005 with some text to scroll through
+[38;5;130m  7 [msample line 006 with some text to scroll through
+[38;5;130m  8 [msample line 007 with some text to scroll through
+[38;5;130m  9 [msample line 008 with some text to scroll through
+[38;5;130m 10 [msample line 009 with some text to scroll through
+[38;5;130m 11 [msample line 010 with some text to scroll through
+[38;5;130m 12 [msample line 011 with some text to scroll through
+[38;5;130m 13 [msample line 012 with some text to scroll through
+[38;5;130m 14 [msample line 013 with some text to scroll through
+[38;5;130m 15 [msample line 014 with some text to scroll through
+[38;5;130m 16 [msample line 015 with some text to scroll through
+[38;5;130m 17 [msample line 016 with some text to scroll through
+[38;5;130m 18 [msample line 017 with some text to scroll through
+[38;5;130m 19 [msample line 018 with some text to scroll through
+[38;5;130m 20 [msample line 019 with some text to scroll through
+[38;5;130m 21 [msample line 020 with some text to scroll through
+[38;5;130m 22 [msample line 021 with some text to scroll through
+[38;5;130m 23 [msample line 022 with some text to scroll through
+[38;5;130m 24 [msample line 023 with some text to scroll through
+[38;5;130m 25 [msample line 024 with some text to scroll through
+[38;5;130m 26 [msample line 025 with some text to scroll through
+[38;5;130m 27 [msample line 026 with some text to scroll through
+[38;5;130m 28 [msample line 027 with some text to scroll through
+[38;5;130m 29 [msample line 028 with some text to scroll through[1;27H[?25h[?25l[30;1H[K[30;1H:vsplit[1;51H[7m|[2;51H|[m[3;3H[38;5;130m [m[1Cgh                                            [7m|[m[4;3H[38;5;130m3[m[15C2[31C[7m|[m[5;3H[38;5;130m [m[1Cgh                                            [7m|[m[6;3H[38;5;130m4[m[15C3[31C[7m|[m[7;3H[38;5;130m [m[1Cgh                                            [7m|[m[8;3H[38;5;130m5[m[15C4[31C[7m|[m[9;3H[38;5;130m [m[1Cgh                                            [7m|[m[10;2H[38;5;130m 6[m[15C5[31C[7m|[m[11;2H[38;5;130m  [m[1Cgh                                            [7m|[m[12;2H[38;5;130m 7[m[14C06[31C[7m|[m[13;2H[38;5;130m  [m[1Cgh                                            [7m|[m[14;2H[38;5;130m 8[m[14C07[31C[7m|[m[15;2H[38;5;130m  [m[1Cgh                                            [7m|[m[16;2H[38;5;130m 9[m[14C08[31C[7m|[m[17;2H[38;5;130m  [m[1Cgh                                            [7m|[m[18;3H[38;5;130m0[m[14C09[31C[7m|[m[19;2H[38;5;130m  [m[1Cgh                                            [7m|[m[20;2H[38;5;130m11[m[15C0[31C[7m|[m[21;2H[38;5;130m  [m[1Cgh                                            [7m|[m[22;2H[38;5;130m1[m[15C1[32C[7m|[m[23;2H[38;5;130m  [m[1Cgh                                            [7m|[m[24;2H[38;5;130m13[m[14C12[31C[7m|[m[25;2H[38;5;130m  [m[1Cgh                                            [7m|[m[26;2H[38;5;130m14[m[14C13[31C[7m|[m[27;2H[38;5;130m  [m[1Cgh                                            [7m|[m[28;2H[38;5;130m15[m[14C14[31C[7m|[m[28;2H[38;5;130m   [m[94m@                                             [m
+[1m[7msample.txt [+]                                     [m[1;52H[38;5;130m  1 [mheader inserted by test[2;52H[38;5;130m  2 [msample line 001 with some text to scroll thro[3;52H[38;5;130m    [mugh[4;52H[38;5;130m  3 [msample line 002 with some text to scroll thro[5;52H[38;5;130m    [mugh[6;52H[38;5;130m  4 [msample line 003 with some text to scroll thro[7;52H[38;5;130m    [mugh[8;52H[38;5;130m  5 [msample line 004 with some text to scroll thro[9;52H[38;5;130m    [mugh[10;52H[38;5;130m  6 [msample line 005 with some text to scroll thro[11;52H[38;5;130m    [mugh[12;52H[38;5;130m  7 [msample line 006 with some text to scroll thro[13;52H[38;5;130m    [mugh[14;52H[38;5;130m  8 [msample line 007 with some text to scroll thro[15;52H[38;5;130m    [mugh[16;52H[38;5;130m  9 [msample line 008 with some text to scroll thro[17;52H[38;5;130m    [mugh[18;52H[38;5;130m 10 [msample line 009 with some text to scroll thro[19;52H[38;5;130m    [mugh[20;52H[38;5;130m 11 [msample line 010 with some text to scroll thro[21;52H[38;5;130m    [mugh[22;52H[38;5;130m 12 [msample line 011 with some text to scroll thro[23;52H[38;5;130m    [mugh[24;52H[38;5;130m 13 [msample line 012 with some text to scroll thro[25;52H[38;5;130m    [mugh[26;52H[38;5;130m 14 [msample line 013 with some text to scroll thro[27;52H[38;5;130m    [mugh[28;52H[38;5;130m 15 [msample line 014 with some text to scroll thro[28;53H[38;5;130m   [m[94m@                                            [m[29;52H[7msample.txt [+]                                   [1;27H[?25h[?25l[m[38;5;130m114[m[1Csample line 113 with some text to scroll throu[2;3H[38;5;130m [m[1Cgh                                            
+[38;5;130m115[m[1Csample line 114 with some text to scroll throu[4;3H[38;5;130m [m[1Cgh                                            
+[38;5;130m116[m[1Csample line 115 with some text to scroll throu[6;3H[38;5;130m [m[1Cgh                                            
+[38;5;130m117[m[1Csample line 116 with some text to scroll throu[8;3H[38;5;130m [m[1Cgh                                            
+[38;5;130m118[m[1Csample line 117 with some text to scroll throu[10;3H[38;5;130m [m[1Cgh                                            
+[38;5;130m119[m[1Csample line 118 with some text to scroll throu[12;3H[38;5;130m [m[1Cgh                                            
+[38;5;130m120[m[1Csample line 119 with some text to scroll throu[14;3H[38;5;130m [m[1Cgh                                            
+[38;5;130m121[m[1Csample line 120 with some text to scroll throu[16;3H[38;5;130m [m[1Cgh                                            
+[38;5;130m122[m[1Csample line 121 with some text to scroll throu[18;2H[38;5;130m  [m[1Cgh                                            
+[38;5;130m123[m[1Csample line 122 with some text to scroll throu[20;2H[38;5;130m  [m[1Cgh                                            
+[38;5;130m124[m[1Csample line 123 with some text to scroll throu[22;2H[38;5;130m  [m[1Cgh                                            
+[38;5;130m125[m[1Csample line 124 with some text to scroll throu[24;2H[38;5;130m  [m[1Cgh                                            
+[38;5;130m126[m[1Csample line 125 with some text to scroll throu[26;2H[38;5;130m  [m[1Cgh                                            
+[38;5;130m127[m[1Csample line 126 with some text to scroll throu[28;5Hgh                                            [13;5H[?25h[29;1H[7msample.txt [+][m[1m[7m [m[7m                                     [m[1m[7msample.txt [+]                                   [1;78H[?25l[m[1;53H[38;5;130m33[m[1Csample line 032 with some text to scroll thro[2;54H[38;5;130m [m[1Cugh[2;59H[K[3;53H[38;5;130m34[m[1Csample line 033 with some text to scroll thro[4;54H[38;5;130m [m[1Cugh[4;59H[K[5;53H[38;5;130m35[m[1Csample line 034 with some text to scroll thro[6;54H[38;5;130m [m[1Cugh[6;59H[K[7;53H[38;5;130m36[m[1Csample line 035 with some text to scroll thro[8;54H[38;5;130m [m[1Cugh[8;59H[K[9;53H[38;5;130m37[m[1Csample line 036 with some text to scroll thro[10;54H[38;5;130m [m[1Cugh[10;59H[K[11;53H[38;5;130m38[m[1Csample line 037 with some text to scroll thro[12;54H[38;5;130m [m[1Cugh[12;59H[K[13;53H[38;5;130m39[m[1Csample line 038 with some text to scroll thro[14;54H[38;5;130m [m[1Cugh[14;59H[K[15;53H[38;5;130m40[m[1Csample line 039 with some text to scroll thro[16;54H[38;5;130m [m[1Cugh[16;59H[K[17;53H[38;5;130m41[m[1Csample line 040 with some text to scroll thro[18;53H[38;5;130m  [m[1Cugh[18;59H[K[19;53H[38;5;130m42[m[1Csample line 041 with some text to scroll thro[20;53H[38;5;130m  [m[1Cugh[20;59H[K[21;53H[38;5;130m43[m[1Csample line 042 with some text to scroll thro[22;53H[38;5;130m  [m[1Cugh[22;59H[K[23;53H[38;5;130m44[m[1Csample line 043 with some text to scroll thro[24;53H[38;5;130m  [m[1Cugh[24;59H[K[25;53H[38;5;130m45[m[1Csample line 044 with some text to scroll thro[26;53H[38;5;130m  [m[1Cugh[26;59H[K[27;53H[38;5;130m46[m[1Csample line 045 with some text to scroll thro[28;56Hugh[28;59H[K[15;56H[?25h[?25l[1;52H[38;5;130m 34 [msample line 033 with some text to scroll thro[2;52H[38;5;130m    [mugh                                          [3;52H[38;5;130m 35 [msample line 034 with some text to scroll thro[4;52H[38;5;130m    [mugh                                          [5;52H[38;5;130m 36 [msample line 035 with some text to scroll thro[6;52H[38;5;130m    [mugh                                          [7;52H[38;5;130m 37 [msample line 036 with some text to scroll thro[8;52H[38;5;130m    [mugh                                          [9;52H[38;5;130m 38 [msample line 037 with some text to scroll thro[10;52H[38;5;130m    [mugh                                          [11;52H[38;5;130m 39 [msample line 038 with some text to scroll thro[12;52H[38;5;130m    [mugh                                          [13;52H[38;5;130m 40 [msample line 039 with some text to scroll thro[14;52H[38;5;130m    [mugh                                          [15;52H[38;5;130m 41 [msample line 040 with some text to scroll thro[16;52H[38;5;130m    [mugh                                          [17;52H[38;5;130m 42 [msample line 041 with some text to scroll thro[18;52H[38;5;130m    [mugh                                          [19;52H[38;5;130m 43 [msample line 042 with some text to scroll thro[20;52H[38;5;130m    [mugh                                          [21;52H[38;5;130m 44 [msample line 043 with some text to scroll thro[22;52H[38;5;130m    [mugh                                          [23;52H[38;5;130m 45 [msample line 044 with some text to scroll thro[24;52H[38;5;130m    [mugh                                          [25;52H[38;5;130m 46 [msample line 045 with some text to scroll thro[26;52H[38;5;130m    [mugh                                          [27;52H                                                 [28;52H                                                 [27;52H[38;5;130m 47 [msample line 046 with some text to scroll thro[28;52H[38;5;130m    [mugh[30;1H[K[13;56H[?25h[?25l[30;1H:qa![?2004l[>4;m[23;2t[23;1t[30;1H[K[30;1H[?1004l[?2004l[?1l>[?1049l[23;0;0t[?25h[>4;m

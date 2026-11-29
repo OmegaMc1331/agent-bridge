@@ -3,6 +3,7 @@ resolver = "3"
 members = [
     "crates/bridge-pty",
     "crates/bridge-fixture",
+    "crates/bridge-core",
 ]
 
 

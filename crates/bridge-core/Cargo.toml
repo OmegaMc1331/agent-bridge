@@ -1,0 +1,28 @@
+[package]
+name = "bridge-core"
+description = "Domain model, terminal state and session supervision for Agent Bridge"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+avt.workspace = true
+bridge-pty.workspace = true
+parking_lot.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+uuid.workspace = true
+vte.workspace = true
+
+[dev-dependencies]
+bridge-fixture.workspace = true
+tempfile.workspace = true
+
+[lints]
+workspace = true
