@@ -961,3 +961,37 @@ fn ten_sessions_of_one_agent_keep_their_input_and_output_apart() {
         close_gracefully(socket);
     }
 }
+
+#[test]
+fn requests_are_read_completely_before_the_connection_closes() {
+    use std::io::{Read, Write};
+    let daemon = Daemon::start();
+    for attempt in 0..20 {
+        let mut stream =
+            TcpStream::connect(("127.0.0.1", daemon.info.port)).expect("connect to the daemon");
+        stream
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .expect("timeout");
+        let headers = format!(
+            "POST /api/v1/auth/launch-code HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nAuthorization: Bearer {}\r\nConnection: close\r\nTransfer-Encoding: chunked\r\n\r\n",
+            daemon.info.port, daemon.info.token
+        );
+        stream.write_all(headers.as_bytes()).expect("send headers");
+        // The end of the (empty) body arrives after the server has seen the
+        // headers. A server that answers without reading it closes the
+        // connection with the terminator unread, which resets it.
+        std::thread::sleep(Duration::from_millis(50));
+        stream
+            .write_all(b"0\r\n\r\n")
+            .expect("send the end of the body");
+        let mut response = Vec::new();
+        if let Err(error) = stream.read_to_end(&mut response) {
+            panic!("attempt {attempt}: the connection was reset instead of closed: {error}");
+        }
+        let response = String::from_utf8_lossy(&response);
+        assert!(
+            response.starts_with("HTTP/1.1 200"),
+            "attempt {attempt}: {response}"
+        );
+    }
+}

@@ -4,7 +4,7 @@ Every test in this repository runs real code against real processes: real pseudo
 
 | Suite | What | Where it runs |
 |---|---|---|
-| Rust | 125 tests (on Windows; a few are specific to one platform) | `cargo test --workspace`, CI on Windows, Linux and macOS |
+| Rust | 126 tests (on Windows; a few are specific to one platform) | `cargo test --workspace`, CI on Windows, Linux and macOS |
 | Web unit | 30 Vitest tests | `npm test` in `web/` |
 | End-to-end | 17 Playwright scenarios × 2 browsers | `npm run test:e2e` in `web/` |
 | Terminal fidelity | 7 recordings of real terminal programs | `npm run test:fidelity` in `web/` |
@@ -46,7 +46,7 @@ The `bridge-fixture` crate builds a small terminal program that the tests start 
 | `bridge-core` (44) | Validation, presets, the terminal state engine (output ring, offsets, eviction, snapshots of screens, modes, scrollback, character sets), the session runtime (controller rules, answers to terminal queries while no browser is attached, exit reporting, stopping programs that ignore hang-ups, resize, single launch). |
 | `bridge-storage` (8) | Migrations and refusing newer schemas, uniqueness, seeding built-in profiles once, launch snapshots, marking sessions `interrupted` after a restart, workspace state, browser session expiry. |
 | `bridge-git` (11) | Branch, head and remote, detached heads, unborn branches, worktrees, rejecting non-repositories, cloning local repositories without overwriting destinations, URL validation and credential redaction. |
-| `bridge-daemon` (18) | The HTTP API, WebSockets, authentication and the security checks below, terminal streaming with reconnection and control hand-over, restarts, exits, project protection, clean shutdown, and ten simultaneous sessions of one profile in two projects, each receiving three rounds of input at once and echoing only its own. |
+| `bridge-daemon` (19) | The HTTP API, WebSockets, authentication and the security checks below, terminal streaming with reconnection and control hand-over, restarts, exits, project protection, clean shutdown, requests whose body arrives after the headers being read completely before the answer (otherwise Windows resets the connection), and ten simultaneous sessions of one profile in two projects, each receiving three rounds of input at once and echoing only its own. |
 | `bridge-cli` (9) | Starting, status, opening, stopping with confirmation, the daemon surviving the terminal it was started from (the command line runs in a real pseudo-terminal that is then hung up and has its process tree killed), refusing to move a running daemon to another port, reporting a port held by another program, a killed daemon taking its agents down and leaving `interrupted` sessions, logs and stored files free of terminal traffic and secrets. |
 
 ### Security checks
