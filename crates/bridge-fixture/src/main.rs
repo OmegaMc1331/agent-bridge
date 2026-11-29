@@ -1,0 +1,284 @@
+mod terminal;
+
+use std::io::{self, BufRead, Read, Write};
+use std::path::Path;
+use std::process::{Command, ExitCode};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::thread;
+use std::time::Duration;
+
+static INTERRUPTED: AtomicBool = AtomicBool::new(false);
+
+fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let Some((command, rest)) = args.split_first() else {
+        eprintln!("usage: bridge-fixture <command> [args]");
+        return ExitCode::from(2);
+    };
+    terminal::enable_vt_output();
+    let result = match command.as_str() {
+        "echo-keys" => echo_keys(),
+        "lines" => lines(),
+        "interrupt" => interrupt(),
+        "colors" => colors(),
+        "unicode" => unicode(),
+        "cursor" => cursor(),
+        "alt-screen" => alt_screen(),
+        "size" => size(),
+        "flood" => flood(rest),
+        "tree" => tree(rest),
+        "ignore-hangup" => ignore_hangup(),
+        "sleep" => sleep(rest),
+        "exit" => return exit_with(rest),
+        "env" => env(rest),
+        "args" => print_args(rest),
+        "cursor-report" => cursor_report(),
+        other => {
+            eprintln!("unknown command {other}");
+            return ExitCode::from(2);
+        }
+    };
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("bridge-fixture: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn say(text: &str) -> io::Result<()> {
+    let mut out = io::stdout().lock();
+    out.write_all(text.as_bytes())?;
+    out.write_all(b"\r\n")?;
+    out.flush()
+}
+
+fn echo_keys() -> io::Result<()> {
+    let _raw = terminal::RawMode::enable()?;
+    say("READY")?;
+    let mut stdin = io::stdin().lock();
+    let mut buffer = [0u8; 1024];
+    loop {
+        let read = stdin.read(&mut buffer)?;
+        if read == 0 {
+            return say("EOF");
+        }
+        let chunk = &buffer[..read];
+        let hex: Vec<String> = chunk.iter().map(|b| format!("{b:02x}")).collect();
+        say(&format!("IN {}", hex.join(" ")))?;
+        if chunk.contains(&b'q') {
+            return say("BYE");
+        }
+    }
+}
+
+fn cursor_report() -> io::Result<()> {
+    let _raw = terminal::RawMode::enable()?;
+    {
+        let mut out = io::stdout().lock();
+        out.write_all(b"\x1b[2J\x1b[3;5H\x1b[6n")?;
+        out.flush()?;
+    }
+    let mut stdin = io::stdin().lock();
+    let mut reply = Vec::new();
+    let mut byte = [0u8; 1];
+    while !reply.ends_with(b"R") {
+        if stdin.read(&mut byte)? == 0 {
+            break;
+        }
+        reply.push(byte[0]);
+    }
+    let shown = String::from_utf8_lossy(&reply).replace('\x1b', "^[");
+    say(&format!("\r\nREPORT {shown}"))?;
+    hold()
+}
+
+fn lines() -> io::Result<()> {
+    say("READY")?;
+    for line in io::stdin().lock().lines() {
+        let line = line?;
+        say(&format!("LINE {}", line.trim_end_matches('\r')))?;
+    }
+    say("EOF")
+}
+
+fn interrupt() -> io::Result<()> {
+    terminal::on_interrupt(|| INTERRUPTED.store(true, Ordering::SeqCst))?;
+    say("READY")?;
+    for _ in 0..600 {
+        if INTERRUPTED.load(Ordering::SeqCst) {
+            say("INTERRUPTED")?;
+            std::process::exit(130);
+        }
+        thread::sleep(Duration::from_millis(50));
+    }
+    say("TIMEOUT")
+}
+
+fn colors() -> io::Result<()> {
+    let mut out = io::stdout().lock();
+    write!(out, "\x1b[31mred\x1b[0m \x1b[1;32mbold-green\x1b[0m ")?;
+    write!(
+        out,
+        "\x1b[38;5;208mindexed\x1b[0m \x1b[38;2;10;20;30mtrue\x1b[0m "
+    )?;
+    write!(out, "\x1b[4;7munder-inverse\x1b[0m\r\n")?;
+    out.flush()?;
+    say("DONE")?;
+    hold()
+}
+
+fn unicode() -> io::Result<()> {
+    let mut out = io::stdout().lock();
+    for byte in "é漢字🙂 ok".as_bytes() {
+        out.write_all(&[*byte])?;
+        out.flush()?;
+        thread::sleep(Duration::from_millis(5));
+    }
+    out.write_all(b"\r\n")?;
+    out.flush()?;
+    say("DONE")?;
+    hold()
+}
+
+fn cursor() -> io::Result<()> {
+    let mut out = io::stdout().lock();
+    write!(out, "\x1b[2J\x1b[H")?;
+    write!(out, "\x1b[3;5Hthird-row")?;
+    write!(out, "\x1b[1;1Htop-left")?;
+    write!(out, "\x1b[5;1Hline-five\x1b[2Dxy")?;
+    write!(out, "\x1b[6;1H")?;
+    out.flush()?;
+    say("DONE")?;
+    hold()
+}
+
+fn alt_screen() -> io::Result<()> {
+    let _raw = terminal::RawMode::enable()?;
+    say("PRIMARY")?;
+    let mut out = io::stdout().lock();
+    write!(out, "\x1b[?1049h\x1b[2J\x1b[H\x1b[?25lALT SCREEN\r\n")?;
+    out.flush()?;
+    drop(out);
+    let mut byte = [0u8; 1];
+    io::stdin().lock().read_exact(&mut byte)?;
+    let mut out = io::stdout().lock();
+    write!(out, "\x1b[?25h\x1b[?1049l")?;
+    out.flush()?;
+    drop(out);
+    say("BACK")?;
+    hold()
+}
+
+fn size() -> io::Result<()> {
+    let mut last = None;
+    for _ in 0..1200 {
+        let current = terminal::size()?;
+        if last != Some(current) {
+            say(&format!("SIZE {}x{}", current.0, current.1))?;
+            last = Some(current);
+        }
+        thread::sleep(Duration::from_millis(25));
+    }
+    Ok(())
+}
+
+fn flood(args: &[String]) -> io::Result<()> {
+    let total: usize = parse(args.first(), 1_000_000)?;
+    let line = b"0123456789abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUV\r\n";
+    let mut out = io::BufWriter::with_capacity(64 * 1024, io::stdout().lock());
+    let mut written = 0;
+    while written < total {
+        let take = line.len().min(total - written);
+        out.write_all(&line[..take])?;
+        written += take;
+    }
+    out.flush()?;
+    drop(out);
+    say("\r\nFLOOD DONE")?;
+    hold()
+}
+
+fn tree(args: &[String]) -> io::Result<()> {
+    let depth: u32 = parse(args.first(), 2)?;
+    let pid_file = args
+        .get(1)
+        .ok_or_else(|| io::Error::other("tree needs a pid file"))?;
+    append_pid(Path::new(pid_file))?;
+    let mut children = Vec::new();
+    if depth > 0 {
+        let exe = std::env::current_exe()?;
+        for _ in 0..2 {
+            children.push(
+                Command::new(&exe)
+                    .args(["tree", &(depth - 1).to_string(), pid_file])
+                    .spawn()?,
+            );
+        }
+    }
+    if depth == 2 {
+        say("TREE READY")?;
+    }
+    thread::sleep(Duration::from_secs(600));
+    Ok(())
+}
+
+fn append_pid(path: &Path) -> io::Result<()> {
+    let mut file = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)?;
+    writeln!(file, "{}", std::process::id())
+}
+
+fn ignore_hangup() -> io::Result<()> {
+    terminal::ignore_hangup()?;
+    say("IGNORING")?;
+    thread::sleep(Duration::from_secs(600));
+    Ok(())
+}
+
+fn sleep(args: &[String]) -> io::Result<()> {
+    let seconds: u64 = parse(args.first(), 600)?;
+    say("SLEEPING")?;
+    thread::sleep(Duration::from_secs(seconds));
+    Ok(())
+}
+
+fn exit_with(args: &[String]) -> ExitCode {
+    let code: u8 = args.first().and_then(|a| a.parse().ok()).unwrap_or(0);
+    let _ = say("EXITING");
+    ExitCode::from(code)
+}
+
+fn env(args: &[String]) -> io::Result<()> {
+    for name in args {
+        let value = std::env::var(name).unwrap_or_else(|_| "<unset>".into());
+        say(&format!("ENV {name}={value}"))?;
+    }
+    say("DONE")?;
+    hold()
+}
+
+fn print_args(args: &[String]) -> io::Result<()> {
+    for arg in args {
+        say(&format!("ARG [{arg}]"))?;
+    }
+    say("DONE")?;
+    hold()
+}
+
+fn hold() -> io::Result<()> {
+    let mut sink = Vec::new();
+    io::stdin().lock().read_to_end(&mut sink).map(|_| ())
+}
+
+fn parse<T: std::str::FromStr>(value: Option<&String>, default: T) -> io::Result<T> {
+    match value {
+        Some(text) => text
+            .parse()
+            .map_err(|_| io::Error::other(format!("invalid number {text}"))),
+        None => Ok(default),
+    }
+}

@@ -1,0 +1,71 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/bridge-pty",
+    "crates/bridge-fixture",
+]
+
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.94"
+license = "MIT"
+repository = "https://github.com/OmegaMc1331/agent-bridge"
+homepage = "https://github.com/OmegaMc1331/agent-bridge"
+authors = ["Agent Bridge contributors"]
+
+[workspace.dependencies]
+bridge-core = { path = "crates/bridge-core" }
+bridge-daemon = { path = "crates/bridge-daemon" }
+bridge-fixture = { path = "crates/bridge-fixture" }
+bridge-git = { path = "crates/bridge-git" }
+bridge-pty = { path = "crates/bridge-pty" }
+bridge-storage = { path = "crates/bridge-storage" }
+
+anyhow = "1.0.100"
+avt = "0.21"
+axum = { version = "0.8.9", default-features = false, features = ["http1", "json", "query", "tokio", "ws"] }
+clap = { version = "4.6", features = ["derive", "env"] }
+directories = "6"
+dunce = "1.0.5"
+futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
+getrandom = { version = "0.4", features = ["std"] }
+libc = "0.2"
+open = "5.3"
+parking_lot = "0.12"
+portable-pty = "0.9"
+rust-embed = { version = "8.7", features = ["mime-guess"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.11"
+sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "sqlite-bundled"] }
+tempfile = "3"
+thiserror = "2"
+tokio = { version = "1.54", features = ["rt-multi-thread", "macros", "net", "sync", "time", "signal", "process", "fs", "io-util"] }
+tower = { version = "0.5", default-features = false, features = ["util"] }
+tracing = "0.1"
+tracing-appender = "0.2"
+tracing-subscriber = { version = "0.3", default-features = false, features = ["env-filter", "fmt", "ansi", "std", "registry"] }
+ureq = { version = "3", default-features = false, features = ["json"] }
+uuid = { version = "1.18", features = ["v4", "serde"] }
+vte = "0.15"
+windows-sys = "0.61"
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+unused_must_use = "deny"
+
+[workspace.lints.clippy]
+unwrap_used = "deny"
+dbg_macro = "deny"
+todo = "deny"
+unimplemented = "deny"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
+
+[profile.dev.package."*"]
+opt-level = 1
