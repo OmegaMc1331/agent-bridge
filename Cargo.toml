@@ -4,6 +4,8 @@ members = [
     "crates/bridge-pty",
     "crates/bridge-fixture",
     "crates/bridge-core",
+    "crates/bridge-storage",
+    "crates/bridge-git",
 ]
 
 
