@@ -377,12 +377,6 @@ try {
     ).length;
   const useShell = async () => {
     await until("the shell prompt", async () => (await prompts()) > 0);
-    if (process.env.INTERFACE_CHECK_DEBUG) {
-      const shown = await screen(token, shellRun.id);
-      console.log(
-        `DEBUG first prompt rows: ${JSON.stringify(shown.lines.filter((line) => line))}`,
-      );
-    }
     await shellRun.terminal.click();
     await page.keyboard.type(shell.compute);
     await page.keyboard.press("Enter");
@@ -541,6 +535,76 @@ try {
   report(
     "Quad layout: three more shells started from the empty panes' New session buttons; " +
       "each of the four live panes took its own typed command and showed only its own result",
+  );
+
+  // Paste: the browser's paste event on the terminal, as Ctrl+V or the context menu raise it.
+  const pasteTarget = quad[1];
+  await pasteTarget.terminal.click();
+  await page.evaluate(
+    ({ id, text }) => {
+      const textarea = document.querySelector(
+        `[data-testid="terminal"][data-session="${id}"] textarea`,
+      );
+      const data = new DataTransfer();
+      data.setData("text/plain", text);
+      textarea.dispatchEvent(
+        new ClipboardEvent("paste", {
+          clipboardData: data,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    },
+    { id: pasteTarget.id, text: `${shell.join("pasted-", "text")}\n` },
+  );
+  await until("the pasted command's result", async () =>
+    (await screen(token, pasteTarget.id)).lines.some(
+      (line) => line.trim() === "pasted-text",
+    ),
+  );
+  report(`${shell.name}: a command pasted into the terminal ran`);
+
+  // Ctrl+D ends a POSIX shell at an empty prompt; PowerShell has no such key.
+  if (!windows) {
+    const last = quad[3];
+    await last.terminal.click();
+    await page.keyboard.press("Control+d");
+    const ended = await until("the shell to exit after Ctrl+D", async () => {
+      const now = await api(token, "GET", `/api/v1/sessions/${last.id}`);
+      return now.status === "exited" ? now : null;
+    });
+    started.splice(
+      started.findIndex(([, run]) => run === last),
+      1,
+    );
+    if (ended.exit_code !== 0) failed = true;
+    report(
+      `${shell.name}: Ctrl+D at the prompt ended the shell with exit code ${ended.exit_code}`,
+    );
+  }
+
+  // Renaming from the sidebar menu changes the name, not the process.
+  const sidebar = page.getByRole("complementary", { name: "Projects" });
+  await sidebar
+    .getByRole("button", { name: "shell from the dialog actions" })
+    .click();
+  await page.getByRole("menuitem", { name: "Rename" }).click();
+  const rename = page.getByRole("dialog", { name: "Rename session" });
+  await rename.getByLabel("Name").fill("renamed shell 漢字");
+  await rename.getByRole("button", { name: "Save" }).click();
+  await rename.waitFor({ state: "hidden" });
+  await sidebar
+    .getByTestId("session-item")
+    .filter({ hasText: "renamed shell 漢字" })
+    .waitFor();
+  const renamed = await api(token, "GET", `/api/v1/sessions/${shellRun.id}`);
+  const sameProcess =
+    renamed.name === "renamed shell 漢字" &&
+    renamed.status === "running" &&
+    renamed.process_id === shellRun.session.process_id;
+  if (!sameProcess) failed = true;
+  report(
+    `interface: renamed a running session from the sidebar menu; same process still running: ${sameProcess}`,
   );
 
   if (options.agent) {
