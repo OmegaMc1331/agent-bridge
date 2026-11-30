@@ -3,7 +3,9 @@ use axum::extract::rejection::JsonRejection;
 use axum::extract::{FromRequest, Request};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
+use bridge_core::preferences::PreferenceError;
 use bridge_core::validate::ValidationError;
+use bridge_core::workspace::LayoutError;
 use bridge_git::GitError;
 use bridge_storage::StorageError;
 use serde::Serialize;
@@ -35,6 +37,10 @@ impl ApiError {
 
     pub fn conflict(code: &'static str, message: impl Into<String>) -> Self {
         Self::new(StatusCode::CONFLICT, code, message)
+    }
+
+    pub fn unprocessable(code: &'static str, message: impl Into<String>) -> Self {
+        Self::new(StatusCode::UNPROCESSABLE_ENTITY, code, message)
     }
 
     pub fn bad_request(code: &'static str, message: impl Into<String>) -> Self {
@@ -92,8 +98,21 @@ impl From<StorageError> for ApiError {
             StorageError::Conflict(what) => {
                 Self::conflict("already_exists", format!("{what} already exists"))
             }
+            StorageError::Invalid(message) => Self::unprocessable("invalid_input", message),
             other => Self::internal(other),
         }
+    }
+}
+
+impl From<LayoutError> for ApiError {
+    fn from(error: LayoutError) -> Self {
+        Self::unprocessable("invalid_layout", error.to_string())
+    }
+}
+
+impl From<PreferenceError> for ApiError {
+    fn from(error: PreferenceError) -> Self {
+        Self::unprocessable("invalid_preferences", error.to_string())
     }
 }
 

@@ -995,3 +995,384 @@ fn requests_are_read_completely_before_the_connection_closes() {
         );
     }
 }
+
+fn group(id: &str, tabs: &[&Value]) -> Value {
+    let tabs: Vec<&Value> = tabs.iter().map(|session| &session["id"]).collect();
+    json!({"type": "group", "id": id, "tabs": tabs, "active": tabs.first()})
+}
+
+#[test]
+fn the_workspace_is_versioned_and_refuses_stale_saves() {
+    let daemon = Daemon::start();
+    let token = daemon.browser_token();
+    for (method, path) in [
+        ("GET", "/api/v1/workspace"),
+        ("PUT", "/api/v1/workspace"),
+        ("GET", "/api/v1/preferences"),
+        ("PATCH", "/api/v1/preferences"),
+        ("GET", "/api/v1/layouts"),
+        ("POST", "/api/v1/layouts"),
+        ("PUT", "/api/v1/projects/order"),
+    ] {
+        let (status, _) = daemon.call(method, path, None, Some(json!({})));
+        assert_eq!(status, 401, "{method} {path}");
+    }
+
+    let (status, workspace) = daemon.call("GET", "/api/v1/workspace", Some(&token), None);
+    assert_eq!(status, 200, "{workspace}");
+    assert_eq!(workspace["revision"], 0);
+    assert_eq!(workspace["layout"]["root"]["type"], "group");
+
+    fixture_profile(&daemon, &token, "sleeper", &["sleep", "120"]);
+    let project = import_project(&daemon, &token);
+    let first = create_session(&daemon, &token, &project, "sleeper");
+    let second = create_session(&daemon, &token, &project, "sleeper");
+    let unknown = json!({"id": "00000000-0000-4000-8000-000000000000"});
+    let layout = json!({
+        "root": {
+            "type": "split", "id": "split-1", "direction": "horizontal", "ratio": 0.3,
+            "children": [group("left", &[&first, &unknown]), group("right", &[&second])],
+        },
+        "focused_group": "right",
+    });
+    let (status, saved) = daemon.call(
+        "PUT",
+        "/api/v1/workspace",
+        Some(&token),
+        Some(json!({"revision": 0, "layout": layout, "recent_sessions": [second["id"]]})),
+    );
+    assert_eq!(status, 200, "{saved}");
+    assert_eq!(saved["revision"], 1);
+    assert_eq!(
+        saved["layout"]["root"]["children"][0]["tabs"],
+        json!([first["id"]])
+    );
+    assert_eq!(saved["layout"]["root"]["ratio"], 0.3);
+
+    let (status, stale) = daemon.call(
+        "PUT",
+        "/api/v1/workspace",
+        Some(&token),
+        Some(json!({"revision": 0, "layout": {"root": group("group-1", &[])}})),
+    );
+    assert_eq!(status, 409, "{stale}");
+    assert_eq!(stale["error"]["code"], "workspace_conflict");
+    let (_, current) = daemon.call("GET", "/api/v1/workspace", Some(&token), None);
+    assert_eq!(current, saved);
+
+    let mut root = group("g0", &[]);
+    for index in 1..9 {
+        root = json!({
+            "type": "split", "id": format!("s{index}"), "direction": "vertical",
+            "children": [root, group(&format!("g{index}"), &[])],
+        });
+    }
+    let (status, refused) = daemon.call(
+        "PUT",
+        "/api/v1/workspace",
+        Some(&token),
+        Some(json!({"revision": 1, "layout": {"root": root}})),
+    );
+    assert_eq!(status, 422, "{refused}");
+    assert_eq!(refused["error"]["code"], "invalid_layout");
+
+    let (_, sessions) = daemon.call("GET", "/api/v1/sessions", Some(&token), None);
+    let sessions = sessions.as_array().expect("sessions");
+    assert_eq!(sessions.len(), 2, "saving a workspace starts nothing");
+    assert!(
+        sessions
+            .iter()
+            .all(|session| session["status"] == "running")
+    );
+}
+
+#[test]
+fn preferences_are_merged_and_validated() {
+    let daemon = Daemon::start();
+    let token = daemon.browser_token();
+    let (status, defaults) = daemon.call("GET", "/api/v1/preferences", Some(&token), None);
+    assert_eq!(status, 200);
+    assert_eq!(defaults["terminal"]["scrollback_lines"], 5000);
+    assert_eq!(defaults["confirm_before_stop"], true);
+
+    let (status, patched) = daemon.call(
+        "PATCH",
+        "/api/v1/preferences",
+        Some(&token),
+        Some(json!({
+            "terminal": {"font_size": 16, "theme": "nord"},
+            "shortcuts": {"palette.open": "Ctrl+Alt+P"},
+        })),
+    );
+    assert_eq!(status, 200, "{patched}");
+    let (_, again) = daemon.call(
+        "PATCH",
+        "/api/v1/preferences",
+        Some(&token),
+        Some(json!({"terminal": {"scrollback_lines": 25000}})),
+    );
+    assert_eq!(again["terminal"]["font_size"], 16);
+    assert_eq!(again["terminal"]["theme"], "nord");
+    assert_eq!(again["terminal"]["scrollback_lines"], 25000);
+    assert_eq!(again["shortcuts"]["palette.open"], "Ctrl+Alt+P");
+
+    let (_, reset) = daemon.call(
+        "PATCH",
+        "/api/v1/preferences",
+        Some(&token),
+        Some(json!({"terminal": {"font_size": null}, "shortcuts": null})),
+    );
+    assert_eq!(reset["terminal"]["font_size"], 13);
+    assert_eq!(reset["terminal"]["theme"], "nord");
+    assert_eq!(reset["shortcuts"], json!({}));
+
+    for invalid in [
+        json!({"terminal": {"scrollback_lines": 1234}}),
+        json!({"terminal": {"font_size": 99}}),
+        json!({"terminal": {"theme": "neon"}}),
+        json!({"terminal": {"font_family": "x; } body { color: red"}}),
+        json!({"shortcuts": {"palette.open": "Ctrl+<script>"}}),
+        json!({"unknown": true}),
+        json!([1, 2]),
+    ] {
+        let (status, error) = daemon.call(
+            "PATCH",
+            "/api/v1/preferences",
+            Some(&token),
+            Some(invalid.clone()),
+        );
+        assert_eq!(status, 422, "{invalid}: {error}");
+    }
+    let (_, kept) = daemon.call("GET", "/api/v1/preferences", Some(&token), None);
+    assert_eq!(kept, reset);
+}
+
+#[test]
+fn named_layouts_and_custom_order() {
+    let daemon = Daemon::start();
+    let token = daemon.browser_token();
+    let layout = json!({"root": group("group-1", &[])});
+    let (status, created) = daemon.call(
+        "POST",
+        "/api/v1/layouts",
+        Some(&token),
+        Some(json!({"name": "Review <b>", "layout": layout})),
+    );
+    assert_eq!(status, 201, "{created}");
+    assert_eq!(created["name"], "Review <b>");
+    let id = created["id"].as_str().expect("layout id").to_owned();
+    let (status, clash) = daemon.call(
+        "POST",
+        "/api/v1/layouts",
+        Some(&token),
+        Some(json!({"name": "review <B>", "layout": layout})),
+    );
+    assert_eq!(status, 409, "{clash}");
+    assert_eq!(clash["error"]["code"], "layout_exists");
+    let (status, renamed) = daemon.call(
+        "PATCH",
+        &format!("/api/v1/layouts/{id}"),
+        Some(&token),
+        Some(json!({"name": "Two columns"})),
+    );
+    assert_eq!(status, 200, "{renamed}");
+    assert_eq!(renamed["layout"], created["layout"]);
+    let (_, listed) = daemon.call("GET", "/api/v1/layouts", Some(&token), None);
+    assert_eq!(listed.as_array().expect("layouts").len(), 1);
+    let (status, _) = daemon.call(
+        "DELETE",
+        &format!("/api/v1/layouts/{id}"),
+        Some(&token),
+        None,
+    );
+    assert_eq!(status, 204);
+    let (status, _) = daemon.call("GET", &format!("/api/v1/layouts/{id}"), Some(&token), None);
+    assert_eq!(status, 404);
+    let (status, _) = daemon.call("GET", "/api/v1/layouts/not-an-id", Some(&token), None);
+    assert_eq!(status, 404);
+
+    let alpha = import_named_project(&daemon, &token, "alpha");
+    let beta = import_named_project(&daemon, &token, "beta");
+    let (status, _) = daemon.call(
+        "PUT",
+        "/api/v1/projects/order",
+        Some(&token),
+        Some(json!({"ids": [beta["id"], alpha["id"]]})),
+    );
+    assert_eq!(status, 204);
+    let (_, projects) = daemon.call("GET", "/api/v1/projects", Some(&token), None);
+    let names: Vec<&str> = projects
+        .as_array()
+        .expect("projects")
+        .iter()
+        .map(|project| project["name"].as_str().expect("name"))
+        .collect();
+    assert_eq!(names, ["beta", "alpha"]);
+    let alpha_id = alpha["id"].as_str().expect("project id");
+    let (status, favorite) = daemon.call(
+        "PATCH",
+        &format!("/api/v1/projects/{alpha_id}"),
+        Some(&token),
+        Some(json!({"favorite": true})),
+    );
+    assert_eq!(status, 200, "{favorite}");
+    assert_eq!(favorite["favorite"], true);
+    assert_eq!(favorite["name"], "alpha");
+
+    fixture_profile(&daemon, &token, "sleeper", &["sleep", "120"]);
+    let one = create_session(&daemon, &token, &alpha, "sleeper");
+    let two = create_session(&daemon, &token, &alpha, "sleeper");
+    let foreign = create_session(&daemon, &token, &beta, "sleeper");
+    let order = format!("/api/v1/projects/{alpha_id}/sessions/order");
+    let (status, reordered) = daemon.call(
+        "PUT",
+        &order,
+        Some(&token),
+        Some(json!({"ids": [two["id"], one["id"]]})),
+    );
+    assert_eq!(status, 200, "{reordered}");
+    let reordered = reordered.as_array().expect("sessions");
+    let ids: Vec<&Value> = reordered.iter().map(|session| &session["id"]).collect();
+    assert_eq!(ids, [&two["id"], &one["id"]]);
+    assert!(
+        reordered
+            .iter()
+            .all(|session| session["status"] == "running")
+    );
+    let (status, refused) = daemon.call(
+        "PUT",
+        &order,
+        Some(&token),
+        Some(json!({"ids": [one["id"], foreign["id"]]})),
+    );
+    assert_eq!(status, 422, "{refused}");
+    let foreign_id = foreign["id"].as_str().expect("session id");
+    let (_, foreign_now) = daemon.call(
+        "GET",
+        &format!("/api/v1/sessions/{foreign_id}"),
+        Some(&token),
+        None,
+    );
+    assert_eq!(foreign_now["project_id"], beta["id"]);
+    assert_eq!(foreign_now["status"], "running");
+}
+
+fn session_unread(daemon: &Daemon, token: &str, id: &str) -> bool {
+    let (status, session) =
+        daemon.call("GET", &format!("/api/v1/sessions/{id}"), Some(token), None);
+    assert_eq!(status, 200, "{session}");
+    session["unread"].as_bool().expect("unread flag")
+}
+
+fn activity(events: &Terminal, id: &str) -> Vec<bool> {
+    events
+        .messages
+        .iter()
+        .filter(|message| message["type"] == "session_activity" && message["id"] == id)
+        .map(|message| message["unread"].as_bool().expect("unread flag"))
+        .collect()
+}
+
+fn visibility(socket: &mut Socket, visible: bool) {
+    socket
+        .send(Message::Text(
+            json!({"type": "visibility", "visible": visible})
+                .to_string()
+                .into(),
+        ))
+        .expect("send visibility");
+}
+
+#[test]
+fn output_missed_by_hidden_views_stays_unread_until_seen() {
+    let daemon = Daemon::start();
+    let token = daemon.browser_token();
+    fixture_profile(&daemon, &token, "lines", &["lines"]);
+    let project = import_project(&daemon, &token);
+    let mut events_socket = connect(&daemon, "/ws/v1/events", &token, None).expect("events");
+    let mut events = Terminal::default();
+    let session = create_session(&daemon, &token, &project, "lines");
+    let id = session["id"].as_str().expect("session id").to_owned();
+    events.wait_until(
+        &mut events_socket,
+        "unread output before any view",
+        |events| activity(events, &id) == [true],
+    );
+    assert!(session_unread(&daemon, &token, &id));
+
+    let mut socket =
+        connect(&daemon, &format!("/ws/v1/sessions/{id}"), &token, None).expect("terminal");
+    let mut terminal = Terminal::default();
+    terminal.wait_until(&mut socket, "attached", |terminal| {
+        terminal.has_message("attached").is_some()
+    });
+    assert!(
+        session_unread(&daemon, &token, &id),
+        "attaching alone does not mark output as seen"
+    );
+    visibility(&mut socket, true);
+    events.wait_until(&mut events_socket, "seen", |events| {
+        activity(events, &id) == [true, false]
+    });
+    assert!(!session_unread(&daemon, &token, &id));
+
+    visibility(&mut socket, false);
+    socket
+        .send(Message::Binary(b"while hidden\r".to_vec().into()))
+        .expect("send input");
+    terminal.wait_until(&mut socket, "echo", |terminal| {
+        terminal.output_text().contains("LINE while hidden")
+    });
+    events.wait_until(&mut events_socket, "unread again", |events| {
+        activity(events, &id) == [true, false, true]
+    });
+    assert!(
+        terminal.has_message("error").is_none(),
+        "{:?}",
+        terminal.messages
+    );
+
+    let (status, _) = daemon.call(
+        "POST",
+        &format!("/api/v1/sessions/{id}/seen"),
+        Some(&token),
+        None,
+    );
+    assert_eq!(status, 204);
+    events.wait_until(&mut events_socket, "seen through the API", |events| {
+        activity(events, &id) == [true, false, true, false]
+    });
+
+    socket
+        .send(Message::Binary(b"before stopping\r".to_vec().into()))
+        .expect("send input");
+    terminal.wait_until(&mut socket, "echo", |terminal| {
+        terminal.output_text().contains("LINE before stopping")
+    });
+    let (status, stopped) = daemon.call(
+        "POST",
+        &format!("/api/v1/sessions/{id}/stop"),
+        Some(&token),
+        None,
+    );
+    assert_eq!(status, 200, "{stopped}");
+    assert!(
+        session_unread(&daemon, &token, &id),
+        "output nobody saw stays unread after the session ends"
+    );
+    let (status, _) = daemon.call(
+        "POST",
+        &format!("/api/v1/sessions/{id}/seen"),
+        Some(&token),
+        None,
+    );
+    assert_eq!(status, 204);
+    assert!(!session_unread(&daemon, &token, &id));
+    let (status, _) = daemon.call(
+        "POST",
+        "/api/v1/sessions/00000000-0000-4000-8000-000000000000/seen",
+        Some(&token),
+        None,
+    );
+    assert_eq!(status, 404);
+}

@@ -2,6 +2,7 @@ use std::path::Path;
 
 use bridge_core::launch;
 use bridge_core::model::{AgentProfile, LaunchConfiguration, Project, Session, SessionId};
+use bridge_core::preferences::Preferences;
 use bridge_core::runtime::SessionRuntime;
 use bridge_git::{Git, GitError, Repository};
 use bridge_pty::{ProgramKind, ResolveError};
@@ -12,6 +13,7 @@ pub struct SessionView {
     #[serde(flatten)]
     pub session: Session,
     pub live: Option<LiveView>,
+    pub unread: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -23,7 +25,7 @@ pub struct LiveView {
 }
 
 impl SessionView {
-    pub fn new(session: Session, runtime: Option<&SessionRuntime>) -> Self {
+    pub fn new(session: Session, runtime: Option<&SessionRuntime>, unread: bool) -> Self {
         let live = runtime
             .filter(|runtime| !runtime.is_exited())
             .map(|runtime| {
@@ -35,7 +37,12 @@ impl SessionView {
                     rows: view.size.rows,
                 }
             });
-        Self { session, live }
+        let unread = runtime.map_or(unread, SessionRuntime::unread);
+        Self {
+            session,
+            live,
+            unread,
+        }
     }
 }
 
@@ -152,7 +159,11 @@ impl ProfileView {
 pub enum Event {
     SessionUpdated { session: Box<SessionView> },
     SessionDeleted { id: SessionId },
+    SessionActivity { id: SessionId, unread: bool },
     ProjectsChanged,
     ProfilesChanged,
+    WorkspaceChanged { revision: u64 },
+    PreferencesChanged { preferences: Box<Preferences> },
+    LayoutsChanged,
     Shutdown,
 }

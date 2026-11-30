@@ -248,3 +248,66 @@ async fn a_session_runs_at_most_once_and_stale_removals_are_ignored() {
     );
     assert_eq!(harness.supervisor.live_count(), 0);
 }
+
+async fn wait_for_unread(runtime: &SessionRuntime, expected: bool) {
+    let mut unread = runtime.subscribe_unread();
+    tokio::time::timeout(
+        Duration::from_secs(10),
+        unread.wait_for(|value| *value == expected),
+    )
+    .await
+    .expect("unread state changes in time")
+    .expect("runtime is alive");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn hidden_views_give_up_control_and_output_they_miss_is_unread() {
+    let mut harness = Harness::new();
+    let runtime = harness.start(&["lines"]);
+    wait_for_screen(&runtime, "READY").await;
+    assert!(runtime.unread(), "output without any viewer is unread");
+    let hidden = runtime.attach();
+    assert!(hidden.is_controller());
+    hidden.set_visible(false);
+    assert!(
+        hidden.is_controller(),
+        "a hidden view keeps control while nobody else watches"
+    );
+    let shown = runtime.attach();
+    assert!(
+        shown.is_controller(),
+        "a visible view takes control from a hidden one"
+    );
+    assert!(
+        runtime.unread(),
+        "attaching alone does not mark output as seen"
+    );
+    shown.set_visible(true);
+    assert!(!runtime.unread());
+    assert_eq!(runtime.seen_offset(), runtime.end_offset());
+
+    shown.write(b"while watched\r".to_vec()).await.unwrap();
+    wait_for_screen(&runtime, "LINE while watched").await;
+    assert!(!runtime.unread(), "output shown in a visible view is seen");
+
+    shown.set_visible(false);
+    assert!(
+        shown.is_controller(),
+        "control stays when no visible view remains"
+    );
+    hidden.set_visible(true);
+    assert!(
+        hidden.is_controller(),
+        "control moves to the view that became visible"
+    );
+    hidden.set_visible(false);
+    hidden.write(b"while hidden\r".to_vec()).await.unwrap();
+    wait_for_unread(&runtime, true).await;
+    assert!(runtime.seen_offset() < runtime.end_offset());
+    runtime.mark_seen();
+    assert!(!runtime.unread());
+    drop(hidden);
+    assert!(shown.is_controller());
+    runtime.terminate(Duration::from_secs(2)).await;
+    harness.next_exit().await;
+}

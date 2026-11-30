@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -7,7 +7,7 @@ use bridge_core::launch;
 use bridge_core::model::{
     AgentProfile, LaunchConfiguration, Project, Session, SessionId, SessionStatus, now_ms,
 };
-use bridge_core::runtime::{RuntimeExit, Supervisor};
+use bridge_core::runtime::{RuntimeExit, SessionRuntime, Supervisor};
 use bridge_core::terminal::TerminalSize;
 use bridge_core::validate;
 use bridge_storage::Database;
@@ -20,6 +20,7 @@ use crate::views::{Event, SessionView};
 
 const STOP_SETTLE: Duration = Duration::from_secs(3);
 const SHUTDOWN_SETTLE: Duration = Duration::from_secs(10);
+const ACTIVITY_COALESCE: Duration = Duration::from_millis(250);
 
 pub struct Sessions {
     database: Database,
@@ -27,6 +28,7 @@ pub struct Sessions {
     events: broadcast::Sender<Event>,
     locks: Mutex<HashMap<SessionId, Arc<tokio::sync::Mutex<()>>>>,
     persisted: Mutex<HashMap<SessionId, u64>>,
+    unread_after_exit: Mutex<HashSet<SessionId>>,
 }
 
 impl Sessions {
@@ -41,6 +43,7 @@ impl Sessions {
             events,
             locks: Mutex::new(HashMap::new()),
             persisted: Mutex::new(HashMap::new()),
+            unread_after_exit: Mutex::new(HashSet::new()),
         }
     }
 
@@ -51,7 +54,39 @@ impl Sessions {
 
     pub fn view(&self, session: Session) -> SessionView {
         let runtime = self.supervisor.get(session.id);
-        SessionView::new(session, runtime.as_deref())
+        let unread = self.unread_after_exit.lock().contains(&session.id);
+        SessionView::new(session, runtime.as_deref(), unread)
+    }
+
+    pub fn mark_seen(&self, id: SessionId) {
+        if let Some(runtime) = self.supervisor.get(id) {
+            runtime.mark_seen();
+        }
+        if self.unread_after_exit.lock().remove(&id) {
+            let _ = self
+                .events
+                .send(Event::SessionActivity { id, unread: false });
+        }
+    }
+
+    fn forward_activity(&self, runtime: &SessionRuntime) {
+        let id = runtime.id();
+        let mut unread = runtime.subscribe_unread();
+        let events = self.events.clone();
+        tokio::spawn(async move {
+            let mut announced = *unread.borrow_and_update();
+            while unread.changed().await.is_ok() {
+                tokio::time::sleep(ACTIVITY_COALESCE).await;
+                let current = *unread.borrow_and_update();
+                if current != announced {
+                    announced = current;
+                    let _ = events.send(Event::SessionActivity {
+                        id,
+                        unread: current,
+                    });
+                }
+            }
+        });
     }
 
     fn publish(&self, session: &Session) {
@@ -93,6 +128,7 @@ impl Sessions {
             exit_code: None,
             exit_signal: None,
             process_id: None,
+            position: self.database.next_session_position(project.id).await?,
             created_at: now,
             updated_at: now,
         };
@@ -140,6 +176,8 @@ impl Sessions {
         match outcome {
             Ok(runtime) => {
                 tracing::info!(session = %session.id, pid = runtime.pid(), "session started");
+                self.unread_after_exit.lock().remove(&session.id);
+                self.forward_activity(&runtime);
                 session.status = SessionStatus::Running;
                 session.process_id = Some(runtime.pid());
                 session.started_at = Some(runtime.started_at());
@@ -256,6 +294,7 @@ impl Sessions {
             return Err(ApiError::not_found("session"));
         }
         self.persisted.lock().remove(&id);
+        self.unread_after_exit.lock().remove(&id);
         drop(guard);
         self.locks.lock().remove(&id);
         let _ = self.events.send(Event::SessionDeleted { id });
@@ -289,7 +328,11 @@ impl Sessions {
                 None
             }
         };
-        self.supervisor.remove(id, exit.instance);
+        if let Some(runtime) = self.supervisor.remove(id, exit.instance)
+            && runtime.unread()
+        {
+            self.unread_after_exit.lock().insert(id);
+        }
         self.persisted.lock().remove(&id);
         let Some(mut session) = session else {
             return;

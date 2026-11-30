@@ -21,6 +21,10 @@ pub struct Project {
     pub name: String,
     pub path: String,
     pub remote_url: Option<String>,
+    #[serde(default)]
+    pub position: i64,
+    #[serde(default)]
+    pub favorite: bool,
     pub created_at: i64,
     pub updated_at: i64,
 }
@@ -113,106 +117,10 @@ pub struct Session {
     pub exit_code: Option<i64>,
     pub exit_signal: Option<String>,
     pub process_id: Option<u32>,
+    #[serde(default)]
+    pub position: i64,
     pub created_at: i64,
     pub updated_at: i64,
-}
-
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Layout {
-    #[default]
-    Single,
-    Split,
-    Quad,
-}
-
-impl Layout {
-    pub const fn pane_count(self) -> usize {
-        match self {
-            Self::Single => 1,
-            Self::Split => 2,
-            Self::Quad => 4,
-        }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct PaneSizes {
-    pub split: f64,
-    pub quad_columns: f64,
-    pub quad_rows: f64,
-}
-
-impl Default for PaneSizes {
-    fn default() -> Self {
-        Self {
-            split: 0.5,
-            quad_columns: 0.5,
-            quad_rows: 0.5,
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum CursorStyle {
-    #[default]
-    Block,
-    Bar,
-    Underline,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct Preferences {
-    pub terminal_font_size: u8,
-    pub terminal_line_height: u8,
-    pub terminal_cursor_style: CursorStyle,
-    pub terminal_cursor_blink: bool,
-    pub terminal_scrollback: u32,
-    pub confirm_before_stop: bool,
-}
-
-impl Default for Preferences {
-    fn default() -> Self {
-        Self {
-            terminal_font_size: 13,
-            terminal_line_height: 12,
-            terminal_cursor_style: CursorStyle::Block,
-            terminal_cursor_blink: true,
-            terminal_scrollback: 5000,
-            confirm_before_stop: true,
-        }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct WorkspaceState {
-    pub selected_project: Option<ProjectId>,
-    pub selected_session: Option<SessionId>,
-    pub layout: Layout,
-    pub panes: Vec<Option<SessionId>>,
-    pub pane_sizes: PaneSizes,
-    pub maximized_pane: Option<usize>,
-    pub collapsed_projects: Vec<ProjectId>,
-    pub preferences: Preferences,
-}
-
-impl Default for WorkspaceState {
-    fn default() -> Self {
-        Self {
-            selected_project: None,
-            selected_session: None,
-            layout: Layout::Single,
-            panes: vec![None],
-            pane_sizes: PaneSizes::default(),
-            maximized_pane: None,
-            collapsed_projects: Vec::new(),
-            preferences: Preferences::default(),
-        }
-    }
 }
 
 #[cfg(test)]
@@ -244,13 +152,5 @@ mod tests {
         assert!(SessionStatus::Stopping.is_active());
         assert!(!SessionStatus::Exited.is_active());
         assert!(!SessionStatus::Interrupted.is_active());
-    }
-
-    #[test]
-    fn workspace_state_fills_missing_fields_with_defaults() {
-        let state: WorkspaceState = serde_json::from_str(r#"{"layout":"quad"}"#).unwrap();
-        assert_eq!(state.layout, Layout::Quad);
-        assert_eq!(state.preferences, Preferences::default());
-        assert_eq!(state.pane_sizes, PaneSizes::default());
     }
 }

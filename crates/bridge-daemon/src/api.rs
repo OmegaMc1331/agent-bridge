@@ -7,9 +7,7 @@ use axum::Json;
 use axum::extract::{Path as UrlPath, Query, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use bridge_core::model::{
-    AgentProfile, LaunchConfiguration, Layout, Project, Session, WorkspaceState, now_ms,
-};
+use bridge_core::model::{AgentProfile, LaunchConfiguration, Project, Session, now_ms};
 use bridge_core::presets::PRESETS;
 use bridge_core::terminal::TerminalSize;
 use bridge_core::validate;
@@ -230,15 +228,17 @@ async fn register_project(
         },
     };
     let now = now_ms();
-    let project = Project {
+    let mut project = Project {
         id: Uuid::new_v4(),
         name,
         path: path_text,
         remote_url,
+        position: 0,
+        favorite: false,
         created_at: now,
         updated_at: now,
     };
-    app.database.insert_project(&project).await?;
+    app.database.insert_project(&mut project).await?;
     tracing::info!(project = %project.id, "project added");
     let _ = app.events.send(Event::ProjectsChanged);
     Ok(project)
@@ -305,13 +305,24 @@ pub struct RenameBody {
     name: String,
 }
 
+#[derive(Deserialize)]
+pub struct ProjectPatch {
+    name: Option<String>,
+    favorite: Option<bool>,
+}
+
 pub async fn update_project(
     State(app): State<Arc<App>>,
     UrlPath(id): UrlPath<String>,
-    ApiJson(body): ApiJson<RenameBody>,
+    ApiJson(body): ApiJson<ProjectPatch>,
 ) -> ApiResult<ProjectView> {
     let mut project = load_project(&app, &id).await?;
-    project.name = validate::display_name("name", &body.name)?;
+    if let Some(name) = body.name {
+        project.name = validate::display_name("name", &name)?;
+    }
+    if let Some(favorite) = body.favorite {
+        project.favorite = favorite;
+    }
     project.updated_at = now_ms();
     app.database.update_project(&project).await?;
     let _ = app.events.send(Event::ProjectsChanged);
@@ -579,6 +590,18 @@ pub async fn delete_session(
     Ok(StatusCode::NO_CONTENT)
 }
 
+pub async fn mark_session_seen(
+    State(app): State<Arc<App>>,
+    UrlPath(id): UrlPath<String>,
+) -> Result<StatusCode, ApiError> {
+    let id = parse_id(&id)?;
+    if app.database.get_session(id).await?.is_none() {
+        return Err(ApiError::not_found("session"));
+    }
+    app.sessions.mark_seen(id);
+    Ok(StatusCode::NO_CONTENT)
+}
+
 pub async fn stop_session(
     State(app): State<Arc<App>>,
     UrlPath(id): UrlPath<String>,
@@ -604,45 +627,6 @@ pub async fn restart_session(
     };
     let session = app.sessions.restart(parse_id(&id)?, size).await?;
     Ok(Json(app.sessions.view(session)))
-}
-
-pub async fn get_workspace(State(app): State<Arc<App>>) -> ApiResult<WorkspaceState> {
-    Ok(Json(app.database.load_workspace().await?))
-}
-
-pub async fn put_workspace(
-    State(app): State<Arc<App>>,
-    ApiJson(state): ApiJson<WorkspaceState>,
-) -> ApiResult<WorkspaceState> {
-    let state = normalize_workspace(state);
-    app.database.save_workspace(&state).await?;
-    Ok(Json(state))
-}
-
-fn normalize_workspace(mut state: WorkspaceState) -> WorkspaceState {
-    let panes = match state.layout {
-        Layout::Single => 1,
-        Layout::Split => 2,
-        Layout::Quad => 4,
-    };
-    state.panes.resize(panes, None);
-    state.maximized_pane = state.maximized_pane.filter(|pane| *pane < panes);
-    let clamp = |value: f64| {
-        if value.is_finite() {
-            value.clamp(0.15, 0.85)
-        } else {
-            0.5
-        }
-    };
-    state.pane_sizes.split = clamp(state.pane_sizes.split);
-    state.pane_sizes.quad_columns = clamp(state.pane_sizes.quad_columns);
-    state.pane_sizes.quad_rows = clamp(state.pane_sizes.quad_rows);
-    state.collapsed_projects.truncate(1000);
-    let preferences = &mut state.preferences;
-    preferences.terminal_font_size = preferences.terminal_font_size.clamp(8, 32);
-    preferences.terminal_line_height = preferences.terminal_line_height.clamp(10, 20);
-    preferences.terminal_scrollback = preferences.terminal_scrollback.clamp(500, 100_000);
-    state
 }
 
 #[derive(Deserialize)]
@@ -758,24 +742,6 @@ fn expand_home(path: &str) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn workspace_layouts_are_normalised() {
-        let state = normalize_workspace(WorkspaceState {
-            layout: Layout::Quad,
-            panes: vec![None],
-            maximized_pane: Some(7),
-            ..WorkspaceState::default()
-        });
-        assert_eq!(state.panes.len(), 4);
-        assert_eq!(state.maximized_pane, None);
-        let mut state = WorkspaceState::default();
-        state.pane_sizes.split = f64::NAN;
-        state.preferences.terminal_font_size = 200;
-        let state = normalize_workspace(state);
-        assert!((state.pane_sizes.split - 0.5).abs() < f64::EPSILON);
-        assert_eq!(state.preferences.terminal_font_size, 32);
-    }
 
     #[test]
     fn home_is_expanded() {

@@ -7,6 +7,7 @@ mod http;
 pub mod paths;
 mod sessions;
 mod views;
+mod workspace;
 mod ws;
 
 use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
@@ -60,6 +61,7 @@ pub struct App {
     events: broadcast::Sender<Event>,
     shutdown: watch::Sender<bool>,
     stop_requested: Notify,
+    preferences_lock: tokio::sync::Mutex<()>,
 }
 
 #[derive(Debug, Clone)]
@@ -132,6 +134,7 @@ pub async fn serve(options: ServeOptions, ready: impl FnOnce(&Ready) + Send) -> 
         events,
         shutdown: watch::Sender::new(false),
         stop_requested: Notify::new(),
+        preferences_lock: tokio::sync::Mutex::new(()),
     });
 
     let exit_app = Arc::clone(&app);

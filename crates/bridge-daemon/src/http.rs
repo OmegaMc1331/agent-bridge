@@ -10,10 +10,10 @@ use axum::http::header::{
 use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post};
+use axum::routing::{get, post, put};
 
 use crate::error::ApiError;
-use crate::{App, api, assets, ws};
+use crate::{App, api, assets, workspace, ws};
 
 const MAX_BODY: usize = 256 * 1024;
 const PUBLIC_API: &[&str] = &["/api/v1/health", "/api/v1/auth/exchange"];
@@ -32,6 +32,11 @@ pub fn router(app: Arc<App>) -> Router {
             get(api::list_projects).post(api::import_project),
         )
         .route("/api/v1/projects/clone", post(api::clone_project))
+        .route("/api/v1/projects/order", put(workspace::reorder_projects))
+        .route(
+            "/api/v1/projects/{id}/sessions/order",
+            put(workspace::reorder_sessions),
+        )
         .route(
             "/api/v1/projects/{id}",
             get(api::get_project)
@@ -62,10 +67,25 @@ pub fn router(app: Arc<App>) -> Router {
                 .delete(api::delete_session),
         )
         .route("/api/v1/sessions/{id}/stop", post(api::stop_session))
+        .route("/api/v1/sessions/{id}/seen", post(api::mark_session_seen))
         .route("/api/v1/sessions/{id}/restart", post(api::restart_session))
         .route(
             "/api/v1/workspace",
-            get(api::get_workspace).put(api::put_workspace),
+            get(workspace::get_workspace).put(workspace::put_workspace),
+        )
+        .route(
+            "/api/v1/preferences",
+            get(workspace::get_preferences).patch(workspace::patch_preferences),
+        )
+        .route(
+            "/api/v1/layouts",
+            get(workspace::list_layouts).post(workspace::create_layout),
+        )
+        .route(
+            "/api/v1/layouts/{id}",
+            get(workspace::get_layout)
+                .patch(workspace::update_layout)
+                .delete(workspace::delete_layout),
         )
         .route("/api/v1/fs/directories", get(api::list_directories))
         .route("/ws/v1/sessions/{id}", get(ws::session_socket))

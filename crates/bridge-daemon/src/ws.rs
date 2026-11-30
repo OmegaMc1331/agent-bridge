@@ -78,6 +78,7 @@ fn configure(upgrade: WebSocketUpgrade) -> WebSocketUpgrade {
 enum ClientMessage {
     Resize { cols: u16, rows: u16 },
     TakeControl,
+    Visibility { visible: bool },
     Resync,
     Ping,
 }
@@ -220,6 +221,10 @@ async fn command(
         }
         Ok(ClientMessage::TakeControl) => {
             attachment.take_control();
+            Ok(offset)
+        }
+        Ok(ClientMessage::Visibility { visible }) => {
+            attachment.set_visible(visible);
             Ok(offset)
         }
         Ok(ClientMessage::Resync) => resync(attachment.runtime(), sink).await,

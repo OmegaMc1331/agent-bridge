@@ -83,6 +83,16 @@ pub enum InputError {
 struct Clients {
     next: ClientId,
     order: Vec<ClientId>,
+    hidden: Vec<ClientId>,
+}
+
+impl Clients {
+    fn first_visible(&self) -> Option<ClientId> {
+        self.order
+            .iter()
+            .copied()
+            .find(|client| !self.hidden.contains(client))
+    }
 }
 
 pub struct SessionRuntime {
@@ -97,6 +107,9 @@ pub struct SessionRuntime {
     view: watch::Sender<View>,
     clients: Mutex<Clients>,
     has_controller: AtomicBool,
+    any_visible: AtomicBool,
+    seen: AtomicU64,
+    unread: watch::Sender<bool>,
     input: Mutex<Option<mpsc::Sender<Vec<u8>>>>,
     last_output: AtomicI64,
 }
@@ -128,6 +141,9 @@ impl SessionRuntime {
             }),
             clients: Mutex::new(Clients::default()),
             has_controller: AtomicBool::new(false),
+            any_visible: AtomicBool::new(false),
+            seen: AtomicU64::new(0),
+            unread: watch::Sender::new(false),
             input: Mutex::new(Some(input_tx)),
             last_output: AtomicI64::new(now_ms()),
         });
@@ -239,8 +255,12 @@ impl SessionRuntime {
         clients.next += 1;
         let id = clients.next;
         clients.order.push(id);
+        let hidden = &clients.hidden;
         self.view.send_if_modified(|view| {
-            if view.controller.is_none() {
+            if view
+                .controller
+                .is_none_or(|controller| hidden.contains(&controller))
+            {
                 view.controller = Some(id);
                 true
             } else {
@@ -248,6 +268,7 @@ impl SessionRuntime {
             }
         });
         self.has_controller.store(true, Ordering::Release);
+        self.any_visible.store(true, Ordering::Release);
         drop(clients);
         Attachment {
             runtime: Arc::clone(self),
@@ -258,7 +279,12 @@ impl SessionRuntime {
     fn detach(&self, id: ClientId) {
         let mut clients = self.clients.lock();
         clients.order.retain(|client| *client != id);
-        let successor = clients.order.first().copied();
+        clients.hidden.retain(|client| *client != id);
+        let successor = clients
+            .first_visible()
+            .or_else(|| clients.order.first().copied());
+        self.any_visible
+            .store(clients.first_visible().is_some(), Ordering::Release);
         self.view.send_if_modified(|view| {
             if view.controller == Some(id) {
                 view.controller = successor;
@@ -280,6 +306,59 @@ impl SessionRuntime {
                 changed
             });
         }
+    }
+
+    fn set_visible(&self, id: ClientId, visible: bool) {
+        let mut clients = self.clients.lock();
+        if !clients.order.contains(&id) {
+            return;
+        }
+        clients.hidden.retain(|client| *client != id);
+        if !visible {
+            clients.hidden.push(id);
+        }
+        let first_visible = clients.first_visible();
+        self.any_visible
+            .store(first_visible.is_some(), Ordering::Release);
+        let hidden = &clients.hidden;
+        self.view.send_if_modified(|view| {
+            let current_hidden = view
+                .controller
+                .is_none_or(|controller| hidden.contains(&controller));
+            let next = if visible && current_hidden {
+                Some(id)
+            } else if !visible && view.controller == Some(id) {
+                first_visible.or(view.controller)
+            } else {
+                view.controller
+            };
+            let changed = next != view.controller;
+            view.controller = next;
+            changed
+        });
+        drop(clients);
+        if visible {
+            self.mark_seen();
+        }
+    }
+
+    pub fn mark_seen(&self) {
+        let end = self.terminal.lock().end_offset();
+        self.seen.fetch_max(end, Ordering::AcqRel);
+        self.unread
+            .send_if_modified(|unread| std::mem::replace(unread, false));
+    }
+
+    pub fn unread(&self) -> bool {
+        *self.unread.borrow()
+    }
+
+    pub fn seen_offset(&self) -> u64 {
+        self.seen.load(Ordering::Acquire)
+    }
+
+    pub fn subscribe_unread(&self) -> watch::Receiver<bool> {
+        self.unread.subscribe()
     }
 
     fn is_controller(&self, id: ClientId) -> bool {
@@ -352,7 +431,7 @@ impl SessionRuntime {
     }
 
     fn ingest(&self, chunk: &[u8]) {
-        let (end, replies) = {
+        let (end, replies, seen) = {
             let mut terminal = self.terminal.lock();
             terminal.ingest(chunk);
             let replies = if self.has_controller.load(Ordering::Acquire) {
@@ -361,8 +440,17 @@ impl SessionRuntime {
             } else {
                 terminal.take_query_replies()
             };
-            (terminal.end_offset(), replies)
+            let end = terminal.end_offset();
+            let seen = self.any_visible.load(Ordering::Acquire);
+            if seen {
+                self.seen.fetch_max(end, Ordering::AcqRel);
+            }
+            (end, replies, seen)
         };
+        if !seen {
+            self.unread
+                .send_if_modified(|unread| !std::mem::replace(unread, true));
+        }
         self.last_output.store(now_ms(), Ordering::Relaxed);
         self.output.send_replace(end);
         if !replies.is_empty()
@@ -451,6 +539,10 @@ impl Attachment {
 
     pub fn take_control(&self) {
         self.runtime.take_control(self.id);
+    }
+
+    pub fn set_visible(&self, visible: bool) {
+        self.runtime.set_visible(self.id, visible);
     }
 
     pub async fn write(&self, bytes: Vec<u8>) -> Result<(), InputError> {

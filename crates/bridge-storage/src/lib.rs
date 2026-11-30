@@ -1,11 +1,15 @@
-use std::path::Path;
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
 use std::str::FromStr;
 use std::time::Duration;
 
 use bridge_core::model::{
-    AgentProfile, Project, ProjectId, Session, SessionId, SessionStatus, WorkspaceState, now_ms,
+    AgentProfile, Project, ProjectId, Session, SessionId, SessionStatus, now_ms,
 };
+use bridge_core::preferences::Preferences;
 use bridge_core::terminal::{Snapshot, TerminalSize};
+use bridge_core::workspace::{Layout, SavedLayout, Workspace};
+use serde_json::Value;
 use sqlx::sqlite::{
     SqliteConnectOptions, SqliteJournalMode, SqlitePool, SqlitePoolOptions, SqliteRow,
     SqliteSynchronous,
@@ -13,8 +17,14 @@ use sqlx::sqlite::{
 use sqlx::{Row, Sqlite, Transaction};
 use uuid::Uuid;
 
-const MIGRATIONS: &[(i64, &str, &str)] =
-    &[(1, "initial", include_str!("../migrations/0001_initial.sql"))];
+const MIGRATIONS: &[(i64, &str, &str)] = &[
+    (1, "initial", include_str!("../migrations/0001_initial.sql")),
+    (
+        2,
+        "workspace",
+        include_str!("../migrations/0002_workspace.sql"),
+    ),
+];
 
 const PROFILES_SEEDED: &str = "profiles_seeded";
 
@@ -30,6 +40,16 @@ pub enum StorageError {
     NewerSchema { found: i64, supported: i64 },
     #[error("{0} already exists")]
     Conflict(&'static str),
+    #[error("{0}")]
+    Invalid(String),
+    #[error("could not back up the database before upgrading it: {0}")]
+    Backup(sqlx::Error),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum WorkspaceSave {
+    Saved(u64),
+    Stale(u64),
 }
 
 impl From<serde_json::Error> for StorageError {
@@ -41,6 +61,7 @@ impl From<serde_json::Error> for StorageError {
 #[derive(Debug, Clone)]
 pub struct Database {
     pool: SqlitePool,
+    path: PathBuf,
 }
 
 impl Database {
@@ -56,7 +77,10 @@ impl Database {
             .max_connections(4)
             .connect_with(options)
             .await?;
-        let database = Self { pool };
+        let database = Self {
+            pool,
+            path: path.to_path_buf(),
+        };
         database.migrate().await?;
         Ok(database)
     }
@@ -90,9 +114,21 @@ impl Database {
                 supported,
             });
         }
+        if current > 0 && current < supported {
+            let backup = self.backup(current).await?;
+            tracing::info!(
+                path = %backup.display(),
+                from = current,
+                to = supported,
+                "backed up the database before upgrading it"
+            );
+        }
         for (version, name, sql) in MIGRATIONS.iter().filter(|migration| migration.0 > current) {
             let mut transaction = self.pool.begin().await?;
             sqlx::raw_sql(*sql).execute(&mut *transaction).await?;
+            if *version == 2 {
+                convert_workspace(&mut transaction).await?;
+            }
             sqlx::query(
                 "INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)",
             )
@@ -107,8 +143,27 @@ impl Database {
         Ok(())
     }
 
+    pub fn backup_path(&self, version: i64, stamp: i64) -> PathBuf {
+        let name = self.path.file_name().map_or_else(
+            || "agent-bridge.db".into(),
+            |name| name.to_string_lossy().into_owned(),
+        );
+        self.path
+            .with_file_name(format!("{name}.schema-{version}.{stamp}.backup"))
+    }
+
+    async fn backup(&self, version: i64) -> Result<PathBuf, StorageError> {
+        let backup = self.backup_path(version, now_ms());
+        sqlx::query("VACUUM INTO ?")
+            .bind(backup.to_string_lossy().into_owned())
+            .execute(&self.pool)
+            .await
+            .map_err(StorageError::Backup)?;
+        Ok(backup)
+    }
+
     pub async fn list_projects(&self) -> Result<Vec<Project>, StorageError> {
-        sqlx::query("SELECT * FROM projects ORDER BY created_at, name")
+        sqlx::query("SELECT * FROM projects ORDER BY position, created_at, name")
             .fetch_all(&self.pool)
             .await?
             .iter()
@@ -136,18 +191,21 @@ impl Database {
             .transpose()
     }
 
-    pub async fn insert_project(&self, project: &Project) -> Result<(), StorageError> {
-        sqlx::query(
-            "INSERT INTO projects (id, name, path, remote_url, created_at, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?)",
+    pub async fn insert_project(&self, project: &mut Project) -> Result<(), StorageError> {
+        project.position = sqlx::query_scalar(
+            "INSERT INTO projects (
+                id, name, path, remote_url, position, favorite, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, (SELECT COALESCE(MAX(position) + 1, 0) FROM projects), ?, ?, ?)
+            RETURNING position",
         )
         .bind(project.id.to_string())
         .bind(&project.name)
         .bind(&project.path)
         .bind(&project.remote_url)
+        .bind(project.favorite)
         .bind(project.created_at)
         .bind(project.updated_at)
-        .execute(&self.pool)
+        .fetch_one(&self.pool)
         .await
         .map_err(|error| conflict(error, "a project with this path"))?;
         Ok(())
@@ -155,15 +213,38 @@ impl Database {
 
     pub async fn update_project(&self, project: &Project) -> Result<bool, StorageError> {
         let result = sqlx::query(
-            "UPDATE projects SET name = ?, remote_url = ?, updated_at = ? WHERE id = ?",
+            "UPDATE projects SET name = ?, remote_url = ?, favorite = ?, updated_at = ?
+             WHERE id = ?",
         )
         .bind(&project.name)
         .bind(&project.remote_url)
+        .bind(project.favorite)
         .bind(project.updated_at)
         .bind(project.id.to_string())
         .execute(&self.pool)
         .await?;
         Ok(result.rows_affected() == 1)
+    }
+
+    pub async fn reorder_projects(
+        &self,
+        order: &[ProjectId],
+    ) -> Result<Vec<Project>, StorageError> {
+        let mut transaction = self.pool.begin().await?;
+        let current: Vec<String> =
+            sqlx::query_scalar("SELECT id FROM projects ORDER BY position, created_at, name")
+                .fetch_all(&mut *transaction)
+                .await?;
+        apply_order(
+            &mut transaction,
+            "UPDATE projects SET position = ? WHERE id = ?",
+            &current,
+            order,
+            "project",
+        )
+        .await?;
+        transaction.commit().await?;
+        self.list_projects().await
     }
 
     pub async fn delete_project(&self, id: ProjectId) -> Result<bool, StorageError> {
@@ -237,7 +318,7 @@ impl Database {
     }
 
     pub async fn list_sessions(&self) -> Result<Vec<Session>, StorageError> {
-        sqlx::query("SELECT * FROM sessions ORDER BY created_at")
+        sqlx::query("SELECT * FROM sessions ORDER BY position, created_at")
             .fetch_all(&self.pool)
             .await?
             .iter()
@@ -255,12 +336,52 @@ impl Database {
             .transpose()
     }
 
+    pub async fn next_session_position(&self, project: ProjectId) -> Result<i64, StorageError> {
+        Ok(sqlx::query_scalar(
+            "SELECT COALESCE(MAX(position) + 1, 0) FROM sessions WHERE project_id = ?",
+        )
+        .bind(project.to_string())
+        .fetch_one(&self.pool)
+        .await?)
+    }
+
+    pub async fn reorder_sessions(
+        &self,
+        project: ProjectId,
+        order: &[SessionId],
+    ) -> Result<Vec<Session>, StorageError> {
+        let mut transaction = self.pool.begin().await?;
+        let current: Vec<String> = sqlx::query_scalar(
+            "SELECT id FROM sessions WHERE project_id = ? ORDER BY position, created_at",
+        )
+        .bind(project.to_string())
+        .fetch_all(&mut *transaction)
+        .await?;
+        apply_order(
+            &mut transaction,
+            "UPDATE sessions SET position = ? WHERE id = ?",
+            &current,
+            order,
+            "session",
+        )
+        .await?;
+        transaction.commit().await?;
+        sqlx::query("SELECT * FROM sessions WHERE project_id = ? ORDER BY position, created_at")
+            .bind(project.to_string())
+            .fetch_all(&self.pool)
+            .await?
+            .iter()
+            .map(session_from_row)
+            .collect()
+    }
+
     pub async fn save_session(&self, session: &Session) -> Result<(), StorageError> {
         sqlx::query(
             "INSERT INTO sessions (
                 id, project_id, agent_profile_id, name, launch_configuration, cwd, status, error,
-                started_at, ended_at, exit_code, exit_signal, process_id, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                started_at, ended_at, exit_code, exit_signal, process_id, position, created_at,
+                updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT (id) DO UPDATE SET
                 agent_profile_id = excluded.agent_profile_id,
                 name = excluded.name,
@@ -288,6 +409,7 @@ impl Database {
         .bind(session.exit_code)
         .bind(&session.exit_signal)
         .bind(session.process_id.map(i64::from))
+        .bind(session.position)
         .bind(session.created_at)
         .bind(session.updated_at)
         .execute(&self.pool)
@@ -389,33 +511,146 @@ impl Database {
         Ok(Some((snapshot, row.try_get("captured_at")?)))
     }
 
-    pub async fn load_workspace(&self) -> Result<WorkspaceState, StorageError> {
-        let state: Option<String> =
-            sqlx::query_scalar("SELECT state FROM workspace_state WHERE id = 1")
-                .fetch_optional(&self.pool)
-                .await?;
-        match state {
-            Some(json) => match serde_json::from_str(&json) {
-                Ok(state) => Ok(state),
-                Err(error) => {
-                    tracing::warn!(%error, "stored workspace state is invalid, using defaults");
-                    Ok(WorkspaceState::default())
-                }
-            },
-            None => Ok(WorkspaceState::default()),
-        }
+    pub async fn load_workspace(&self) -> Result<Workspace, StorageError> {
+        let row = sqlx::query("SELECT state, revision FROM workspace_state WHERE id = 1")
+            .fetch_optional(&self.pool)
+            .await?;
+        let Some(row) = row else {
+            return Ok(Workspace::default());
+        };
+        let state: Value =
+            serde_json::from_str(&row.try_get::<String, _>("state")?).unwrap_or(Value::Null);
+        let mut workspace = Workspace::from_stored(&state);
+        workspace.revision = u64::try_from(row.try_get::<i64, _>("revision")?).unwrap_or(0);
+        Ok(workspace)
     }
 
-    pub async fn save_workspace(&self, state: &WorkspaceState) -> Result<(), StorageError> {
+    pub async fn save_workspace(
+        &self,
+        workspace: &Workspace,
+    ) -> Result<WorkspaceSave, StorageError> {
+        let base = i64::try_from(workspace.revision).unwrap_or(i64::MAX);
+        let mut transaction = self.pool.begin().await?;
+        let current: Option<i64> =
+            sqlx::query_scalar("SELECT revision FROM workspace_state WHERE id = 1")
+                .fetch_optional(&mut *transaction)
+                .await?;
+        let current = current.unwrap_or(0);
+        if current != base {
+            return Ok(WorkspaceSave::Stale(u64::try_from(current).unwrap_or(0)));
+        }
+        let next = current + 1;
+        let mut stored = workspace.clone();
+        stored.revision = u64::try_from(next).unwrap_or(0);
         sqlx::query(
-            "INSERT INTO workspace_state (id, state, updated_at) VALUES (1, ?, ?)
-             ON CONFLICT (id) DO UPDATE SET state = excluded.state, updated_at = excluded.updated_at",
+            "INSERT INTO workspace_state (id, state, revision, updated_at) VALUES (1, ?, ?, ?)
+             ON CONFLICT (id) DO UPDATE SET
+                state = excluded.state,
+                revision = excluded.revision,
+                updated_at = excluded.updated_at",
         )
-        .bind(serde_json::to_string(state)?)
+        .bind(serde_json::to_string(&stored)?)
+        .bind(next)
+        .bind(now_ms())
+        .execute(&mut *transaction)
+        .await?;
+        transaction.commit().await?;
+        Ok(WorkspaceSave::Saved(stored.revision))
+    }
+
+    pub async fn load_preferences(&self) -> Result<Preferences, StorageError> {
+        let state: Option<String> =
+            sqlx::query_scalar("SELECT state FROM preferences WHERE id = 1")
+                .fetch_optional(&self.pool)
+                .await?;
+        Ok(state
+            .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+            .map_or_else(Preferences::default, |value| {
+                Preferences::from_stored(&value)
+            }))
+    }
+
+    pub async fn save_preferences(&self, preferences: &Preferences) -> Result<(), StorageError> {
+        sqlx::query(
+            "INSERT INTO preferences (id, state, updated_at) VALUES (1, ?, ?)
+             ON CONFLICT (id) DO UPDATE SET
+                state = excluded.state,
+                updated_at = excluded.updated_at",
+        )
+        .bind(serde_json::to_string(preferences)?)
         .bind(now_ms())
         .execute(&self.pool)
         .await?;
         Ok(())
+    }
+
+    pub async fn list_layouts(&self) -> Result<Vec<SavedLayout>, StorageError> {
+        sqlx::query("SELECT * FROM layouts ORDER BY name_key")
+            .fetch_all(&self.pool)
+            .await?
+            .iter()
+            .map(layout_from_row)
+            .collect()
+    }
+
+    pub async fn get_layout(&self, id: Uuid) -> Result<Option<SavedLayout>, StorageError> {
+        sqlx::query("SELECT * FROM layouts WHERE id = ?")
+            .bind(id.to_string())
+            .fetch_optional(&self.pool)
+            .await?
+            .as_ref()
+            .map(layout_from_row)
+            .transpose()
+    }
+
+    pub async fn find_layout_by_name(
+        &self,
+        name: &str,
+    ) -> Result<Option<SavedLayout>, StorageError> {
+        sqlx::query("SELECT * FROM layouts WHERE name_key = ?")
+            .bind(name.to_lowercase())
+            .fetch_optional(&self.pool)
+            .await?
+            .as_ref()
+            .map(layout_from_row)
+            .transpose()
+    }
+
+    pub async fn count_layouts(&self) -> Result<usize, StorageError> {
+        let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM layouts")
+            .fetch_one(&self.pool)
+            .await?;
+        Ok(usize::try_from(count).unwrap_or(usize::MAX))
+    }
+
+    pub async fn save_layout(&self, layout: &SavedLayout) -> Result<(), StorageError> {
+        sqlx::query(
+            "INSERT INTO layouts (id, name, name_key, layout, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?)
+             ON CONFLICT (id) DO UPDATE SET
+                name = excluded.name,
+                name_key = excluded.name_key,
+                layout = excluded.layout,
+                updated_at = excluded.updated_at",
+        )
+        .bind(layout.id.to_string())
+        .bind(&layout.name)
+        .bind(layout.name.to_lowercase())
+        .bind(serde_json::to_string(&layout.layout)?)
+        .bind(layout.created_at)
+        .bind(layout.updated_at)
+        .execute(&self.pool)
+        .await
+        .map_err(|error| conflict(error, "a layout with this name"))?;
+        Ok(())
+    }
+
+    pub async fn delete_layout(&self, id: Uuid) -> Result<bool, StorageError> {
+        let result = sqlx::query("DELETE FROM layouts WHERE id = ?")
+            .bind(id.to_string())
+            .execute(&self.pool)
+            .await?;
+        Ok(result.rows_affected() == 1)
     }
 
     pub async fn insert_browser_session(
@@ -468,6 +703,69 @@ impl Database {
             .await?;
         Ok(())
     }
+}
+
+async fn apply_order(
+    transaction: &mut Transaction<'_, Sqlite>,
+    statement: &'static str,
+    current: &[String],
+    order: &[Uuid],
+    what: &str,
+) -> Result<(), StorageError> {
+    let wanted: Vec<String> = order.iter().map(ToString::to_string).collect();
+    if let Some(unknown) = wanted.iter().find(|id| !current.contains(id)) {
+        return Err(StorageError::Invalid(format!(
+            "{what} {unknown} is not part of this list"
+        )));
+    }
+    if wanted.iter().collect::<HashSet<_>>().len() != wanted.len() {
+        return Err(StorageError::Invalid(format!("a {what} is listed twice")));
+    }
+    let rest = current.iter().filter(|id| !wanted.contains(id));
+    for (position, id) in wanted.iter().chain(rest).enumerate() {
+        sqlx::query(statement)
+            .bind(i64::try_from(position).unwrap_or(i64::MAX))
+            .bind(id)
+            .execute(&mut **transaction)
+            .await?;
+    }
+    Ok(())
+}
+
+async fn convert_workspace(transaction: &mut Transaction<'_, Sqlite>) -> Result<(), StorageError> {
+    let stored: Option<String> =
+        sqlx::query_scalar("SELECT state FROM workspace_state WHERE id = 1")
+            .fetch_optional(&mut **transaction)
+            .await?;
+    let legacy: Value = stored
+        .as_deref()
+        .and_then(|text| serde_json::from_str(text).ok())
+        .unwrap_or(Value::Null);
+    let workspace = Workspace::from_legacy(&legacy);
+    let preferences = Preferences::from_legacy(legacy.get("preferences").unwrap_or(&Value::Null));
+    if let Some(stored) = stored {
+        sqlx::query("INSERT INTO metadata (key, value) VALUES ('workspace_v1', ?)")
+            .bind(stored)
+            .execute(&mut **transaction)
+            .await?;
+    }
+    sqlx::query(
+        "INSERT INTO workspace_state (id, state, revision, updated_at) VALUES (1, ?, 0, ?)
+         ON CONFLICT (id) DO UPDATE SET
+            state = excluded.state,
+            revision = 0,
+            updated_at = excluded.updated_at",
+    )
+    .bind(serde_json::to_string(&workspace)?)
+    .bind(now_ms())
+    .execute(&mut **transaction)
+    .await?;
+    sqlx::query("INSERT INTO preferences (id, state, updated_at) VALUES (1, ?, ?)")
+        .bind(serde_json::to_string(&preferences)?)
+        .bind(now_ms())
+        .execute(&mut **transaction)
+        .await?;
+    Ok(())
 }
 
 async fn write_profile(
@@ -528,6 +826,8 @@ fn project_from_row(row: &SqliteRow) -> Result<Project, StorageError> {
         name: row.try_get("name")?,
         path: row.try_get("path")?,
         remote_url: row.try_get("remote_url")?,
+        position: row.try_get("position")?,
+        favorite: row.try_get("favorite")?,
         created_at: row.try_get("created_at")?,
         updated_at: row.try_get("updated_at")?,
     })
@@ -566,6 +866,18 @@ fn session_from_row(row: &SqliteRow) -> Result<Session, StorageError> {
         process_id: row
             .try_get::<Option<i64>, _>("process_id")?
             .and_then(|pid| u32::try_from(pid).ok()),
+        position: row.try_get("position")?,
+        created_at: row.try_get("created_at")?,
+        updated_at: row.try_get("updated_at")?,
+    })
+}
+
+fn layout_from_row(row: &SqliteRow) -> Result<SavedLayout, StorageError> {
+    let layout: Layout = serde_json::from_str(&row.try_get::<String, _>("layout")?)?;
+    Ok(SavedLayout {
+        id: parse_uuid(row.try_get("id")?)?,
+        name: row.try_get("name")?,
+        layout: layout.repaired(),
         created_at: row.try_get("created_at")?,
         updated_at: row.try_get("updated_at")?,
     })

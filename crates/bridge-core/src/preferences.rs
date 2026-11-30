@@ -1,0 +1,301 @@
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+pub const SCROLLBACK_CHOICES: [u32; 4] = [2_000, 5_000, 10_000, 25_000];
+pub const DEFAULT_SCROLLBACK: u32 = 5_000;
+pub const MAX_SHORTCUTS: usize = 64;
+const MAX_FONT_FAMILY_CHARS: usize = 120;
+const MAX_ACTION_CHARS: usize = 48;
+const MAX_BINDING_CHARS: usize = 48;
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CursorStyle {
+    #[default]
+    Block,
+    Bar,
+    Underline,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Theme {
+    #[default]
+    AgentBridgeDark,
+    AgentBridgeLight,
+    OneDark,
+    Nord,
+    TokyoNight,
+    Monochrome,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct TerminalPreferences {
+    pub font_size: u8,
+    pub font_family: String,
+    pub line_height: f64,
+    pub letter_spacing: i8,
+    pub cursor_style: CursorStyle,
+    pub cursor_blink: bool,
+    pub theme: Theme,
+    pub scrollback_lines: u32,
+}
+
+impl Default for TerminalPreferences {
+    fn default() -> Self {
+        Self {
+            font_size: 13,
+            font_family: String::new(),
+            line_height: 1.2,
+            letter_spacing: 0,
+            cursor_style: CursorStyle::Block,
+            cursor_blink: true,
+            theme: Theme::AgentBridgeDark,
+            scrollback_lines: DEFAULT_SCROLLBACK,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Preferences {
+    pub terminal: TerminalPreferences,
+    pub confirm_before_stop: bool,
+    pub shortcuts: BTreeMap<String, String>,
+}
+
+impl Default for Preferences {
+    fn default() -> Self {
+        Self {
+            terminal: TerminalPreferences::default(),
+            confirm_before_stop: true,
+            shortcuts: BTreeMap::new(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum PreferenceError {
+    #[error("{0}")]
+    Invalid(String),
+}
+
+fn invalid(message: impl Into<String>) -> PreferenceError {
+    PreferenceError::Invalid(message.into())
+}
+
+impl Preferences {
+    pub fn validate(&self) -> Result<(), PreferenceError> {
+        let terminal = &self.terminal;
+        if !(8..=32).contains(&terminal.font_size) {
+            return Err(invalid("the font size must be between 8 and 32"));
+        }
+        if !terminal.line_height.is_finite() || !(1.0..=2.0).contains(&terminal.line_height) {
+            return Err(invalid("the line height must be between 1.0 and 2.0"));
+        }
+        if !(-2..=8).contains(&terminal.letter_spacing) {
+            return Err(invalid(
+                "the letter spacing must be between -2 and 8 pixels",
+            ));
+        }
+        if terminal.font_family.chars().count() > MAX_FONT_FAMILY_CHARS
+            || !terminal.font_family.chars().all(|character| {
+                character.is_alphanumeric()
+                    || matches!(character, ' ' | ',' | '-' | '_' | '.' | '\'' | '"')
+            })
+        {
+            return Err(invalid(
+                "the font family may contain letters, digits, spaces and , - _ . ' \" only",
+            ));
+        }
+        if !SCROLLBACK_CHOICES.contains(&terminal.scrollback_lines) {
+            return Err(invalid(
+                "the scrollback must be 2,000, 5,000, 10,000 or 25,000 lines",
+            ));
+        }
+        if self.shortcuts.len() > MAX_SHORTCUTS {
+            return Err(invalid("too many shortcut overrides"));
+        }
+        for (action, binding) in &self.shortcuts {
+            if !valid_action(action) {
+                return Err(invalid(format!("{action:?} is not a valid action name")));
+            }
+            if !binding.is_empty() && !valid_binding(binding) {
+                return Err(invalid(format!(
+                    "{binding:?} is not a valid key combination"
+                )));
+            }
+        }
+        Ok(())
+    }
+
+    pub fn from_stored(value: &Value) -> Self {
+        serde_json::from_value::<Self>(value.clone())
+            .ok()
+            .filter(|preferences| preferences.validate().is_ok())
+            .unwrap_or_else(|| {
+                tracing::warn!("stored preferences are invalid, using defaults");
+                Self::default()
+            })
+    }
+
+    pub fn from_legacy(value: &Value) -> Self {
+        let mut preferences = Self::default();
+        let field = |name: &str| value.get(name);
+        if let Some(size) = field("terminal_font_size").and_then(Value::as_u64) {
+            preferences.terminal.font_size = u8::try_from(size.clamp(8, 32)).unwrap_or(13);
+        }
+        if let Some(tenths) = field("terminal_line_height").and_then(Value::as_u64) {
+            preferences.terminal.line_height = (tenths.clamp(10, 20) as f64) / 10.0;
+        }
+        if let Some(style) = field("terminal_cursor_style")
+            .cloned()
+            .and_then(|style| serde_json::from_value(style).ok())
+        {
+            preferences.terminal.cursor_style = style;
+        }
+        if let Some(blink) = field("terminal_cursor_blink").and_then(Value::as_bool) {
+            preferences.terminal.cursor_blink = blink;
+        }
+        if let Some(lines) = field("terminal_scrollback").and_then(Value::as_u64) {
+            preferences.terminal.scrollback_lines = SCROLLBACK_CHOICES
+                .into_iter()
+                .find(|choice| u64::from(*choice) >= lines)
+                .unwrap_or(SCROLLBACK_CHOICES[SCROLLBACK_CHOICES.len() - 1]);
+        }
+        if let Some(confirm) = field("confirm_before_stop").and_then(Value::as_bool) {
+            preferences.confirm_before_stop = confirm;
+        }
+        preferences
+    }
+
+    pub fn patched(&self, patch: &Value) -> Result<Self, PreferenceError> {
+        if !patch.is_object() {
+            return Err(invalid("preferences must be sent as a JSON object"));
+        }
+        let mut merged = serde_json::to_value(self).map_err(|error| invalid(error.to_string()))?;
+        merge_patch(&mut merged, patch);
+        let preferences: Self =
+            serde_json::from_value(merged).map_err(|error| invalid(error.to_string()))?;
+        preferences.validate()?;
+        Ok(preferences)
+    }
+}
+
+fn merge_patch(target: &mut Value, patch: &Value) {
+    let Value::Object(patch) = patch else {
+        *target = patch.clone();
+        return;
+    };
+    if !target.is_object() {
+        *target = Value::Object(serde_json::Map::new());
+    }
+    let Value::Object(target) = target else {
+        return;
+    };
+    for (key, value) in patch {
+        if value.is_null() {
+            target.remove(key);
+        } else {
+            merge_patch(target.entry(key.clone()).or_insert(Value::Null), value);
+        }
+    }
+}
+
+fn valid_action(action: &str) -> bool {
+    action.len() <= MAX_ACTION_CHARS
+        && action.split('.').all(|part| {
+            part.bytes()
+                .next()
+                .is_some_and(|byte| byte.is_ascii_lowercase())
+                && part
+                    .bytes()
+                    .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
+        })
+}
+
+fn valid_binding(binding: &str) -> bool {
+    binding.len() <= MAX_BINDING_CHARS
+        && binding
+            .split('+')
+            .all(|part| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_alphanumeric()))
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn defaults_are_valid() {
+        assert_eq!(Preferences::default().validate(), Ok(()));
+        assert_eq!(Preferences::from_stored(&json!({})), Preferences::default());
+    }
+
+    #[test]
+    fn legacy_preferences_are_carried_over() {
+        let preferences = Preferences::from_legacy(&json!({
+            "terminal_font_size": 15,
+            "terminal_line_height": 14,
+            "terminal_cursor_style": "bar",
+            "terminal_cursor_blink": false,
+            "terminal_scrollback": 3000,
+            "confirm_before_stop": false
+        }));
+        assert_eq!(preferences.terminal.font_size, 15);
+        assert!((preferences.terminal.line_height - 1.4).abs() < 1e-9);
+        assert_eq!(preferences.terminal.cursor_style, CursorStyle::Bar);
+        assert!(!preferences.terminal.cursor_blink);
+        assert_eq!(preferences.terminal.scrollback_lines, 5_000);
+        assert!(!preferences.confirm_before_stop);
+        assert_eq!(preferences.validate(), Ok(()));
+        let huge = Preferences::from_legacy(
+            &json!({"terminal_scrollback": 100_000, "terminal_font_size": 200}),
+        );
+        assert_eq!(huge.terminal.scrollback_lines, 25_000);
+        assert_eq!(huge.terminal.font_size, 32);
+    }
+
+    #[test]
+    fn patches_merge_nested_objects_and_remove_null_entries() {
+        let mut preferences = Preferences::default();
+        preferences
+            .shortcuts
+            .insert("tab.next".into(), "Mod+Alt+ArrowRight".into());
+        let patched = preferences
+            .patched(&json!({
+                "terminal": {"theme": "nord", "scrollback_lines": 10000},
+                "shortcuts": {"tab.next": null, "palette.open": "", "group.split-right": "Mod+Alt+H"}
+            }))
+            .unwrap();
+        assert_eq!(patched.terminal.theme, Theme::Nord);
+        assert_eq!(patched.terminal.scrollback_lines, 10_000);
+        assert_eq!(patched.terminal.font_size, 13);
+        assert!(!patched.shortcuts.contains_key("tab.next"));
+        assert_eq!(patched.shortcuts["palette.open"], "");
+        assert_eq!(patched.shortcuts["group.split-right"], "Mod+Alt+H");
+    }
+
+    #[test]
+    fn invalid_patches_are_refused() {
+        let preferences = Preferences::default();
+        for patch in [
+            json!({"terminal": {"scrollback_lines": 1_000_000}}),
+            json!({"terminal": {"font_size": 99}}),
+            json!({"terminal": {"line_height": 9.5}}),
+            json!({"terminal": {"theme": "neon"}}),
+            json!({"terminal": {"font_family": "x; background: url(evil)"}}),
+            json!({"terminal": {"unknown": true}}),
+            json!({"shortcuts": {"Tab Next": "Mod+K"}}),
+            json!({"shortcuts": {"tab.next": "Mod+<script>"}}),
+            json!({"colour": "blue"}),
+            json!([1, 2]),
+        ] {
+            assert!(preferences.patched(&patch).is_err(), "{patch} was accepted");
+        }
+    }
+}
