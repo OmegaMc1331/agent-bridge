@@ -21,6 +21,7 @@ fn main() -> ExitCode {
         "lines" => lines(),
         "history" => history(rest),
         "burst" => burst(rest),
+        "replay" => replay(rest),
         "interrupt" => interrupt(),
         "colors" => colors(),
         "unicode" => unicode(),
@@ -118,6 +119,25 @@ fn burst(args: &[String]) -> io::Result<()> {
     history_lines(count, label)?;
     say(&format!("{label} READY"))?;
     repeat_lines()
+}
+
+fn replay(args: &[String]) -> io::Result<()> {
+    let path = args
+        .first()
+        .ok_or_else(|| io::Error::other("replay needs a recording"))?;
+    let bytes = std::fs::read(path)?;
+    let cut = parse(args.get(1), bytes.len())?.min(bytes.len());
+    let _raw = terminal::RawMode::enable()?;
+    let mut start = [0u8; 1];
+    io::stdin().lock().read_exact(&mut start)?;
+    let mut out = io::stdout().lock();
+    for chunk in bytes[..cut].chunks(512) {
+        out.write_all(chunk)?;
+        out.flush()?;
+        thread::sleep(Duration::from_millis(2));
+    }
+    drop(out);
+    hold()
 }
 
 fn history_lines(count: usize, label: &str) -> io::Result<()> {

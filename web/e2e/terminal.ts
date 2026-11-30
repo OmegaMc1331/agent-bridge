@@ -1,6 +1,7 @@
 import xtermHeadless from "@xterm/headless";
 import type { Page } from "@playwright/test";
 
+import { resizeKeepingHistory } from "../src/features/terminals/sink";
 import { state } from "./env";
 
 const { Terminal } = xtermHeadless;
@@ -95,11 +96,92 @@ export async function typeInto(token: string, sessionId: string, text: string): 
         reject(new Error("another client controls this session"));
         return;
       }
+      socket.send(JSON.stringify({ type: "visibility", visible: false }));
       socket.send(new TextEncoder().encode(text));
       socket.close();
       typed();
     };
   });
+}
+
+export interface Observer {
+  readonly size: () => { cols: number; rows: number };
+  readonly quietSince: () => number;
+  readonly viewport: () => Promise<string[]>;
+  readonly type: (text: string) => void;
+  readonly close: () => void;
+}
+
+export async function observe(token: string, sessionId: string): Promise<Observer> {
+  const { port } = state();
+  const socket = new WebSocket(`ws://127.0.0.1:${port}/ws/v1/sessions/${sessionId}`, [
+    "agent-bridge.v1",
+    `auth.${token}`,
+  ]);
+  socket.binaryType = "arraybuffer";
+  const terminal = new Terminal({ cols: 80, rows: 24, scrollback: 100_000, allowProposedApi: true });
+  let pending: Promise<void> = Promise.resolve();
+  let lastOutput = Date.now();
+  const queue = (step: (done: () => void) => void) => {
+    pending = pending.then(() => new Promise<void>((done) => step(done)));
+  };
+  const resize = (cols: number, rows: number, reset: boolean) =>
+    queue((done) =>
+      terminal.write("", () => {
+        if (reset) terminal.reset();
+        resizeKeepingHistory(terminal, cols, rows);
+        done();
+      }),
+    );
+  const write = (data: Uint8Array) => {
+    lastOutput = Date.now();
+    queue((done) => terminal.write(data, done));
+  };
+  await new Promise<void>((attached, reject) => {
+    socket.onerror = () => reject(new Error("terminal socket failed"));
+    socket.onmessage = (event) => {
+      if (typeof event.data === "string") {
+        const message = JSON.parse(event.data) as { type: string; cols?: number; rows?: number };
+        if (message.type === "attached") {
+          socket.send(JSON.stringify({ type: "visibility", visible: false }));
+          attached();
+        } else if (message.type === "resize" && message.cols && message.rows) {
+          lastOutput = Date.now();
+          resize(message.cols, message.rows, false);
+        }
+        return;
+      }
+      const view = new DataView(event.data as ArrayBuffer);
+      const type = view.getUint8(0);
+      if (type === 2) {
+        resize(view.getUint16(9), view.getUint16(11), true);
+        write(new Uint8Array(event.data as ArrayBuffer, 13));
+      } else if (type === 1) {
+        write(new Uint8Array(event.data as ArrayBuffer, 9));
+      }
+    };
+  });
+  return {
+    size: () => ({ cols: terminal.cols, rows: terminal.rows }),
+    quietSince: () => lastOutput,
+    viewport: async () => {
+      await pending;
+      await new Promise<void>((done) => terminal.write("", done));
+      const buffer = terminal.buffer.active;
+      const rows: string[] = [];
+      for (let index = 0; index < terminal.rows; index++) {
+        rows.push(
+          (buffer.getLine(buffer.baseY + index)?.translateToString(true, 0, terminal.cols) ?? "").trimEnd(),
+        );
+      }
+      return rows;
+    },
+    type: (text: string) => socket.send(new TextEncoder().encode(text)),
+    close: () => {
+      socket.close();
+      terminal.dispose();
+    },
+  };
 }
 
 export async function waitForScreen(

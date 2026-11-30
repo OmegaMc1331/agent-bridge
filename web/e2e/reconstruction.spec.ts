@@ -1,0 +1,321 @@
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+
+import { type Browser, type BrowserContext, type Page, expect, test } from "@playwright/test";
+
+import { api, git, root, signInLink, state } from "./env";
+import { type Observer, browserToken, observe, typeInto } from "./terminal";
+
+test.describe.configure({ mode: "serial" });
+
+const RECORDINGS = ["vim", "tmux", "less"] as const;
+const ESC = String.fromCharCode(27);
+const QUITTING: Record<(typeof RECORDINGS)[number], string> = {
+  vim: `${ESC}[?1049l`,
+  tmux: `${ESC}[H${ESC}[2J`,
+  less: `${ESC}[?1049l`,
+};
+type Name = (typeof RECORDINGS)[number] | "history";
+
+interface Project {
+  id: string;
+  name: string;
+}
+
+const NETWORK_REPORTS = [
+  /WebSocket connection to .* failed/i,
+  /WebSocket is closed before/i,
+  /The connection to ws:\/\/.* was interrupted/i,
+  /can.t establish a connection to the server/i,
+];
+
+let browser: Browser;
+let context: BrowserContext;
+let page: Page;
+let token = "";
+let project: Project;
+const sessions = {} as Record<Name, string>;
+const observers = {} as Record<Name, Observer>;
+const pageErrors: string[] = [];
+
+function watch(target: Page): Page {
+  target.on("pageerror", (error) => pageErrors.push(error.message));
+  target.on("console", (message) => {
+    if (message.type() !== "error") return;
+    if (NETWORK_REPORTS.some((report) => report.test(message.text()))) return;
+    pageErrors.push(message.text());
+  });
+  return target;
+}
+
+function terminalOf(name: Name) {
+  return page.locator(`[data-testid="terminal"][data-session="${sessions[name]}"]`);
+}
+
+function tab(name: Name) {
+  return page.getByRole("tab", { name: new RegExp(`fidelity ${name}`) });
+}
+
+async function shown(name: Name): Promise<{ size: string | null; rows: string[] | null }> {
+  return terminalOf(name).evaluate((host) => {
+    const rows = host.querySelector(".xterm-rows");
+    const size = host.getAttribute("data-size");
+    const cols = Number(size?.split("x")[0] ?? 0);
+    return {
+      size,
+      rows: rows
+        ? [...rows.children].map((row) =>
+            Array.from((row.textContent ?? "").replaceAll(String.fromCharCode(160), " "))
+              .slice(0, cols)
+              .join("")
+              .trimEnd(),
+          )
+        : null,
+    };
+  });
+}
+
+async function difference(name: Name): Promise<string | null> {
+  const observer = observers[name];
+  const expected = await observer.viewport();
+  const { cols, rows } = observer.size();
+  const actual = await shown(name);
+  if (actual.size !== `${String(cols)}x${String(rows)}`) {
+    return `size ${String(actual.size)}, expected ${String(cols)}x${String(rows)}`;
+  }
+  if (!actual.rows) return "no rows rendered";
+  for (let index = 0; index < Math.max(expected.length, actual.rows.length); index++) {
+    if ((expected[index] ?? "") !== (actual.rows[index] ?? "")) {
+      return `row ${String(index)}: ${JSON.stringify(actual.rows[index])}, expected ${JSON.stringify(expected[index])}`;
+    }
+  }
+  return null;
+}
+
+async function expectFaithful(...names: Name[]) {
+  for (const name of names) {
+    await expect(terminalOf(name)).toHaveAttribute("data-phase", "live");
+    await expect(terminalOf(name)).toHaveAttribute("data-renderer", "dom");
+    await expect
+      .poll(() => difference(name), { message: `${name} matches a terminal that never reconnected` })
+      .toBeNull();
+  }
+}
+
+async function settled(observer: Observer, ready: (rows: string[]) => boolean) {
+  await expect
+    .poll(
+      async () => {
+        const rows = await observer.viewport();
+        const quiet = Date.now() - observer.quietSince();
+        if (ready(rows) && quiet > 1_000) return "settled";
+        return `quiet for ${String(quiet)} ms, screen ends with ${JSON.stringify(rows.filter(Boolean).slice(-3))}`;
+      },
+      { timeout: 30_000 },
+    )
+    .toBe("settled");
+}
+
+async function open(name: Name) {
+  await page
+    .getByRole("complementary", { name: "Projects" })
+    .getByTestId("session-item")
+    .filter({ hasText: `fidelity ${name}` })
+    .click();
+  await expect(tab(name)).toHaveAttribute("aria-selected", "true");
+}
+
+async function moveTab(name: Name, group: number) {
+  await tab(name).click({ button: "right" });
+  await page.getByRole("menuitem", { name: `Move to group ${String(group)}` }).click();
+  await expect(
+    page
+      .getByTestId("group")
+      .nth(group - 1)
+      .getByRole("tab", { name: new RegExp(`fidelity ${name}`) }),
+  ).toBeVisible();
+}
+
+async function search(name: Name, text: string, count: string) {
+  await terminalOf(name).click();
+  await page.keyboard.press("ControlOrMeta+Shift+F");
+  const bar = page.getByTestId("terminal-search");
+  await bar.getByRole("textbox", { name: "Find in terminal" }).fill(text);
+  await expect(bar.getByTestId("search-count")).toHaveText(count);
+  await bar.getByRole("textbox", { name: "Find in terminal" }).press("Escape");
+  await expect(bar).toBeHidden();
+}
+
+async function setTerminal(preferences: Record<string, number>) {
+  await api(token, "PATCH", "/api/v1/preferences", { terminal: preferences });
+}
+
+async function start(name: Name, profile: string, ready: (rows: string[]) => boolean) {
+  const session = await api<{ id: string }>(token, "POST", "/api/v1/sessions", {
+    project_id: project.id,
+    profile_id: profile,
+    name: `fidelity ${name}`,
+    cols: 100,
+    rows: 30,
+  });
+  sessions[name] = session.id;
+  observers[name] = await observe(token, session.id);
+  observers[name].type("\r");
+  await settled(observers[name], ready);
+}
+
+test.beforeAll(async ({ playwright, browserName }) => {
+  browser = await playwright[browserName].launch(
+    browserName === "firefox"
+      ? { firefoxUserPrefs: { "webgl.disabled": true } }
+      : {
+          channel: process.env.PLAYWRIGHT_CHANNEL || undefined,
+          args: ["--disable-webgl", "--disable-webgl2"],
+        },
+  );
+  context = await browser.newContext({ viewport: { width: 1400, height: 900 } });
+  page = watch(await context.newPage());
+  await page.goto(signInLink());
+  await expect(page.getByTestId("welcome")).toBeVisible();
+  token = await browserToken(page);
+  const path = join(state().home, `reconstruction-${browserName}`);
+  mkdirSync(path, { recursive: true });
+  git(path, ["init", "--quiet"]);
+  writeFileSync(join(path, "README.md"), "# reconstruction\n");
+  git(path, ["add", "."]);
+  git(path, ["commit", "--quiet", "-m", "Initial commit"]);
+  project = await api<Project>(token, "POST", "/api/v1/projects", { path });
+  for (const recording of RECORDINGS) {
+    const recordingPath = join(root, "tests", "fidelity", `${recording}.bin`);
+    const cut = readFileSync(recordingPath).lastIndexOf(QUITTING[recording]);
+    expect(cut).toBeGreaterThan(0);
+    await api(token, "POST", "/api/v1/agents", {
+      id: `replay-${recording}`,
+      name: `Replay ${recording}`,
+      command: state().fixture,
+      args: ["replay", recordingPath, String(cut)],
+    });
+  }
+  await api(token, "POST", "/api/v1/agents", {
+    id: "history-fidelity",
+    name: "History",
+    command: state().fixture,
+    args: ["burst", "6000", "early"],
+  });
+  for (const recording of RECORDINGS) {
+    await start(recording, `replay-${recording}`, (rows) => rows.some((row) => row.trim() !== ""));
+  }
+});
+
+test.afterAll(async () => {
+  for (const observer of Object.values(observers)) observer.close();
+  await browser?.close();
+  if (!token) return;
+  await api(token, "DELETE", `/api/v1/projects/${project.id}?stop_sessions=true`).catch(() => undefined);
+  for (const profile of [...RECORDINGS.map((recording) => `replay-${recording}`), "history-fidelity"]) {
+    await api(token, "DELETE", `/api/v1/agents/${profile}`).catch(() => undefined);
+  }
+  await setTerminal({ font_size: 13, scrollback_lines: 5_000 }).catch(() => undefined);
+  const latest = await api<Record<string, unknown>>(token, "GET", "/api/v1/workspace");
+  await api(token, "PUT", "/api/v1/workspace", {
+    ...latest,
+    layout: {
+      root: { type: "group", id: "group-1", tabs: [], active: null },
+      focused_group: "group-1",
+      maximized_group: null,
+    },
+    selected_project: null,
+    recent_sessions: [],
+  });
+  await api(token, "POST", "/api/v1/auth/logout").catch(() => undefined);
+});
+
+test("a view rebuilt after a tab change matches a live terminal", async () => {
+  for (const recording of RECORDINGS) {
+    await open(recording);
+    await expectFaithful(recording);
+  }
+  for (const recording of ["vim", "tmux", "less", "vim"] as const) {
+    await tab(recording).click();
+    await expectFaithful(recording);
+  }
+});
+
+test("views rebuilt after a group change and a maximize match a live terminal", async () => {
+  await page.getByTestId("group").nth(0).getByRole("button", { name: "Split right" }).click();
+  await expect(page.getByTestId("group")).toHaveCount(2);
+  await moveTab("less", 2);
+  await expectFaithful("vim", "less");
+  await page.getByTestId("group").nth(1).getByRole("button", { name: "Maximize group" }).click();
+  await expect(page.getByTestId("group")).toHaveCount(1);
+  await expectFaithful("less");
+  await page.getByTestId("group").getByRole("button", { name: "Restore group" }).click();
+  await expect(page.getByTestId("group")).toHaveCount(2);
+  await expectFaithful("vim", "less");
+});
+
+test("views match a live terminal after repeated resizes and a font change", async () => {
+  for (const [width, height] of [
+    [1100, 760],
+    [900, 640],
+    [1300, 820],
+    [1000, 700],
+    [1400, 900],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    await page.waitForTimeout(150);
+  }
+  await expectFaithful("vim", "less");
+  const before = await terminalOf("vim").getAttribute("data-size");
+  await setTerminal({ font_size: 16 });
+  await expect.poll(() => terminalOf("vim").getAttribute("data-size")).not.toBe(before);
+  await expectFaithful("vim", "less");
+  await setTerminal({ font_size: 13 });
+  await expect.poll(() => terminalOf("vim").getAttribute("data-size")).toBe(before);
+  await expectFaithful("vim", "less");
+});
+
+test("history kept after the scrollback is increased is restored, and dropped history does not come back", async () => {
+  await setTerminal({ scrollback_lines: 2_000 });
+  await start("history", "history-fidelity", (rows) => rows.some((row) => row.includes("early READY")));
+  await page.getByTestId("group").nth(0).click();
+  await open("history");
+  await expectFaithful("history");
+  await search("history", "early 000001", "No results");
+  await search("history", "early 005999", "1 of 1");
+
+  await page.getByRole("button", { name: "Close tab fidelity history (the session keeps running)" }).click();
+  await setTerminal({ scrollback_lines: 10_000 });
+  for (let first = 0; first < 1_500; first += 100) {
+    const numbers = Array.from({ length: 100 }, (_, index) => String(first + index).padStart(4, "0"));
+    await typeInto(token, sessions.history, numbers.map((number) => `later ${number}\r`).join(""));
+    const last = `LINE later ${numbers[numbers.length - 1]}`;
+    await expect
+      .poll(async () => (await observers.history.viewport()).some((row) => row === last))
+      .toBe(true);
+  }
+  await settled(observers.history, (rows) => rows.includes("LINE later 1499"));
+
+  await open("history");
+  await expectFaithful("history");
+  await search("history", "LINE later 0000", "1 of 1");
+  await search("history", "early 000001", "No results");
+});
+
+test("every view rebuilt after reconnecting with several sessions running matches a live terminal", async () => {
+  await moveTab("tmux", 2);
+  await expectFaithful("tmux");
+  await page.reload();
+  await expect(page.getByTestId("group")).toHaveCount(2);
+  await expectFaithful("history", "tmux");
+  await tab("vim").click();
+  await tab("less").click();
+  await expectFaithful("vim", "less");
+  await tab("history").click();
+  await expectFaithful("history");
+  await search("history", "LINE later 0000", "1 of 1");
+});
+
+test("the reconstruction pages logged no errors", () => {
+  expect(pageErrors).toEqual([]);
+});
