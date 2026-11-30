@@ -8,6 +8,7 @@ import { Spinner } from "../../components/Spinner";
 import { useApp } from "../../stores/app";
 import { exitSummary } from "../sessions/status";
 import { type TerminalHandle, type ViewState, registry } from "./registry";
+import { onResizesReleased, resizesHeld } from "./resizeGate";
 import { SearchBar } from "./SearchBar";
 import { useTerminalSearch } from "./search";
 import { themeFor } from "./theme";
@@ -60,9 +61,11 @@ export function TerminalView({ session, focused, visible, onFocus, onRestart, on
     if (resizeTimer.current) clearTimeout(resizeTimer.current);
     resizeTimer.current = setTimeout(() => {
       resizeTimer.current = null;
-      handle?.fit();
+      if (!resizesHeld()) handle?.fit();
     }, RESIZE_DEBOUNCE);
   }, [handle]);
+
+  useEffect(() => onResizesReleased(scheduleFit), [scheduleFit]);
 
   useEffect(
     () => () => {

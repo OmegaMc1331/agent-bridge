@@ -13,6 +13,7 @@ import { Button, IconButton } from "../../components/Button";
 import { usePageVisible } from "../../hooks/usePageVisible";
 import { useApp } from "../../stores/app";
 import { openDialog } from "../../stores/dialogs";
+import { holdResizes } from "./resizeGate";
 import {
   MAX_RATIO,
   MIN_RATIO,
@@ -214,6 +215,7 @@ function Splitter({ split, container }: { split: SplitNode; container: RefObject
     event.preventDefault();
     const handle = event.currentTarget;
     handle.setPointerCapture(event.pointerId);
+    const release = holdResizes();
     let frame = 0;
     const move = (moveEvent: PointerEvent) => {
       cancelAnimationFrame(frame);
@@ -228,6 +230,7 @@ function Splitter({ split, container }: { split: SplitNode; container: RefObject
     };
     const up = () => {
       cancelAnimationFrame(frame);
+      release();
       handle.removeEventListener("pointermove", move);
       handle.removeEventListener("pointerup", up);
       handle.removeEventListener("pointercancel", up);

@@ -1,0 +1,95 @@
+{
+  "note": "Debug build of agent-bridge; the losses happen inside the MSYS2 runtime, after ConPTY has applied the resize.",
+  "reports": [
+    {
+      "version": "0.1.0",
+      "platform": "win32-x64",
+      "os": "Windows_NT 10.0.26200",
+      "runs": 20,
+      "delayMs": 50,
+      "results": [
+        {
+          "program": "Git for Windows bash (MSYS2)",
+          "ready": true,
+          "withoutResize": {
+            "runs": 20,
+            "lost": 0
+          },
+          "afterResize": {
+            "runs": 20,
+            "lost": 7
+          }
+        },
+        {
+          "program": "cmd.exe (native console)",
+          "ready": true,
+          "withoutResize": {
+            "runs": 20,
+            "lost": 0
+          },
+          "afterResize": {
+            "runs": 20,
+            "lost": 0
+          }
+        },
+        {
+          "program": "Windows PowerShell (native console)",
+          "ready": true,
+          "withoutResize": {
+            "runs": 20,
+            "lost": 0
+          },
+          "afterResize": {
+            "runs": 20,
+            "lost": 0
+          }
+        }
+      ]
+    },
+    {
+      "version": "0.1.0",
+      "platform": "win32-x64",
+      "os": "Windows_NT 10.0.26200",
+      "runs": 20,
+      "delayMs": 500,
+      "results": [
+        {
+          "program": "Git for Windows bash (MSYS2)",
+          "ready": true,
+          "withoutResize": {
+            "runs": 20,
+            "lost": 0
+          },
+          "afterResize": {
+            "runs": 20,
+            "lost": 5
+          }
+        },
+        {
+          "program": "cmd.exe (native console)",
+          "ready": true,
+          "withoutResize": {
+            "runs": 20,
+            "lost": 0
+          },
+          "afterResize": {
+            "runs": 20,
+            "lost": 0
+          }
+        },
+        {
+          "program": "Windows PowerShell (native console)",
+          "ready": true,
+          "withoutResize": {
+            "runs": 20,
+            "lost": 0
+          },
+          "afterResize": {
+            "runs": 20,
+            "lost": 0
+          }
+        }
+      ]
+    }
+  ]
+}
