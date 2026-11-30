@@ -38,6 +38,7 @@ export interface ConnectionOptions {
 
 const EMPTY = new Uint8Array(0);
 const DEFAULT_BACKLOG = 4 * 1024 * 1024;
+export const HIDE_REPORT_DELAY = 300;
 const encoder = new TextEncoder();
 
 export class TerminalConnection {
@@ -57,6 +58,8 @@ export class TerminalConnection {
   private resyncRequested = false;
   private requestedSize: { cols: number; rows: number } | null = null;
   private visible: boolean | null = null;
+  private reportedVisible: boolean | null = null;
+  private hideTimer: ReturnType<typeof setTimeout> | null = null;
   private state: ConnectionState;
 
   constructor(
@@ -95,6 +98,7 @@ export class TerminalConnection {
     this.disposed = true;
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
+    this.cancelHideReport();
     const socket = this.socket;
     this.socket = null;
     if (socket && socket.readyState <= WebSocket.OPEN) socket.close(1000);
@@ -127,7 +131,27 @@ export class TerminalConnection {
   setVisible(visible: boolean): void {
     if (this.visible === visible) return;
     this.visible = visible;
-    if (this.state.phase === "live") this.sendText({ type: "visibility", visible });
+    this.cancelHideReport();
+    if (visible) {
+      this.reportVisibility();
+      return;
+    }
+    this.hideTimer = setTimeout(() => {
+      this.hideTimer = null;
+      this.reportVisibility();
+    }, HIDE_REPORT_DELAY);
+  }
+
+  private cancelHideReport(): void {
+    if (this.hideTimer) clearTimeout(this.hideTimer);
+    this.hideTimer = null;
+  }
+
+  private reportVisibility(attaching = false): void {
+    if (!attaching && this.state.phase !== "live") return;
+    if (this.visible === null || this.reportedVisible === this.visible) return;
+    this.reportedVisible = this.visible;
+    this.sendText({ type: "visibility", visible: this.visible });
   }
 
   requestResize(cols: number, rows: number): void {
@@ -167,6 +191,7 @@ export class TerminalConnection {
     this.skipping = false;
     this.resyncRequested = false;
     this.requestedSize = null;
+    this.reportedVisible = null;
     socket.onmessage = (event) => {
       if (this.socket !== socket) return;
       if (typeof event.data === "string") this.handleMessage(event.data);
@@ -192,7 +217,8 @@ export class TerminalConnection {
     switch (message.type) {
       case "attached":
         this.attempt = 0;
-        if (this.visible !== null) this.sendText({ type: "visibility", visible: this.visible });
+        this.reportedVisible = null;
+        if (!this.hideTimer) this.reportVisibility(true);
         this.update({
           phase: "live",
           controller: message.controller,

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { setAuthToken } from "../../api/client";
-import { type ConnectionState, type TerminalSink, TerminalConnection } from "./connection";
+import { type ConnectionState, HIDE_REPORT_DELAY, type TerminalSink, TerminalConnection } from "./connection";
 
 class FakeSocket {
   static created: FakeSocket[] = [];
@@ -248,6 +248,8 @@ describe("TerminalConnection", () => {
     expect(socket.texts()).toEqual([{ type: "visibility", visible: true }]);
     connection.setVisible(false);
     connection.setVisible(false);
+    expect(socket.texts()).toEqual([{ type: "visibility", visible: true }]);
+    vi.advanceTimersByTime(HIDE_REPORT_DELAY);
     expect(socket.texts()).toEqual([
       { type: "visibility", visible: true },
       { type: "visibility", visible: false },
@@ -258,6 +260,18 @@ describe("TerminalConnection", () => {
     second?.open();
     if (second) attach(second, false);
     expect(second?.texts()).toEqual([{ type: "visibility", visible: false }]);
+  });
+
+  it("does not report a view that is remounted as hidden", () => {
+    vi.useFakeTimers();
+    const { socket, connection } = setup();
+    connection.setVisible(true);
+    attach(socket, true);
+    connection.setVisible(false);
+    vi.advanceTimersByTime(HIDE_REPORT_DELAY - 1);
+    connection.setVisible(true);
+    vi.advanceTimersByTime(HIDE_REPORT_DELAY);
+    expect(socket.texts()).toEqual([{ type: "visibility", visible: true }]);
   });
 
   it("closes its socket when disposed", () => {
