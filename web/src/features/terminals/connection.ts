@@ -36,6 +36,12 @@ export interface ConnectionOptions {
   socketFactory?: (path: string, token: string) => WebSocket;
 }
 
+interface QueuedWrite {
+  data: Uint8Array;
+  after?: () => void;
+  step: boolean;
+}
+
 const EMPTY = new Uint8Array(0);
 const DEFAULT_BACKLOG = 4 * 1024 * 1024;
 export const HIDE_REPORT_DELAY = 300;
@@ -56,6 +62,7 @@ export class TerminalConnection {
   private snapshotBacklog = 0;
   private skipping = false;
   private resyncRequested = false;
+  private held: QueuedWrite[] | null = null;
   private requestedSize: { cols: number; rows: number } | null = null;
   private visible: boolean | null = null;
   private reportedVisible: boolean | null = null;
@@ -235,7 +242,7 @@ export class TerminalConnection {
         break;
       case "resize":
         this.requestedSize = null;
-        this.enqueue(EMPTY, () => {
+        this.enqueueStep(() => {
           if (this.sink.cols !== message.cols || this.sink.rows !== message.rows) {
             this.sink.resize(message.cols, message.rows);
           }
@@ -274,7 +281,7 @@ export class TerminalConnection {
       this.skipping = false;
       this.resyncRequested = false;
       const { cols, rows, data } = frame;
-      this.enqueue(EMPTY, () => {
+      this.enqueueStep(() => {
         this.sink.reset();
         if (this.sink.cols !== cols || this.sink.rows !== rows) this.sink.resize(cols, rows);
       });
@@ -312,12 +319,37 @@ export class TerminalConnection {
   }
 
   private enqueue(data: Uint8Array, after?: () => void): void {
-    const size = data.byteLength;
-    this.backlog += size;
-    this.sink.write(data, () => {
+    this.backlog += data.byteLength;
+    this.push({ data, after, step: false });
+  }
+
+  private enqueueStep(step: () => void): void {
+    this.push({ data: EMPTY, after: step, step: true });
+  }
+
+  private push(write: QueuedWrite): void {
+    if (this.held) this.held.push(write);
+    else this.write(write);
+  }
+
+  private write(write: QueuedWrite): void {
+    if (write.step) this.held = [];
+    const size = write.data.byteLength;
+    this.sink.write(write.data, () => {
       this.backlog -= size;
-      after?.();
+      write.after?.();
+      if (write.step) this.release();
       this.requestResyncWhenDrained();
     });
+  }
+
+  private release(): void {
+    const held = this.held ?? [];
+    this.held = null;
+    while (held.length > 0 && !this.held) {
+      const next = held.shift();
+      if (next) this.write(next);
+    }
+    if (this.held) this.held = held;
   }
 }

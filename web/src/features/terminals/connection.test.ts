@@ -162,6 +162,30 @@ describe("TerminalConnection", () => {
     expect(sink.log.slice(-3)).toEqual(["write before", "resize 90x20", "write after"]);
   });
 
+  it("writes what a resize adds to the terminal before output that arrived after the resize", () => {
+    const { sink, socket } = setup();
+    const resize = sink.resize.bind(sink);
+    sink.resize = (cols, rows) => {
+      resize(cols, rows);
+      sink.write("rows below");
+    };
+    attach(socket, true);
+    sink.flush();
+    socket.message({ type: "resize", cols: 100, rows: 45 });
+    socket.frame(frame(1, 5, "repaint"));
+    socket.message({ type: "resize", cols: 100, rows: 50 });
+    socket.frame(frame(1, 12, "again"));
+    sink.flush();
+    expect(sink.log.slice(-6)).toEqual([
+      "resize 100x45",
+      "write rows below",
+      "write repaint",
+      "resize 100x50",
+      "write rows below",
+      "write again",
+    ]);
+  });
+
   it("only sends keystrokes and resizes while in control", () => {
     const { socket, connection } = setup();
     attach(socket, false);
