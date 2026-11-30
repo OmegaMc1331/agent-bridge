@@ -13,6 +13,7 @@ import {
   RenameDialog,
   StopSessionDialog,
 } from "../features/sessions/SessionDialogs";
+import { ExportDialog } from "../features/terminals/ExportDialog";
 import { useApp } from "../stores/app";
 import { type OpenDialog, useDialogs } from "../stores/dialogs";
 
@@ -68,6 +69,8 @@ function DialogFor({ dialog, onClose }: { dialog: OpenDialog; onClose: () => voi
       return <StopSessionDialog session={dialog.session} restart={dialog.restart} onClose={onClose} />;
     case "delete-session":
       return <DeleteSessionDialog session={dialog.session} onClose={onClose} />;
+    case "export-session":
+      return <ExportDialog session={dialog.session} onClose={onClose} />;
     case "settings":
       return <SettingsDialog tab={dialog.tab} onClose={onClose} />;
     case "edit-profile":

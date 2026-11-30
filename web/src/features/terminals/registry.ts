@@ -1,4 +1,5 @@
 import { FitAddon } from "@xterm/addon-fit";
+import { type ISearchOptions, SearchAddon } from "@xterm/addon-search";
 import { Unicode11Addon } from "@xterm/addon-unicode11";
 import { WebglAddon } from "@xterm/addon-webgl";
 import { type ITerminalOptions, Terminal } from "@xterm/xterm";
@@ -6,12 +7,28 @@ import { type ITerminalOptions, Terminal } from "@xterm/xterm";
 import type { TerminalPreferences } from "../../api/types";
 import { DEFAULT_TERMINAL_PREFERENCES } from "../../api/types";
 import { type ConnectionState, TerminalConnection } from "./connection";
+import { SEARCH_HIGHLIGHT_LIMIT, type SearchFlags } from "./search";
+import { terminalSink } from "./sink";
 import { TERMINAL_FONT, themeFor } from "./theme";
 
 export const MAX_HIDDEN_TERMINALS = 6;
 const MIN_COLS = 20;
 const MIN_ROWS = 5;
 const HINT_DURATION = 2500;
+
+export interface SearchResults {
+  index: number;
+  count: number;
+}
+
+const SEARCH_DECORATIONS: NonNullable<ISearchOptions["decorations"]> = {
+  matchBackground: "#6b5310",
+  matchBorder: "#6b5310",
+  matchOverviewRuler: "#d29922",
+  activeMatchBackground: "#c27c0e",
+  activeMatchBorder: "#f0b429",
+  activeMatchColorOverviewRuler: "#f0b429",
+};
 
 export interface ViewState {
   connection: ConnectionState | null;
@@ -39,6 +56,9 @@ export class TerminalHandle {
   readonly element: HTMLDivElement;
   private term: Terminal | null = null;
   private fitAddon: FitAddon | null = null;
+  private searchAddon: SearchAddon | null = null;
+  private searchMode = "";
+  private readonly searchListeners = new Set<(results: SearchResults) => void>();
   private connection: TerminalConnection | null = null;
   private readonly listeners = new Set<(state: ViewState) => void>();
   private readonly initial: { cols: number; rows: number };
@@ -113,6 +133,42 @@ export class TerminalHandle {
     return textarea !== undefined && document.activeElement === textarea;
   }
 
+  selection(): string {
+    return this.term?.hasSelection() ? this.term.getSelection() : "";
+  }
+
+  search(query: string, flags: SearchFlags, direction: "next" | "previous", incremental = false): boolean {
+    const term = this.term;
+    if (!term) return false;
+    let addon = this.searchAddon;
+    if (!addon) {
+      addon = new SearchAddon({ highlightLimit: SEARCH_HIGHLIGHT_LIMIT });
+      addon.onDidChangeResults(({ resultIndex, resultCount }) => {
+        for (const listener of this.searchListeners) listener({ index: resultIndex, count: resultCount });
+      });
+      term.loadAddon(addon);
+      this.searchAddon = addon;
+    }
+    const mode = [flags.caseSensitive, flags.wholeWord, flags.regex].join();
+    if (mode !== this.searchMode) {
+      addon.clearDecorations();
+      this.searchMode = mode;
+    }
+    const options: ISearchOptions = { ...flags, incremental, decorations: SEARCH_DECORATIONS };
+    return direction === "next" ? addon.findNext(query, options) : addon.findPrevious(query, options);
+  }
+
+  clearSearch(): void {
+    this.searchAddon?.clearDecorations();
+    this.term?.clearSelection();
+    for (const listener of this.searchListeners) listener({ index: -1, count: 0 });
+  }
+
+  onSearchResults(listener: (results: SearchResults) => void): () => void {
+    this.searchListeners.add(listener);
+    return () => this.searchListeners.delete(listener);
+  }
+
   takeControl(): void {
     this.connection?.takeControl();
   }
@@ -142,6 +198,8 @@ export class TerminalHandle {
     this.term?.dispose();
     this.term = null;
     this.fitAddon = null;
+    this.searchAddon = null;
+    this.searchListeners.clear();
     this.element.remove();
     this.listeners.clear();
   }
@@ -183,7 +241,7 @@ export class TerminalHandle {
     } catch {
       this.view = { ...this.view, renderer: "dom" };
     }
-    const connection = new TerminalConnection(this.sessionId, term, (next) =>
+    const connection = new TerminalConnection(this.sessionId, terminalSink(term), (next) =>
       this.emit({ connection: next }),
     );
     connection.setVisible(this.visible);

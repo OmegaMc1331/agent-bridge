@@ -23,6 +23,7 @@ import {
 import { focusSidebarSearch } from "../projects/Sidebar";
 import { sessionActions } from "../sessions/actions";
 import { registry as terminals } from "../terminals/registry";
+import { useTerminalSearch } from "../terminals/search";
 import { canonical } from "./keys";
 
 export type Category = "General" | "Session" | "Tab" | "Group" | "Layout" | "Terminal";
@@ -198,6 +199,26 @@ export function commands(): Command[] {
       run: () => {
         const id = focused().active;
         if (id) terminals.get(id)?.focus();
+      },
+      disabled: needsSession,
+    },
+    {
+      id: "terminal.search",
+      title: "Find in terminal",
+      category: "Terminal",
+      shortcut: "Mod+Shift+F",
+      keywords: "search scrollback history",
+      run: withSession((id) => useTerminalSearch.getState().open(id)),
+      disabled: needsSession,
+    },
+    {
+      id: "terminal.export",
+      title: "Export terminal output",
+      category: "Terminal",
+      keywords: "save download text ansi",
+      run: () => {
+        const session = focusedSession();
+        if (session) sessionActions.export(session);
       },
       disabled: needsSession,
     },

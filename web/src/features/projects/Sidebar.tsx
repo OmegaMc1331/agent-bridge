@@ -4,6 +4,7 @@ import {
   ChevronRight,
   Clock,
   Copy,
+  Download,
   FolderGit2,
   FolderInput,
   GitBranch,
@@ -649,6 +650,7 @@ function SessionItem({
   const items: MenuEntry[] = [
     { label: "Open", icon: <Play size={14} />, onSelect: () => openSession(session.id) },
     { label: "Rename", icon: <Pencil size={14} />, onSelect: () => sessionActions.rename(session) },
+    { label: "Export output…", icon: <Download size={14} />, onSelect: () => sessionActions.export(session) },
     {
       label: "Move up",
       icon: <ArrowUp size={14} />,

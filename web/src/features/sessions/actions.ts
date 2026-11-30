@@ -38,6 +38,7 @@ export async function deleteSession(session: Session): Promise<void> {
 
 export const sessionActions = {
   rename: (session: Session) => openDialog({ kind: "rename-session", session }),
+  export: (session: Session) => openDialog({ kind: "export-session", session }),
   stop: (session: Session) => {
     if (useApp.getState().preferences.confirm_before_stop) {
       openDialog({ kind: "stop-session", session, restart: false });

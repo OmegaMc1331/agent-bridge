@@ -8,6 +8,8 @@ import { Spinner } from "../../components/Spinner";
 import { useApp } from "../../stores/app";
 import { exitSummary } from "../sessions/status";
 import { type TerminalHandle, type ViewState, registry } from "./registry";
+import { SearchBar } from "./SearchBar";
+import { useTerminalSearch } from "./search";
 import { themeFor } from "./theme";
 
 export interface TerminalViewProps {
@@ -30,6 +32,8 @@ export function TerminalView({ session, focused, visible, onFocus, onRestart, on
   const terminalPreferences = useApp((state) => state.preferences.terminal);
   const background = themeFor(terminalPreferences.theme).terminal.background;
   const sizeRef = useRef({ cols: session.live?.cols ?? 120, rows: session.live?.rows ?? 32 });
+  const searchOpen = useTerminalSearch((state) => state.session === session.id);
+  const searchRequest = useTerminalSearch((state) => state.request);
 
   useEffect(() => {
     onFocusRef.current = onFocus;
@@ -129,6 +133,14 @@ export function TerminalView({ session, focused, visible, onFocus, onRestart, on
         data-controller={connection?.controller ? "true" : "false"}
         data-renderer={view?.renderer ?? "webgl"}
       />
+      {searchOpen && handle ? (
+        <SearchBar
+          key={handle.sessionId}
+          handle={handle}
+          request={searchRequest}
+          onClose={() => useTerminalSearch.getState().close()}
+        />
+      ) : null}
       {!connection || (connection.phase === "connecting" && !connection.restored) ? (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center gap-2 text-sm text-ink-muted">
           <Spinner size={14} />

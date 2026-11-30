@@ -2,6 +2,7 @@ import {
   ArrowLeft,
   ArrowRight,
   Columns2,
+  Download,
   Maximize2,
   Minimize2,
   MoreHorizontal,
@@ -95,6 +96,7 @@ function sessionMenu(session: Session): MenuEntry[] {
   const active = isActive(session.status);
   return [
     { label: "Rename", icon: <Pencil size={14} />, onSelect: () => sessionActions.rename(session) },
+    { label: "Export output…", icon: <Download size={14} />, onSelect: () => sessionActions.export(session) },
     active
       ? { label: "Stop", icon: <Square size={13} />, onSelect: () => sessionActions.stop(session) }
       : { label: "Restart", icon: <RotateCcw size={14} />, onSelect: () => sessionActions.restart(session) },

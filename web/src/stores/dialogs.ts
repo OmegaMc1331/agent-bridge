@@ -13,6 +13,7 @@ export type DialogRequest =
   | { kind: "rename-session"; session: Session }
   | { kind: "stop-session"; session: Session; restart: boolean }
   | { kind: "delete-session"; session: Session }
+  | { kind: "export-session"; session: Session }
   | { kind: "settings"; tab: SettingsTab }
   | { kind: "edit-profile"; profile: AgentProfile | null; preset: Preset | null }
   | { kind: "delete-profile"; profile: AgentProfile }

@@ -240,3 +240,12 @@ export type ServerEvent =
   | { type: "shutdown" }
   | { type: "resync" }
   | { type: "pong" };
+
+export type ExportFormat = "text" | "ansi";
+export type ExportScope = "visible" | "all";
+
+export interface TerminalExport {
+  content: string;
+  lines: number;
+  truncated: boolean;
+}

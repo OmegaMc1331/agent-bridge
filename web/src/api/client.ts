@@ -3,6 +3,8 @@ import type {
   Availability,
   DaemonStatus,
   DirectoryListing,
+  ExportFormat,
+  ExportScope,
   Layout,
   Preferences,
   PreferencesPatch,
@@ -11,6 +13,7 @@ import type {
   Project,
   SavedLayout,
   Session,
+  TerminalExport,
   Workspace,
 } from "./types";
 
@@ -63,8 +66,13 @@ function errorDetails(data: unknown): { code?: string; message?: string } {
   return {};
 }
 
-export async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
-  const headers: Record<string, string> = { Accept: "application/json" };
+async function call(
+  method: string,
+  path: string,
+  body: unknown,
+  accept: string,
+): Promise<{ response: Response; text: string }> {
+  const headers: Record<string, string> = { Accept: accept };
   if (token) headers.Authorization = `Bearer ${token}`;
   if (body !== undefined) headers["Content-Type"] = "application/json";
   let response: Response;
@@ -81,9 +89,8 @@ export async function request<T>(method: string, path: string, body?: unknown): 
     throw new ApiError(0, "unreachable", "Agent Bridge is not reachable. Is it still running?");
   }
   const text = response.status === 204 ? "" : await response.text();
-  const data = text ? parse(text) : null;
   if (!response.ok) {
-    const details = errorDetails(data);
+    const details = errorDetails(text ? parse(text) : null);
     if (response.status === 401 && !path.startsWith("/auth/exchange")) unauthorized();
     throw new ApiError(
       response.status,
@@ -91,7 +98,31 @@ export async function request<T>(method: string, path: string, body?: unknown): 
       details.message ?? `The request failed with status ${response.status}.`,
     );
   }
-  return data as T;
+  return { response, text };
+}
+
+export async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const { text } = await call(method, path, body, "application/json");
+  return (text ? parse(text) : null) as T;
+}
+
+async function exportSession(
+  sessionId: string,
+  format: ExportFormat,
+  scope: ExportScope,
+): Promise<TerminalExport> {
+  const query = new URLSearchParams({ format, scope });
+  const { response, text } = await call(
+    "GET",
+    `/sessions/${encodeURIComponent(sessionId)}/export?${query.toString()}`,
+    undefined,
+    "text/plain",
+  );
+  return {
+    content: text,
+    lines: Number(response.headers.get("X-Agent-Bridge-Lines") ?? "0"),
+    truncated: response.headers.get("X-Agent-Bridge-Truncated") === "true",
+  };
 }
 
 const id = encodeURIComponent;
@@ -143,6 +174,7 @@ export const api = {
       request<Session[]>("PUT", `/projects/${id(projectId)}/sessions/order`, { ids }),
     stop: (sessionId: string) => request<Session>("POST", `/sessions/${id(sessionId)}/stop`),
     seen: (sessionId: string) => request<null>("POST", `/sessions/${id(sessionId)}/seen`),
+    export: exportSession,
     restart: (sessionId: string, size?: { cols: number; rows: number }) =>
       request<Session>(
         "POST",
