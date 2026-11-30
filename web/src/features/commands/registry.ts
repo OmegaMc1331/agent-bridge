@@ -361,6 +361,20 @@ export function commands(): Command[] {
     preset("split", "Split", "2"),
     preset("quad", "Quad", "3"),
     {
+      id: "layout.save",
+      title: "Save the current layout",
+      category: "Layout",
+      keywords: "saved layouts bookmark",
+      run: () => openDialog({ kind: "layouts" }),
+    },
+    {
+      id: "layout.manage",
+      title: "Open, rename or delete saved layouts",
+      category: "Layout",
+      keywords: "saved layouts bookmark",
+      run: () => openDialog({ kind: "layouts" }),
+    },
+    {
       id: "layout.reset-sizes",
       title: "Reset group sizes",
       category: "Layout",

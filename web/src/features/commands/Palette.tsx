@@ -2,6 +2,7 @@ import { Search } from "lucide-react";
 import { type KeyboardEvent, useEffect, useId, useMemo, useRef, useState } from "react";
 
 import { useApp } from "../../stores/app";
+import { describeSummary, openSavedLayout, summarize } from "../layouts/apply";
 import { STATUS_LABELS } from "../sessions/status";
 import { rank } from "./fuzzy";
 import { formatBinding } from "./keys";
@@ -43,6 +44,21 @@ export function paletteItems(): PaletteItem[] {
   const sessions = Object.values(state.sessions).sort(
     (a, b) => rankOf(a.id) - rankOf(b.id) || a.name.localeCompare(b.name) || a.id.localeCompare(b.id),
   );
+  const known = new Set(Object.keys(state.sessions));
+  for (const saved of [...state.layouts].sort(
+    (a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id),
+  )) {
+    items.push({
+      id: `layout.open.${saved.id}`,
+      group: "Open layout",
+      title: saved.name,
+      detail: describeSummary(summarize(saved.layout, known)),
+      keywords: "saved layout",
+      hint: "",
+      disabled: null,
+      run: () => openSavedLayout(saved),
+    });
+  }
   for (const session of sessions) {
     items.push({
       id: `open.${session.id}`,

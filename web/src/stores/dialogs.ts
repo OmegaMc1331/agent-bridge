@@ -17,7 +17,8 @@ export type DialogRequest =
   | { kind: "settings"; tab: SettingsTab }
   | { kind: "edit-profile"; profile: AgentProfile | null; preset: Preset | null }
   | { kind: "delete-profile"; profile: AgentProfile }
-  | { kind: "palette" };
+  | { kind: "palette" }
+  | { kind: "layouts" };
 
 export type OpenDialog = DialogRequest & { key: number };
 

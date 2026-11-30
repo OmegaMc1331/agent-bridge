@@ -1,4 +1,4 @@
-import { Columns2, Command as CommandIcon, Grid2x2, Plus, SquareTerminal } from "lucide-react";
+import { Bookmark, Columns2, Command as CommandIcon, Grid2x2, Plus, SquareTerminal } from "lucide-react";
 import {
   type KeyboardEvent,
   type PointerEvent as ReactPointerEvent,
@@ -93,6 +93,9 @@ export function Toolbar() {
           </button>
         ))}
       </div>
+      <IconButton label="Saved layouts" onClick={() => openDialog({ kind: "layouts" })}>
+        <Bookmark size={14} />
+      </IconButton>
       <IconButton
         label={`Show all commands${paletteHint ? ` (${paletteHint})` : ""}`}
         onClick={() => openPalette()}

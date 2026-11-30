@@ -13,6 +13,7 @@ import {
   RenameDialog,
   StopSessionDialog,
 } from "../features/sessions/SessionDialogs";
+import { LayoutsDialog } from "../features/layouts/LayoutsDialog";
 import { ExportDialog } from "../features/terminals/ExportDialog";
 import { useApp } from "../stores/app";
 import { type OpenDialog, useDialogs } from "../stores/dialogs";
@@ -79,5 +80,7 @@ function DialogFor({ dialog, onClose }: { dialog: OpenDialog; onClose: () => voi
       return <DeleteProfileDialog profile={dialog.profile} onClose={onClose} />;
     case "palette":
       return <CommandPalette onClose={onClose} />;
+    case "layouts":
+      return <LayoutsDialog onClose={onClose} />;
   }
 }
