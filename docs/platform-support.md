@@ -49,12 +49,36 @@ Terminals render with WebGL when available and fall back to xterm.js's DOM rende
 
 - Terminals use `openpty` through `portable-pty`. Each session gets its own session and process group.
 - Stopping a session sends `SIGHUP` and `SIGCONT` to its process groups, then `SIGKILL` to the groups and to every process still in the terminal's session (found through `/proc`).
-- If Agent Bridge is killed, the kernel hangs up the terminals and sends `SIGHUP` to each session. A program that ignores `SIGHUP` can outlive a crash; it is not restarted, and the session is marked `interrupted`.
+- If Agent Bridge is killed, the kernel hangs up the terminals; see [after a crash](#after-a-crash-on-linux-and-macos).
 - The data directory is `$XDG_DATA_HOME/agent-bridge` (by default `~/.local/share/agent-bridge`), created with mode `0700`; `daemon.json` is `0600`.
+
+### After a crash on Linux and macOS
+
+When the daemon is killed or crashes, nothing runs its stop sequence. The kernel closes the master side of each pseudo-terminal, which hangs the terminal up: the session leader and the terminal's foreground process group receive `SIGHUP` and `SIGCONT`, and later reads and writes on the terminal fail. Almost every agent and shell exits at that point. Processes that do not are:
+
+- programs that ignore or handle `SIGHUP` (for example anything started with `nohup`);
+- processes in a background process group of the session, such as a shell's background jobs, which are not sent `SIGHUP`;
+- processes that left the session with `setsid` or daemonized themselves.
+
+Such a process keeps running with init (or the nearest subreaper) as its parent. Agent Bridge does not restart it and does not look for it: on the next start the session is only marked `interrupted`. Agent Bridge never kills a process from a PID it saved before the crash, because the PID may have been reused by an unrelated program by then, and a saved PID alone does not prove that a process belongs to a session.
+
+Every process an agent starts inherits the variable `AGENT_BRIDGE_SESSION_ID`, unless it clears its environment. To look for leftovers after a crash, list the processes that carry it; a process whose parent is now init (`PPID` 1) or a subreaper was left behind by a session that no longer has a terminal:
+
+- Linux: `grep -a -o "AGENT_BRIDGE_SESSION_ID=[0-9a-f-]*" /proc/[0-9]*/environ 2>/dev/null` prints `/proc/<pid>/environ:AGENT_BRIDGE_SESSION_ID=<session id>`; `ps -o pid,ppid,command -p <pid>` shows the process.
+- macOS: `ps -E -ww -o pid=,ppid=,command= | grep AGENT_BRIDGE_SESSION_ID=` (not verified on a Mac for this release).
+
+Check what a process is before you end it.
+
+Mechanisms that would end these processes automatically were considered and not used in v0.2.0:
+
+- `PR_SET_PDEATHSIG` (Linux only) signals only the direct child, and it fires when the *thread* that started the child exits, not the process. The daemon's worker threads come and go, so it could kill healthy sessions.
+- Running each session in its own cgroup (Linux) needs a systemd user manager or delegated cgroups, which not every system has, and macOS has no equivalent.
+- A watchdog process per session that kills the session when the daemon disappears can itself be killed together with the daemon (for example by the out-of-memory killer or `kill` of the whole process group), and it puts one more process between the daemon and every agent.
 
 ## macOS
 
 - As on Linux, except that processes left in a terminal's session after its process groups were killed cannot be enumerated, so only the process groups are killed.
+- A crash of Agent Bridge hangs up the terminals as on Linux, with the same exceptions; see [after a crash](#after-a-crash-on-linux-and-macos).
 - The data directory is `~/Library/Application Support/AgentBridge`.
 - Release binaries are not signed or notarized. A binary downloaded with a browser is quarantined by Gatekeeper; remove the attribute after checking the checksum: `xattr -d com.apple.quarantine agent-bridge`.
 

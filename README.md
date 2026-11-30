@@ -95,7 +95,7 @@ Agents run in the Agent Bridge daemon, not in the browser:
 - Closing a tab or the whole browser does not stop anything. When you come back, the same sessions are there and each terminal is restored from a snapshot of its full state (screen, scrollback, colours, cursor and modes), including output produced while no browser was open.
 - Closing the terminal you started `agent-bridge` from does not stop the daemon either.
 - `agent-bridge stop` ends every session cleanly and keeps its last screen, which stays visible until you restart or delete the session.
-- If the daemon dies (a crash, a kill, a reboot), its sessions end with it. On the next start they are marked *interrupted*, keep their last saved screen and are **never relaunched automatically**; restart them when you want.
+- If the daemon dies (a crash, a kill, a reboot), its sessions lose their terminal. On Windows the agents end with it. On Linux and macOS they receive `SIGHUP`, which ends almost every program, but a program that ignores it can keep running ([details](docs/platform-support.md#after-a-crash-on-linux-and-macos)). On the next start the sessions are marked *interrupted*, keep their last saved screen and are **never relaunched automatically**; restart them when you want.
 - The workspace (layout, panes, pane sizes, collapsed projects, preferences) is saved and restored.
 
 All of it is stored locally in `%LOCALAPPDATA%\AgentBridge` on Windows, `~/Library/Application Support/AgentBridge` on macOS and `~/.local/share/agent-bridge` on Linux (or `AGENT_BRIDGE_HOME`). Terminal input and output are never written to the logs. See [session lifecycle](docs/session-lifecycle.md).
