@@ -134,6 +134,7 @@ export function TerminalView({ session, focused, visible, onFocus, onRestart, on
         data-session={session.id}
         data-phase={connection?.phase ?? "connecting"}
         data-controller={connection?.controller ? "true" : "false"}
+        data-size={connection ? `${String(connection.cols)}x${String(connection.rows)}` : undefined}
         data-renderer={view?.renderer ?? "webgl"}
       />
       {searchOpen && handle ? (

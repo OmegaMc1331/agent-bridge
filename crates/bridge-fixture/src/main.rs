@@ -20,6 +20,7 @@ fn main() -> ExitCode {
         "echo-keys" => echo_keys(),
         "lines" => lines(),
         "history" => history(rest),
+        "burst" => burst(rest),
         "interrupt" => interrupt(),
         "colors" => colors(),
         "unicode" => unicode(),
@@ -103,6 +104,23 @@ fn lines() -> io::Result<()> {
 fn history(args: &[String]) -> io::Result<()> {
     let count: usize = parse(args.first(), 1000)?;
     let label = args.get(1).map_or("history", String::as_str);
+    history_lines(count, label)?;
+    say(&format!("{label} READY"))?;
+    repeat_lines()
+}
+
+fn burst(args: &[String]) -> io::Result<()> {
+    let count: usize = parse(args.first(), 10_000)?;
+    let label = args.get(1).map_or("burst", String::as_str);
+    say(&format!("{label} WAITING"))?;
+    let mut line = String::new();
+    io::stdin().lock().read_line(&mut line)?;
+    history_lines(count, label)?;
+    say(&format!("{label} READY"))?;
+    repeat_lines()
+}
+
+fn history_lines(count: usize, label: &str) -> io::Result<()> {
     let mut out = io::BufWriter::with_capacity(64 * 1024, io::stdout().lock());
     for index in 1..=count {
         write!(
@@ -110,10 +128,7 @@ fn history(args: &[String]) -> io::Result<()> {
             "\x1b[32m{label} {index:06}\x1b[m output line \x1b[1;34mwith colour\x1b[m and plain text after it\r\n"
         )?;
     }
-    out.flush()?;
-    drop(out);
-    say(&format!("{label} READY"))?;
-    repeat_lines()
+    out.flush()
 }
 
 fn repeat_lines() -> io::Result<()> {
