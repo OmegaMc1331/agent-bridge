@@ -19,6 +19,7 @@ fn main() -> ExitCode {
     let result = match command.as_str() {
         "echo-keys" => echo_keys(),
         "lines" => lines(),
+        "history" => history(rest),
         "interrupt" => interrupt(),
         "colors" => colors(),
         "unicode" => unicode(),
@@ -96,6 +97,26 @@ fn cursor_report() -> io::Result<()> {
 
 fn lines() -> io::Result<()> {
     say("READY")?;
+    repeat_lines()
+}
+
+fn history(args: &[String]) -> io::Result<()> {
+    let count: usize = parse(args.first(), 1000)?;
+    let label = args.get(1).map_or("history", String::as_str);
+    let mut out = io::BufWriter::with_capacity(64 * 1024, io::stdout().lock());
+    for index in 1..=count {
+        write!(
+            out,
+            "\x1b[32m{label} {index:06}\x1b[m output line \x1b[1;34mwith colour\x1b[m and plain text after it\r\n"
+        )?;
+    }
+    out.flush()?;
+    drop(out);
+    say(&format!("{label} READY"))?;
+    repeat_lines()
+}
+
+fn repeat_lines() -> io::Result<()> {
     for line in io::stdin().lock().lines() {
         let line = line?;
         say(&format!("LINE {}", line.trim_end_matches('\r')))?;
