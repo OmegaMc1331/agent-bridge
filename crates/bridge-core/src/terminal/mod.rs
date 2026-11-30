@@ -152,14 +152,42 @@ impl TerminalState {
 
     pub fn resize(&mut self, size: TerminalSize) {
         let size = TerminalSize::clamped(size.cols, size.rows);
-        if size != self.size {
+        if size == self.size {
+            return;
+        }
+        let cols = usize::from(size.cols);
+        if size.cols != self.size.cols {
             self.emulator.resize_with(
-                usize::from(size.cols),
+                cols,
+                usize::from(self.size.rows),
+                history::Evictions(&mut self.history),
+            );
+        }
+        if size.rows != self.size.rows {
+            let grows = size.rows > self.size.rows
+                && self.emulator.active_screen_kind() == avt::ScreenKind::Primary;
+            let before = self.emulator.cursor().row;
+            self.emulator.resize_with(
+                cols,
                 usize::from(size.rows),
                 history::Evictions(&mut self.history),
             );
-            self.size = size;
+            let cursor = self.emulator.cursor();
+            let pulled = cursor.row.saturating_sub(before);
+            if grows && pulled > 0 {
+                let restore = format!(
+                    "\x1b[{};1H{}\x1b[{};{}H",
+                    size.rows,
+                    "\n".repeat(pulled),
+                    cursor.row - pulled + 1,
+                    cursor.col.min(cols - 1) + 1
+                );
+                let mut parser = avt::Parser::new();
+                self.emulator
+                    .execute_with(parser.feed(&restore), history::Evictions(&mut self.history));
+            }
         }
+        self.size = size;
     }
 
     pub fn limits(&self) -> TerminalLimits {
@@ -565,6 +593,37 @@ mod tests {
         assert_eq!(
             restored.emulator.cursor_position(),
             original.emulator.cursor_position()
+        );
+    }
+
+    #[test]
+    fn growing_keeps_the_screen_in_place_and_the_history_above_it() {
+        let mut terminal = state(10, 5);
+        for index in 0..20 {
+            terminal.ingest(format!("line {index}\r\n").as_bytes());
+        }
+        terminal.ingest(b"$ ");
+        let before = terminal.screen_text();
+        let history = terminal.export(ExportScope::All, ExportFormat::Text);
+        terminal.resize(TerminalSize { cols: 12, rows: 8 });
+        let after = terminal.screen_text();
+        assert_eq!(&after[..5], &before[..]);
+        assert!(after[5..].iter().all(String::is_empty), "{after:?}");
+        assert_eq!(
+            terminal.export(ExportScope::All, ExportFormat::Text),
+            history
+        );
+        terminal.ingest(b"x");
+        assert_eq!(terminal.screen_text()[4], "$ x");
+
+        terminal.resize(TerminalSize { cols: 12, rows: 3 });
+        terminal.resize(TerminalSize { cols: 12, rows: 6 });
+        assert_eq!(terminal.screen_text()[2], "$ x");
+        assert_eq!(
+            terminal
+                .export(ExportScope::All, ExportFormat::Text)
+                .content,
+            format!("{}$ x\n", history.content.trim_end_matches("$\n"))
         );
     }
 }
