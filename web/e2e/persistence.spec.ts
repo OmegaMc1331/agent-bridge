@@ -21,7 +21,15 @@ interface Project {
   name: string;
 }
 
-type Workspace = Record<string, unknown> & { layout: string; panes: (string | null)[] };
+type LayoutNode =
+  | { type: "group"; id: string; tabs: string[]; active: string | null }
+  | { type: "split"; id: string; children: [LayoutNode, LayoutNode] };
+
+type Workspace = Record<string, unknown> & { revision: number; layout: { root: LayoutNode } };
+
+function activeTabs(node: LayoutNode): (string | null)[] {
+  return node.type === "group" ? [node.active] : node.children.flatMap(activeTabs);
+}
 
 const PROFILE = "echo-persistence";
 
@@ -116,11 +124,13 @@ test.afterAll(async () => {
   const workspace = await api<Workspace>(token, "GET", "/api/v1/workspace");
   await api(token, "PUT", "/api/v1/workspace", {
     ...workspace,
-    layout: "single",
-    panes: [],
+    layout: {
+      root: { type: "group", id: "group-1", tabs: [], active: null },
+      focused_group: "group-1",
+      maximized_group: null,
+    },
     selected_project: null,
-    selected_session: null,
-    maximized_pane: null,
+    recent_sessions: [],
   });
   await api(token, "POST", "/api/v1/auth/logout").catch(() => undefined);
 });
@@ -168,15 +178,19 @@ test("closing the browser keeps agents running and reopening it restores session
   browser,
 }) => {
   await page.getByRole("radio", { name: "Split layout" }).click();
-  await expect(page.getByTestId("pane")).toHaveCount(2);
-  await page.getByTestId("pane").nth(1).click();
-  await sessionItem("beta echo").click();
+  await expect(page.getByTestId("group")).toHaveCount(2);
+  await page
+    .getByTestId("group")
+    .nth(0)
+    .getByRole("tab", { name: /beta echo/ })
+    .click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Move to group 2" }).click();
   const terminals = page.getByTestId("terminal");
   await expect(terminals.nth(0)).toHaveAttribute("data-session", alpha.id);
   await expect(terminals.nth(1)).toHaveAttribute("data-session", beta.id);
   await expect(terminals.nth(1)).toHaveAttribute("data-phase", "live");
   await expect
-    .poll(async () => (await api<Workspace>(token, "GET", "/api/v1/workspace")).panes)
+    .poll(async () => activeTabs((await api<Workspace>(token, "GET", "/api/v1/workspace")).layout.root))
     .toEqual([alpha.id, beta.id]);
 
   const storage = await context.storageState();

@@ -2,7 +2,7 @@ import { create } from "zustand";
 
 import type { AgentProfile, Preset, Project, Session } from "../api/types";
 
-export type SettingsTab = "terminal" | "agents" | "about";
+export type SettingsTab = "terminal" | "shortcuts" | "agents" | "about";
 
 export type DialogRequest =
   | { kind: "import-project" }
@@ -15,7 +15,8 @@ export type DialogRequest =
   | { kind: "delete-session"; session: Session }
   | { kind: "settings"; tab: SettingsTab }
   | { kind: "edit-profile"; profile: AgentProfile | null; preset: Preset | null }
-  | { kind: "delete-profile"; profile: AgentProfile };
+  | { kind: "delete-profile"; profile: AgentProfile }
+  | { kind: "palette" };
 
 export type OpenDialog = DialogRequest & { key: number };
 

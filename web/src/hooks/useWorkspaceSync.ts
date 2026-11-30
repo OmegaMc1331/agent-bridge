@@ -2,43 +2,62 @@ import { useEffect } from "react";
 
 import { api, authToken } from "../api/client";
 import { useApp } from "../stores/app";
+import { WorkspaceSync } from "../stores/sync";
 
-const DELAY = 400;
+const CONFLICT_NOTICE_INTERVAL = 10_000;
+
+let active: WorkspaceSync | null = null;
+
+export function workspaceAnnounced(revision: number): void {
+  active?.announce(revision);
+}
 
 export function useWorkspaceSync(enabled: boolean): void {
   useEffect(() => {
     if (!enabled) return;
-    let timer: ReturnType<typeof setTimeout> | null = null;
-    let revision = useApp.getState().workspaceRevision;
-    const save = () => {
-      timer = null;
-      api.workspace.put(useApp.getState().workspace).catch(() => undefined);
-    };
+    let noticeAt = 0;
+    const sync = new WorkspaceSync(
+      {
+        workspace: () => useApp.getState().workspace,
+        edits: () => useApp.getState().localEdits,
+        adopt: (workspace) => useApp.getState().adoptWorkspace(workspace),
+        confirm: (revision) => useApp.getState().confirmWorkspace(revision),
+        conflict: () => {
+          const now = Date.now();
+          if (now - noticeAt < CONFLICT_NOTICE_INTERVAL) return;
+          noticeAt = now;
+          useApp
+            .getState()
+            .notify("The workspace was changed in another window. This window now shows that version.");
+        },
+      },
+      { get: api.workspace.get, put: api.workspace.put },
+    );
+    active = sync;
+    let edits = useApp.getState().localEdits;
     const unsubscribe = useApp.subscribe((state) => {
-      if (state.workspaceRevision === revision) return;
-      revision = state.workspaceRevision;
-      if (timer) clearTimeout(timer);
-      timer = setTimeout(save, DELAY);
+      if (state.localEdits === edits) return;
+      edits = state.localEdits;
+      sync.changed();
     });
     const flush = () => {
-      if (!timer) return;
-      clearTimeout(timer);
-      timer = null;
+      const workspace = sync.takePending();
       const token = authToken();
-      if (!token) return;
+      if (!workspace || !token) return;
       void fetch("/api/v1/workspace", {
         method: "PUT",
         keepalive: true,
         credentials: "omit",
         headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-        body: JSON.stringify(useApp.getState().workspace),
+        body: JSON.stringify(workspace),
       }).catch(() => undefined);
     };
     window.addEventListener("pagehide", flush);
     return () => {
       window.removeEventListener("pagehide", flush);
       unsubscribe();
-      if (timer) save();
+      void sync.flush().finally(() => sync.stop());
+      if (active === sync) active = null;
     };
   }, [enabled]);
 }

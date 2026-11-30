@@ -1,6 +1,7 @@
 import { api } from "../api/client";
 import { DeleteProfileDialog, ProfileEditorDialog } from "../features/agents/ProfileEditor";
 import { SettingsDialog } from "../features/agents/SettingsDialog";
+import { CommandPalette } from "../features/commands/Palette";
 import {
   CloneProjectDialog,
   ImportProjectDialog,
@@ -73,5 +74,7 @@ function DialogFor({ dialog, onClose }: { dialog: OpenDialog; onClose: () => voi
       return <ProfileEditorDialog profile={dialog.profile} preset={dialog.preset} onClose={onClose} />;
     case "delete-profile":
       return <DeleteProfileDialog profile={dialog.profile} onClose={onClose} />;
+    case "palette":
+      return <CommandPalette onClose={onClose} />;
   }
 }

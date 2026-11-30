@@ -56,6 +56,7 @@ export class TerminalConnection {
   private skipping = false;
   private resyncRequested = false;
   private requestedSize: { cols: number; rows: number } | null = null;
+  private visible: boolean | null = null;
   private state: ConnectionState;
 
   constructor(
@@ -123,6 +124,12 @@ export class TerminalConnection {
     this.sendText({ type: "take_control" });
   }
 
+  setVisible(visible: boolean): void {
+    if (this.visible === visible) return;
+    this.visible = visible;
+    if (this.state.phase === "live") this.sendText({ type: "visibility", visible });
+  }
+
   requestResize(cols: number, rows: number): void {
     if (!this.state.controller || this.state.phase !== "live") return;
     if (cols < 2 || rows < 1) return;
@@ -185,6 +192,7 @@ export class TerminalConnection {
     switch (message.type) {
       case "attached":
         this.attempt = 0;
+        if (this.visible !== null) this.sendText({ type: "visibility", visible: this.visible });
         this.update({
           phase: "live",
           controller: message.controller,

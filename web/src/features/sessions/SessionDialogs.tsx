@@ -267,10 +267,10 @@ export function StopSessionDialog({
 }) {
   const [busy, setBusy] = useState(false);
   const [dontAsk, setDontAsk] = useState(false);
-  const setPreferences = useApp((state) => state.setPreferences);
+  const updatePreferences = useApp((state) => state.updatePreferences);
   const submit = async () => {
     setBusy(true);
-    if (dontAsk) setPreferences({ confirm_before_stop: false });
+    if (dontAsk) void updatePreferences({ confirm_before_stop: false });
     await (restart ? restartSession(session) : stopSession(session));
     setBusy(false);
     onClose();

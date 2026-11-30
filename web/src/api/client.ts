@@ -3,11 +3,15 @@ import type {
   Availability,
   DaemonStatus,
   DirectoryListing,
+  Layout,
+  Preferences,
+  PreferencesPatch,
   Preset,
   ProfileInput,
   Project,
+  SavedLayout,
   Session,
-  WorkspaceState,
+  Workspace,
 } from "./types";
 
 export class ApiError extends Error {
@@ -105,6 +109,9 @@ export const api = {
       request<Project>("POST", "/projects/clone", { url, parent, name }),
     rename: (projectId: string, name: string) =>
       request<Project>("PATCH", `/projects/${id(projectId)}`, { name }),
+    setFavorite: (projectId: string, favorite: boolean) =>
+      request<Project>("PATCH", `/projects/${id(projectId)}`, { favorite }),
+    reorder: (ids: string[]) => request<null>("PUT", "/projects/order", { ids }),
     remove: (projectId: string, stopSessions: boolean) =>
       request<null>("DELETE", `/projects/${id(projectId)}${stopSessions ? "?stop_sessions=true" : ""}`),
   },
@@ -132,7 +139,10 @@ export const api = {
     rename: (sessionId: string, name: string) =>
       request<Session>("PATCH", `/sessions/${id(sessionId)}`, { name }),
     remove: (sessionId: string) => request<null>("DELETE", `/sessions/${id(sessionId)}`),
+    reorder: (projectId: string, ids: string[]) =>
+      request<Session[]>("PUT", `/projects/${id(projectId)}/sessions/order`, { ids }),
     stop: (sessionId: string) => request<Session>("POST", `/sessions/${id(sessionId)}/stop`),
+    seen: (sessionId: string) => request<null>("POST", `/sessions/${id(sessionId)}/seen`),
     restart: (sessionId: string, size?: { cols: number; rows: number }) =>
       request<Session>(
         "POST",
@@ -141,8 +151,21 @@ export const api = {
   },
 
   workspace: {
-    get: () => request<WorkspaceState>("GET", "/workspace"),
-    put: (state: WorkspaceState) => request<WorkspaceState>("PUT", "/workspace", state),
+    get: () => request<Workspace>("GET", "/workspace"),
+    put: (workspace: Workspace) => request<Workspace>("PUT", "/workspace", workspace),
+  },
+
+  preferences: {
+    get: () => request<Preferences>("GET", "/preferences"),
+    patch: (patch: PreferencesPatch) => request<Preferences>("PATCH", "/preferences", patch),
+  },
+
+  layouts: {
+    list: () => request<SavedLayout[]>("GET", "/layouts"),
+    create: (name: string, layout: Layout) => request<SavedLayout>("POST", "/layouts", { name, layout }),
+    update: (layoutId: string, change: { name?: string; layout?: Layout }) =>
+      request<SavedLayout>("PATCH", `/layouts/${id(layoutId)}`, change),
+    remove: (layoutId: string) => request<null>("DELETE", `/layouts/${id(layoutId)}`),
   },
 
   directories: (path?: string) =>

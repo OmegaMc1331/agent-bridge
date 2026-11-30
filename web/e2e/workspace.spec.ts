@@ -169,9 +169,9 @@ test("a second tab watches read-only until it takes control", async () => {
 test("layouts split the workspace and survive a reload", async () => {
   await page.getByRole("radio", { name: "Split layout" }).click();
   await expect(page.getByTestId("workspace")).toHaveAttribute("data-layout", "split");
-  await expect(page.getByTestId("pane")).toHaveCount(2);
+  await expect(page.getByTestId("group")).toHaveCount(2);
   await page.getByRole("radio", { name: "Quad layout" }).click();
-  await expect(page.getByTestId("pane")).toHaveCount(4);
+  await expect(page.getByTestId("group")).toHaveCount(4);
   await page.getByRole("radio", { name: "Split layout" }).click();
   await page.waitForTimeout(800);
   await page.reload();

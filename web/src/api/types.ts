@@ -22,6 +22,8 @@ export interface Project {
   name: string;
   path: string;
   remote_url: string | null;
+  position: number;
+  favorite: boolean;
   created_at: number;
   updated_at: number;
   git: GitInfo;
@@ -89,40 +91,112 @@ export interface Session {
   exit_code: number | null;
   exit_signal: string | null;
   process_id: number | null;
+  position: number;
   created_at: number;
   updated_at: number;
   live: LiveInfo | null;
+  unread: boolean;
 }
 
-export type Layout = "single" | "split" | "quad";
+export type Direction = "horizontal" | "vertical";
+
+export interface GroupNode {
+  type: "group";
+  id: string;
+  tabs: string[];
+  active: string | null;
+}
+
+export interface SplitNode {
+  type: "split";
+  id: string;
+  direction: Direction;
+  ratio: number;
+  children: [LayoutNode, LayoutNode];
+}
+
+export type LayoutNode = GroupNode | SplitNode;
+
+export interface Layout {
+  root: LayoutNode;
+  focused_group: string | null;
+  maximized_group: string | null;
+}
+
+export interface Workspace {
+  revision: number;
+  layout: Layout;
+  selected_project: string | null;
+  collapsed_projects: string[];
+  recent_sessions: string[];
+}
+
+export interface SavedLayout {
+  id: string;
+  name: string;
+  layout: Layout;
+  created_at: number;
+  updated_at: number;
+}
 
 export type CursorStyle = "block" | "bar" | "underline";
 
+export type ThemeName =
+  "agent-bridge-dark" | "agent-bridge-light" | "one-dark" | "nord" | "tokyo-night" | "monochrome";
+
+export interface TerminalPreferences {
+  font_size: number;
+  font_family: string;
+  line_height: number;
+  letter_spacing: number;
+  cursor_style: CursorStyle;
+  cursor_blink: boolean;
+  theme: ThemeName;
+  scrollback_lines: number;
+}
+
 export interface Preferences {
-  terminal_font_size: number;
-  terminal_line_height: number;
-  terminal_cursor_style: CursorStyle;
-  terminal_cursor_blink: boolean;
-  terminal_scrollback: number;
+  terminal: TerminalPreferences;
   confirm_before_stop: boolean;
+  shortcuts: Record<string, string>;
 }
 
-export interface PaneSizes {
-  split: number;
-  quad_columns: number;
-  quad_rows: number;
-}
+export type PreferencesPatch = {
+  terminal?: { [K in keyof TerminalPreferences]?: TerminalPreferences[K] | null } | null;
+  confirm_before_stop?: boolean | null;
+  shortcuts?: Record<string, string | null> | null;
+};
 
-export interface WorkspaceState {
-  selected_project: string | null;
-  selected_session: string | null;
-  layout: Layout;
-  panes: (string | null)[];
-  pane_sizes: PaneSizes;
-  maximized_pane: number | null;
-  collapsed_projects: string[];
-  preferences: Preferences;
-}
+export const SCROLLBACK_CHOICES = [2000, 5000, 10000, 25000] as const;
+
+export const DEFAULT_TERMINAL_PREFERENCES: TerminalPreferences = {
+  font_size: 13,
+  font_family: "",
+  line_height: 1.2,
+  letter_spacing: 0,
+  cursor_style: "block",
+  cursor_blink: true,
+  theme: "agent-bridge-dark",
+  scrollback_lines: 5000,
+};
+
+export const DEFAULT_PREFERENCES: Preferences = {
+  terminal: DEFAULT_TERMINAL_PREFERENCES,
+  confirm_before_stop: true,
+  shortcuts: {},
+};
+
+export const DEFAULT_WORKSPACE: Workspace = {
+  revision: 0,
+  layout: {
+    root: { type: "group", id: "group-1", tabs: [], active: null },
+    focused_group: "group-1",
+    maximized_group: null,
+  },
+  selected_project: null,
+  collapsed_projects: [],
+  recent_sessions: [],
+};
 
 export interface DaemonStatus {
   version: string;
@@ -157,28 +231,12 @@ export type ServerEvent =
   | { type: "hello"; version: string }
   | { type: "session_updated"; session: Session }
   | { type: "session_deleted"; id: string }
+  | { type: "session_activity"; id: string; unread: boolean }
   | { type: "projects_changed" }
   | { type: "profiles_changed" }
+  | { type: "workspace_changed"; revision: number }
+  | { type: "preferences_changed"; preferences: Preferences }
+  | { type: "layouts_changed" }
   | { type: "shutdown" }
   | { type: "resync" }
   | { type: "pong" };
-
-export const DEFAULT_PREFERENCES: Preferences = {
-  terminal_font_size: 13,
-  terminal_line_height: 12,
-  terminal_cursor_style: "block",
-  terminal_cursor_blink: true,
-  terminal_scrollback: 5000,
-  confirm_before_stop: true,
-};
-
-export const DEFAULT_WORKSPACE: WorkspaceState = {
-  selected_project: null,
-  selected_session: null,
-  layout: "single",
-  panes: [null],
-  pane_sizes: { split: 0.5, quad_columns: 0.5, quad_rows: 0.5 },
-  maximized_pane: null,
-  collapsed_projects: [],
-  preferences: DEFAULT_PREFERENCES,
-};

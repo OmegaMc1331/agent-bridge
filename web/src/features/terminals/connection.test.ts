@@ -239,6 +239,27 @@ describe("TerminalConnection", () => {
     expect(connection.snapshot.phase).toBe("live");
   });
 
+  it("tells the daemon whether it is on screen, again after reconnecting", () => {
+    vi.useFakeTimers();
+    const { socket, connection } = setup();
+    connection.setVisible(true);
+    expect(socket.texts()).toEqual([]);
+    attach(socket, true);
+    expect(socket.texts()).toEqual([{ type: "visibility", visible: true }]);
+    connection.setVisible(false);
+    connection.setVisible(false);
+    expect(socket.texts()).toEqual([
+      { type: "visibility", visible: true },
+      { type: "visibility", visible: false },
+    ]);
+    socket.close();
+    vi.advanceTimersByTime(250);
+    const second = FakeSocket.created[1];
+    second?.open();
+    if (second) attach(second, false);
+    expect(second?.texts()).toEqual([{ type: "visibility", visible: false }]);
+  });
+
   it("closes its socket when disposed", () => {
     const { socket, connection } = setup();
     connection.dispose();

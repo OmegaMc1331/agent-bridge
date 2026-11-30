@@ -39,14 +39,14 @@ export async function deleteSession(session: Session): Promise<void> {
 export const sessionActions = {
   rename: (session: Session) => openDialog({ kind: "rename-session", session }),
   stop: (session: Session) => {
-    if (useApp.getState().workspace.preferences.confirm_before_stop) {
+    if (useApp.getState().preferences.confirm_before_stop) {
       openDialog({ kind: "stop-session", session, restart: false });
     } else {
       void stopSession(session);
     }
   },
   restart: (session: Session) => {
-    if (isActive(session.status) && useApp.getState().workspace.preferences.confirm_before_stop) {
+    if (isActive(session.status) && useApp.getState().preferences.confirm_before_stop) {
       openDialog({ kind: "stop-session", session, restart: true });
     } else {
       void restartSession(session);

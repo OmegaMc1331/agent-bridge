@@ -1,0 +1,265 @@
+import { FitAddon } from "@xterm/addon-fit";
+import { Unicode11Addon } from "@xterm/addon-unicode11";
+import { WebglAddon } from "@xterm/addon-webgl";
+import { type ITerminalOptions, Terminal } from "@xterm/xterm";
+
+import type { TerminalPreferences } from "../../api/types";
+import { DEFAULT_TERMINAL_PREFERENCES } from "../../api/types";
+import { type ConnectionState, TerminalConnection } from "./connection";
+import { TERMINAL_FONT, themeFor } from "./theme";
+
+export const MAX_HIDDEN_TERMINALS = 6;
+const MIN_COLS = 20;
+const MIN_ROWS = 5;
+const HINT_DURATION = 2500;
+
+export interface ViewState {
+  connection: ConnectionState | null;
+  hint: boolean;
+  renderer: "webgl" | "dom";
+}
+
+let preferences: () => TerminalPreferences = () => DEFAULT_TERMINAL_PREFERENCES;
+
+export function terminalOptions(terminal: TerminalPreferences): ITerminalOptions {
+  return {
+    fontFamily: terminal.font_family ? `${terminal.font_family}, ${TERMINAL_FONT}` : TERMINAL_FONT,
+    fontSize: terminal.font_size,
+    lineHeight: terminal.line_height,
+    letterSpacing: terminal.letter_spacing,
+    cursorStyle: terminal.cursor_style,
+    cursorBlink: terminal.cursor_blink,
+    scrollback: terminal.scrollback_lines,
+    theme: themeFor(terminal.theme).terminal,
+  };
+}
+
+export class TerminalHandle {
+  readonly sessionId: string;
+  readonly element: HTMLDivElement;
+  private term: Terminal | null = null;
+  private fitAddon: FitAddon | null = null;
+  private connection: TerminalConnection | null = null;
+  private readonly listeners = new Set<(state: ViewState) => void>();
+  private readonly initial: { cols: number; rows: number };
+  private hintTimer: ReturnType<typeof setTimeout> | null = null;
+  private disposed = false;
+  private visible = false;
+  private view: ViewState = { connection: null, hint: false, renderer: "webgl" };
+  lastShown = 0;
+
+  constructor(sessionId: string, size: { cols: number; rows: number }) {
+    this.sessionId = sessionId;
+    this.initial = size;
+    this.element = document.createElement("div");
+    this.element.className = "terminal-surface h-full w-full";
+  }
+
+  get state(): ViewState {
+    return this.view;
+  }
+
+  get mounted(): boolean {
+    return this.element.isConnected;
+  }
+
+  get terminal(): Terminal | null {
+    return this.term;
+  }
+
+  subscribe(listener: (state: ViewState) => void): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  mount(host: HTMLElement): void {
+    if (this.disposed) return;
+    if (this.element.parentElement !== host) host.appendChild(this.element);
+    this.lastShown = Date.now();
+    if (!this.term) this.create();
+  }
+
+  unmount(host: HTMLElement): void {
+    if (this.element.parentElement === host) this.element.remove();
+    this.setVisible(false);
+    this.lastShown = Date.now();
+    registry.trim();
+  }
+
+  setVisible(visible: boolean): void {
+    if (this.visible === visible) return;
+    this.visible = visible;
+    this.connection?.setVisible(visible);
+  }
+
+  fit(): void {
+    const term = this.term;
+    const fit = this.fitAddon;
+    const connection = this.connection;
+    if (!term || !fit || !connection || !this.mounted) return;
+    if (this.element.clientWidth === 0 || this.element.clientHeight === 0) return;
+    if (!connection.snapshot.controller) return;
+    const dimensions = fit.proposeDimensions();
+    if (!dimensions || !Number.isFinite(dimensions.cols) || !Number.isFinite(dimensions.rows)) return;
+    connection.requestResize(Math.max(MIN_COLS, dimensions.cols), Math.max(MIN_ROWS, dimensions.rows));
+  }
+
+  focus(): void {
+    this.term?.focus();
+  }
+
+  hasFocus(): boolean {
+    const textarea = this.term?.textarea;
+    return textarea !== undefined && document.activeElement === textarea;
+  }
+
+  takeControl(): void {
+    this.connection?.takeControl();
+  }
+
+  reconnect(): void {
+    this.connection?.reconnect();
+  }
+
+  apply(terminal: TerminalPreferences): void {
+    const term = this.term;
+    if (!term) return;
+    const options = terminalOptions(terminal);
+    for (const [key, value] of Object.entries(options)) {
+      const name = key as keyof ITerminalOptions;
+      if (JSON.stringify(term.options[name]) !== JSON.stringify(value)) {
+        Object.assign(term.options, { [name]: value });
+      }
+    }
+  }
+
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    if (this.hintTimer) clearTimeout(this.hintTimer);
+    this.connection?.dispose();
+    this.connection = null;
+    this.term?.dispose();
+    this.term = null;
+    this.fitAddon = null;
+    this.element.remove();
+    this.listeners.clear();
+  }
+
+  private emit(patch: Partial<ViewState>): void {
+    this.view = { ...this.view, ...patch };
+    for (const listener of this.listeners) listener(this.view);
+  }
+
+  private showHint(): void {
+    this.emit({ hint: true });
+    if (this.hintTimer) clearTimeout(this.hintTimer);
+    this.hintTimer = setTimeout(() => this.emit({ hint: false }), HINT_DURATION);
+  }
+
+  private create(): void {
+    const term = new Terminal({
+      ...terminalOptions(preferences()),
+      cols: this.initial.cols,
+      rows: this.initial.rows,
+      allowProposedApi: true,
+      macOptionIsMeta: true,
+      drawBoldTextInBrightColors: false,
+      allowTransparency: false,
+      scrollOnUserInput: true,
+    });
+    const fit = new FitAddon();
+    term.loadAddon(fit);
+    term.loadAddon(new Unicode11Addon());
+    term.unicode.activeVersion = "11";
+    term.open(this.element);
+    try {
+      const webgl = new WebglAddon();
+      webgl.onContextLoss(() => {
+        webgl.dispose();
+        this.emit({ renderer: "dom" });
+      });
+      term.loadAddon(webgl);
+    } catch {
+      this.view = { ...this.view, renderer: "dom" };
+    }
+    const connection = new TerminalConnection(this.sessionId, term, (next) =>
+      this.emit({ connection: next }),
+    );
+    connection.setVisible(this.visible);
+    term.attachCustomKeyEventHandler((event) => {
+      if (event.type !== "keydown") return true;
+      const copy =
+        (event.ctrlKey && event.shiftKey && event.code === "KeyC") ||
+        (event.metaKey && event.code === "KeyC");
+      if (copy && term.hasSelection()) {
+        void navigator.clipboard?.writeText(term.getSelection()).catch(() => undefined);
+        return false;
+      }
+      const live = connection.snapshot.phase === "live";
+      if (live && !connection.snapshot.controller && !event.metaKey && event.key.length > 0) this.showHint();
+      return true;
+    });
+    term.onData((input) => connection.sendInput(input));
+    term.onBinary((input) => connection.sendBinary(input));
+    this.term = term;
+    this.fitAddon = fit;
+    this.connection = connection;
+    connection.start();
+  }
+}
+
+class Registry {
+  private readonly handles = new Map<string, TerminalHandle>();
+
+  acquire(sessionId: string, size: { cols: number; rows: number }): TerminalHandle {
+    let handle = this.handles.get(sessionId);
+    if (!handle) {
+      handle = new TerminalHandle(sessionId, size);
+      this.handles.set(sessionId, handle);
+    }
+    return handle;
+  }
+
+  get(sessionId: string): TerminalHandle | undefined {
+    return this.handles.get(sessionId);
+  }
+
+  retain(open: ReadonlySet<string>): void {
+    for (const [sessionId, handle] of this.handles) {
+      if (!open.has(sessionId)) {
+        handle.dispose();
+        this.handles.delete(sessionId);
+      }
+    }
+  }
+
+  trim(): void {
+    const hidden = [...this.handles.values()]
+      .filter((handle) => !handle.mounted && handle.terminal !== null)
+      .sort((a, b) => a.lastShown - b.lastShown);
+    for (const handle of hidden.slice(0, Math.max(0, hidden.length - MAX_HIDDEN_TERMINALS))) {
+      handle.dispose();
+      this.handles.delete(handle.sessionId);
+    }
+  }
+
+  setPreferenceSource(source: () => TerminalPreferences): void {
+    preferences = source;
+  }
+
+  applyPreferences(terminal: TerminalPreferences): void {
+    for (const handle of this.handles.values()) handle.apply(terminal);
+  }
+
+  get size(): number {
+    return this.handles.size;
+  }
+
+  disposeAll(): void {
+    for (const handle of this.handles.values()) handle.dispose();
+    this.handles.clear();
+  }
+}
+
+export const registry = new Registry();

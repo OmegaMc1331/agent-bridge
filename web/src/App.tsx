@@ -5,6 +5,7 @@ import { Sidebar } from "./features/projects/Sidebar";
 import { Toolbar, Workspace } from "./features/terminals/Workspace";
 import { useBoot } from "./hooks/useBoot";
 import { useEventStream } from "./hooks/useEventStream";
+import { useShortcuts } from "./hooks/useShortcuts";
 import { useWorkspaceSync } from "./hooks/useWorkspaceSync";
 import { useApp } from "./stores/app";
 
@@ -14,6 +15,7 @@ export function App() {
   const live = phase.kind === "ready" || phase.kind === "stopped";
   useEventStream(live);
   useWorkspaceSync(live);
+  useShortcuts(phase.kind === "ready");
 
   switch (phase.kind) {
     case "booting":

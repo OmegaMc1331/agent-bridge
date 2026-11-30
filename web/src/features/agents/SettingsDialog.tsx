@@ -3,15 +3,17 @@ import { type ReactNode, useEffect, useState } from "react";
 
 import { api } from "../../api/client";
 import { storeToken } from "../../api/auth";
-import type { CursorStyle, Preferences } from "../../api/types";
 import { Button, IconButton } from "../../components/Button";
 import { Dialog } from "../../components/Dialog";
 import { Code } from "../../components/Field";
 import { useApp } from "../../stores/app";
 import { type SettingsTab, openDialog, useDialogs } from "../../stores/dialogs";
+import { ShortcutSettings } from "../settings/ShortcutSettings";
+import { TerminalSettings } from "../settings/TerminalSettings";
 
 const TABS: { id: SettingsTab; label: string }[] = [
   { id: "terminal", label: "Terminal" },
+  { id: "shortcuts", label: "Shortcuts" },
   { id: "agents", label: "Agents" },
   { id: "about", label: "About" },
 ];
@@ -20,8 +22,8 @@ export function SettingsDialog({ tab: initial, onClose }: { tab: SettingsTab; on
   const [tab, setTab] = useState<SettingsTab>(initial);
   return (
     <Dialog title="Settings" onClose={onClose} width="lg" footer={<Button onClick={onClose}>Done</Button>}>
-      <div className="flex min-h-96 gap-5">
-        <nav aria-label="Settings sections" className="flex w-32 shrink-0 flex-col gap-0.5">
+      <div className="-my-4 flex h-[min(37rem,calc(85vh-9rem))] gap-5">
+        <nav aria-label="Settings sections" className="flex w-32 shrink-0 flex-col gap-0.5 py-4">
           {TABS.map((item) => (
             <button
               key={item.id}
@@ -36,111 +38,19 @@ export function SettingsDialog({ tab: initial, onClose }: { tab: SettingsTab; on
             </button>
           ))}
         </nav>
-        <div className="min-w-0 flex-1">
-          {tab === "terminal" ? <TerminalSettings /> : tab === "agents" ? <AgentSettings /> : <About />}
+        <div className="-mr-5 min-w-0 flex-1 overflow-y-auto py-4 pr-5">
+          {tab === "terminal" ? (
+            <TerminalSettings />
+          ) : tab === "shortcuts" ? (
+            <ShortcutSettings />
+          ) : tab === "agents" ? (
+            <AgentSettings />
+          ) : (
+            <About />
+          )}
         </div>
       </div>
     </Dialog>
-  );
-}
-
-function Row({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
-  return (
-    <div className="flex items-center justify-between gap-4 border-b border-line py-3 last:border-b-0">
-      <div>
-        <p className="text-sm text-ink">{label}</p>
-        {hint ? <p className="text-xs text-ink-faint">{hint}</p> : null}
-      </div>
-      {children}
-    </div>
-  );
-}
-
-const selectClass =
-  "h-8 rounded-md border border-line-strong bg-canvas px-2 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-accent/40";
-
-function TerminalSettings() {
-  const preferences = useApp((state) => state.workspace.preferences);
-  const setPreferences = useApp((state) => state.setPreferences);
-  const update = <K extends keyof Preferences>(key: K, value: Preferences[K]) =>
-    setPreferences({ [key]: value });
-  return (
-    <div>
-      <Row label="Font size">
-        <select
-          aria-label="Font size"
-          className={selectClass}
-          value={preferences.terminal_font_size}
-          onChange={(event) => update("terminal_font_size", Number(event.target.value))}
-        >
-          {[10, 11, 12, 13, 14, 15, 16, 18, 20, 22, 24].map((size) => (
-            <option key={size} value={size}>
-              {size} px
-            </option>
-          ))}
-        </select>
-      </Row>
-      <Row label="Line height">
-        <select
-          aria-label="Line height"
-          className={selectClass}
-          value={preferences.terminal_line_height}
-          onChange={(event) => update("terminal_line_height", Number(event.target.value))}
-        >
-          {[10, 11, 12, 13, 14, 15, 16].map((value) => (
-            <option key={value} value={value}>
-              {(value / 10).toFixed(1)}
-            </option>
-          ))}
-        </select>
-      </Row>
-      <Row label="Cursor">
-        <div className="flex items-center gap-3">
-          <select
-            aria-label="Cursor style"
-            className={selectClass}
-            value={preferences.terminal_cursor_style}
-            onChange={(event) => update("terminal_cursor_style", event.target.value as CursorStyle)}
-          >
-            <option value="block">Block</option>
-            <option value="bar">Bar</option>
-            <option value="underline">Underline</option>
-          </select>
-          <label className="flex items-center gap-1.5 text-sm text-ink-muted">
-            <input
-              type="checkbox"
-              checked={preferences.terminal_cursor_blink}
-              onChange={(event) => update("terminal_cursor_blink", event.target.checked)}
-              className="accent-[var(--color-accent)]"
-            />
-            Blink
-          </label>
-        </div>
-      </Row>
-      <Row label="Scrollback" hint="Lines kept in each open terminal in this browser.">
-        <select
-          aria-label="Scrollback"
-          className={selectClass}
-          value={preferences.terminal_scrollback}
-          onChange={(event) => update("terminal_scrollback", Number(event.target.value))}
-        >
-          {[1000, 5000, 10000, 25000, 50000].map((lines) => (
-            <option key={lines} value={lines}>
-              {lines.toLocaleString("en-US")} lines
-            </option>
-          ))}
-        </select>
-      </Row>
-      <Row label="Confirm before stopping" hint="Ask before ending or restarting a running agent.">
-        <input
-          type="checkbox"
-          aria-label="Confirm before stopping"
-          checked={preferences.confirm_before_stop}
-          onChange={(event) => update("confirm_before_stop", event.target.checked)}
-          className="size-4 accent-[var(--color-accent)]"
-        />
-      </Row>
-    </div>
   );
 }
 
