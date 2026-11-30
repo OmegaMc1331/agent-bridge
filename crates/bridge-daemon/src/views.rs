@@ -109,6 +109,7 @@ pub struct ProfileView {
     #[serde(flatten)]
     pub profile: AgentProfile,
     pub availability: Availability,
+    pub inherited_overrides: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -147,9 +148,16 @@ impl Availability {
 impl ProfileView {
     pub fn new(profile: AgentProfile, cwd: &Path) -> Self {
         let availability = Availability::check(&LaunchConfiguration::from_profile(&profile), cwd);
+        let inherited_overrides = profile
+            .env
+            .keys()
+            .filter(|name| std::env::var_os(name).is_some())
+            .cloned()
+            .collect();
         Self {
             profile,
             availability,
+            inherited_overrides,
         }
     }
 }

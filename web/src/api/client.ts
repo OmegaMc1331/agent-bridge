@@ -154,8 +154,10 @@ export const api = {
     update: (profileId: string, profile: ProfileInput) =>
       request<AgentProfile>("PUT", `/agents/${id(profileId)}`, profile),
     remove: (profileId: string) => request<null>("DELETE", `/agents/${id(profileId)}`),
-    validate: (command: string, env: Record<string, string>) =>
-      request<Availability>("POST", "/agents/validate", { command, env }),
+    validate: (command: string, env: Record<string, string | null>, profileId?: string) =>
+      request<Availability>("POST", "/agents/validate", { command, env, profile_id: profileId ?? null }),
+    environment: (profileId: string) =>
+      request<{ env: Record<string, string> }>("GET", `/agents/${id(profileId)}/environment`),
   },
 
   sessions: {

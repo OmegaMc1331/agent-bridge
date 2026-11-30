@@ -41,10 +41,11 @@ export interface AgentProfile {
   name: string;
   command: string;
   args: string[];
-  env: Record<string, string>;
+  env: Record<string, null>;
   created_at: number;
   updated_at: number;
   availability: Availability;
+  inherited_overrides: string[];
 }
 
 export interface ProfileInput {
@@ -52,7 +53,7 @@ export interface ProfileInput {
   name: string;
   command: string;
   args: string[];
-  env: Record<string, string>;
+  env: Record<string, string | null>;
 }
 
 export interface Preset {
@@ -67,7 +68,7 @@ export interface LaunchConfiguration {
   profile_name: string;
   command: string;
   args: string[];
-  env: Record<string, string>;
+  env: Record<string, null>;
 }
 
 export interface LiveInfo {

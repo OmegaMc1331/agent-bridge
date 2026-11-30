@@ -39,7 +39,7 @@ impl Default for PtySize {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct SpawnSpec {
     pub program: ResolvedProgram,
     pub args: Vec<String>,
@@ -47,6 +47,27 @@ pub struct SpawnSpec {
     pub env_set: Vec<(String, String)>,
     pub env_remove: Vec<String>,
     pub size: PtySize,
+}
+
+impl std::fmt::Debug for SpawnSpec {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("SpawnSpec")
+            .field("program", &self.program)
+            .field("args", &self.args)
+            .field("cwd", &self.cwd)
+            .field(
+                "env_set",
+                &self
+                    .env_set
+                    .iter()
+                    .map(|(name, _)| (name.as_str(), "<redacted>"))
+                    .collect::<Vec<_>>(),
+            )
+            .field("env_remove", &self.env_remove)
+            .field("size", &self.size)
+            .finish()
+    }
 }
 
 #[derive(Debug, thiserror::Error)]

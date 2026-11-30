@@ -3,7 +3,8 @@ import { describe, expect, it } from "vitest";
 
 import { SignedOutScreen } from "../../app/Screens";
 import { StatusBadge, exitSummary } from "../sessions/status";
-import { parseArguments, parseEnvironment } from "./ProfileEditor";
+import { envRow, environmentInput, rowsFromProfile } from "./EnvironmentEditor";
+import { parseArguments } from "./ProfileEditor";
 
 describe("profile fields", () => {
   it("passes one argument per line verbatim", () => {
@@ -14,10 +15,16 @@ describe("profile fields", () => {
     ]);
   });
 
-  it("parses NAME=value lines and reports invalid ones", () => {
-    expect(parseEnvironment("A=1\n\nB_2=x=y")).toEqual({ env: { A: "1", B_2: "x=y" }, error: null });
-    expect(parseEnvironment("no separator").error).toMatch(/Line 1/);
-    expect(parseEnvironment("1BAD=x").error).toMatch(/not a valid variable name/);
+  it("keeps stored values hidden and reports invalid variables", () => {
+    const stored = rowsFromProfile({ TOKEN: null });
+    expect(stored.map((row) => row.value)).toEqual([null]);
+    expect(environmentInput([...stored, envRow("B_2", "x=y"), envRow("", "")])).toEqual({
+      env: { TOKEN: null, B_2: "x=y" },
+      error: null,
+    });
+    expect(environmentInput([envRow("", "orphan")]).error).toMatch(/Variable 1 needs a name/);
+    expect(environmentInput([envRow("1BAD", "x")]).error).toMatch(/not a valid variable name/);
+    expect(environmentInput([envRow("A", "1"), envRow("A", "2")]).error).toMatch(/listed twice/);
   });
 });
 

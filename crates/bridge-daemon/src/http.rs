@@ -57,6 +57,10 @@ pub fn router(app: Arc<App>) -> Router {
         )
         .route("/api/v1/agents/{id}/validate", post(api::validate_profile))
         .route(
+            "/api/v1/agents/{id}/environment",
+            get(api::profile_environment),
+        )
+        .route(
             "/api/v1/sessions",
             get(api::list_sessions).post(api::create_session),
         )

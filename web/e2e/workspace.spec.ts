@@ -106,9 +106,33 @@ test("a custom agent can be added and validated", async () => {
   await editor.getByRole("button", { name: "Check" }).click();
   await expect(editor.getByText("Found")).toBeVisible();
   await editor.getByLabel("Arguments").fill("lines");
+  await editor.getByRole("button", { name: "Add variable" }).click();
+  await editor.getByLabel("Name of variable 1").fill("AB_E2E_TOKEN");
+  const typed = editor.getByLabel("Value of AB_E2E_TOKEN");
+  await typed.fill("e2e-hidden-value");
+  await expect(typed).toHaveAttribute("type", "password");
   await editor.getByRole("button", { name: "Add agent" }).click();
   await expect(editor).toBeHidden();
   await expect(settings.getByText("Echo fixture")).toBeVisible();
+
+  const listed = await page.evaluate(async (bearer) => {
+    const response = await fetch("/api/v1/agents", { headers: { Authorization: `Bearer ${bearer}` } });
+    return response.text();
+  }, token);
+  expect(listed).toContain("AB_E2E_TOKEN");
+  expect(listed).not.toContain("e2e-hidden-value");
+  await settings.getByRole("button", { name: "Edit Echo fixture" }).click();
+  const edit = page.getByRole("dialog", { name: "Edit Echo fixture" });
+  const stored = edit.getByLabel("Value of AB_E2E_TOKEN");
+  await expect(stored).toHaveValue("");
+  await expect(stored).toHaveAttribute("placeholder", "Stored value, hidden");
+  await edit.getByRole("button", { name: "Show values" }).click();
+  await expect(stored).toHaveValue("e2e-hidden-value");
+  await expect(stored).toHaveAttribute("type", "text");
+  await edit.getByRole("button", { name: "Hide values" }).click();
+  await expect(stored).toHaveAttribute("type", "password");
+  await edit.getByRole("button", { name: "Cancel" }).click();
+  await expect(edit).toBeHidden();
   await settings.getByRole("button", { name: "Done" }).click();
   await expect(settings).toBeHidden();
 });

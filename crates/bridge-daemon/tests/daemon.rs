@@ -1527,3 +1527,112 @@ fn sessions_export_their_history_as_plain_or_styled_text() {
     let after = wait_for_export(&daemon, &token, &id, "kept 000001 output line");
     assert!(after.text.contains("kept 001500 output line"));
 }
+
+#[test]
+fn environment_values_are_write_only_and_still_reach_the_agent() {
+    let daemon = Daemon::start();
+    let token = daemon.browser_token();
+    let command = bridge_fixture::binary_path().to_string_lossy().into_owned();
+    let args = json!(["env", "AB_SECRET", "AB_PUBLIC"]);
+    let inherited_path = std::env::var("PATH").expect("PATH is set");
+    let (status, created) = daemon.call(
+        "POST",
+        "/api/v1/agents",
+        Some(&token),
+        Some(json!({
+            "id": "env-check",
+            "name": "Env check",
+            "command": command,
+            "args": args,
+            "env": {"AB_SECRET": "sk-test-secret", "PATH": inherited_path},
+        })),
+    );
+    assert_eq!(status, 201, "{created}");
+    assert_eq!(created["env"], json!({"AB_SECRET": null, "PATH": null}));
+    assert_eq!(created["inherited_overrides"], json!(["PATH"]));
+    assert!(!created.to_string().contains("sk-test-secret"));
+
+    let (_, listed) = daemon.call("GET", "/api/v1/agents", Some(&token), None);
+    assert!(!listed.to_string().contains("sk-test-secret"));
+    let (status, _) = daemon.call("GET", "/api/v1/agents/env-check/environment", None, None);
+    assert_eq!(status, 401);
+    let (status, revealed) = daemon.call(
+        "GET",
+        "/api/v1/agents/env-check/environment",
+        Some(&token),
+        None,
+    );
+    assert_eq!(status, 200);
+    assert_eq!(revealed["env"]["AB_SECRET"], "sk-test-secret");
+
+    let (status, updated) = daemon.call(
+        "PUT",
+        "/api/v1/agents/env-check",
+        Some(&token),
+        Some(json!({
+            "name": "Env check",
+            "command": command,
+            "args": args,
+            "env": {"AB_SECRET": null, "AB_PUBLIC": "visible"},
+        })),
+    );
+    assert_eq!(status, 200, "{updated}");
+    assert_eq!(
+        updated["env"],
+        json!({"AB_PUBLIC": null, "AB_SECRET": null})
+    );
+    assert_eq!(updated["inherited_overrides"], json!([]));
+    let (_, revealed) = daemon.call(
+        "GET",
+        "/api/v1/agents/env-check/environment",
+        Some(&token),
+        None,
+    );
+    assert_eq!(
+        revealed["env"],
+        json!({"AB_PUBLIC": "visible", "AB_SECRET": "sk-test-secret"})
+    );
+
+    let (status, refused) = daemon.call(
+        "PUT",
+        "/api/v1/agents/env-check",
+        Some(&token),
+        Some(json!({"name": "Env check", "command": command, "env": {"AB_OTHER": null}})),
+    );
+    assert_eq!(status, 422, "{refused}");
+    let (status, checked) = daemon.call(
+        "POST",
+        "/api/v1/agents/validate",
+        Some(&token),
+        Some(json!({"command": command, "profile_id": "env-check", "env": {"AB_SECRET": null}})),
+    );
+    assert_eq!(status, 200, "{checked}");
+    assert_eq!(checked["status"], "available");
+    let (status, _) = daemon.call(
+        "POST",
+        "/api/v1/agents/validate",
+        Some(&token),
+        Some(json!({"command": command, "env": {"AB_SECRET": null}})),
+    );
+    assert_eq!(status, 422);
+
+    let project = import_project(&daemon, &token);
+    let session = create_session(&daemon, &token, &project, "env-check");
+    assert_eq!(
+        session["launch_configuration"]["env"],
+        json!({"AB_PUBLIC": null, "AB_SECRET": null})
+    );
+    assert!(!session.to_string().contains("sk-test-secret"));
+    let id = session["id"].as_str().expect("session id").to_owned();
+    let output = wait_for_export(&daemon, &token, &id, "DONE");
+    assert!(
+        output.text.contains("ENV AB_SECRET=sk-test-secret"),
+        "{}",
+        output.text
+    );
+    assert!(output.text.contains("ENV AB_PUBLIC=visible"));
+    let (_, sessions) = daemon.call("GET", "/api/v1/sessions", Some(&token), None);
+    assert!(!sessions.to_string().contains("sk-test-secret"));
+    let (_, one) = daemon.call("GET", &format!("/api/v1/sessions/{id}"), Some(&token), None);
+    assert!(!one.to_string().contains("sk-test-secret"));
+}

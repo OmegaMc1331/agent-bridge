@@ -7,30 +7,13 @@ import { Button } from "../../components/Button";
 import { Dialog } from "../../components/Dialog";
 import { Callout, Code, TextAreaField, TextField } from "../../components/Field";
 import { useApp } from "../../stores/app";
-
-const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+import { EnvironmentEditor, environmentInput, rowsFromProfile } from "./EnvironmentEditor";
 
 export function parseArguments(text: string): string[] {
   return text
     .split(/\r?\n/)
     .map((line) => line.replace(/\s+$/, ""))
     .filter((line) => line.length > 0);
-}
-
-export function parseEnvironment(text: string): { env: Record<string, string>; error: string | null } {
-  const env: Record<string, string> = {};
-  const lines = text.split(/\r?\n/);
-  for (const [index, raw] of lines.entries()) {
-    const line = raw.trim();
-    if (!line) continue;
-    const separator = line.indexOf("=");
-    if (separator <= 0) return { env, error: `Line ${index + 1}: use NAME=value.` };
-    const name = line.slice(0, separator).trim();
-    if (!ENV_NAME.test(name))
-      return { env, error: `Line ${index + 1}: "${name}" is not a valid variable name.` };
-    env[name] = line.slice(separator + 1);
-  }
-  return { env, error: null };
 }
 
 export function ProfileEditorDialog({
@@ -45,23 +28,19 @@ export function ProfileEditorDialog({
   const [name, setName] = useState(profile?.name ?? preset?.name ?? "");
   const [command, setCommand] = useState(profile?.command ?? preset?.command ?? "");
   const [args, setArgs] = useState((profile?.args ?? []).join("\n"));
-  const [envText, setEnvText] = useState(
-    Object.entries(profile?.env ?? {})
-      .map(([key, value]) => `${key}=${value}`)
-      .join("\n"),
-  );
+  const [envRows, setEnvRows] = useState(() => rowsFromProfile(profile?.env));
   const [check, setCheck] = useState<Availability | null>(profile?.availability ?? null);
   const [checking, setChecking] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const environment = parseEnvironment(envText);
+  const environment = environmentInput(envRows);
   const setProfiles = useApp((state) => state.setProfileList);
 
   const validate = async () => {
     if (!command.trim() || environment.error) return;
     setChecking(true);
     try {
-      setCheck(await api.agents.validate(command.trim(), environment.env));
+      setCheck(await api.agents.validate(command.trim(), environment.env, profile?.id));
       setError(null);
     } catch (failure) {
       setCheck(null);
@@ -164,14 +143,12 @@ export function ProfileEditorDialog({
           onChange={(event) => setArgs(event.target.value)}
           hint="One argument per line, passed exactly as written."
         />
-        <TextAreaField
-          label="Environment variables"
-          value={envText}
-          rows={3}
-          placeholder="NAME=value"
+        <EnvironmentEditor
+          rows={envRows}
+          onChange={setEnvRows}
+          profileId={profile?.id ?? null}
+          inherited={profile?.inherited_overrides ?? []}
           error={environment.error}
-          onChange={(event) => setEnvText(event.target.value)}
-          hint="Added on top of your normal environment. They are stored in plain text, so keep API keys and tokens out: agents read their own credentials."
         />
         <Callout tone="info">
           Agent Bridge starts exactly this command. It never adds flags that skip the agent&apos;s own

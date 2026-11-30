@@ -420,7 +420,7 @@ pub struct ProfileBody {
     #[serde(default)]
     args: Vec<String>,
     #[serde(default)]
-    env: BTreeMap<String, String>,
+    env: BTreeMap<String, Option<String>>,
 }
 
 pub async fn create_profile(
@@ -438,7 +438,7 @@ pub async fn create_profile(
         name,
         command: validate::command(&body.command)?,
         args: validate::args(&body.args)?,
-        env: validate::environment(&body.env)?,
+        env: validate::environment_update(&body.env, &BTreeMap::new())?,
         created_at: now,
         updated_at: now,
     };
@@ -478,7 +478,7 @@ pub async fn update_profile(
     profile.name = validate::display_name("name", &body.name)?;
     profile.command = validate::command(&body.command)?;
     profile.args = validate::args(&body.args)?;
-    profile.env = validate::environment(&body.env)?;
+    profile.env = validate::environment_update(&body.env, &profile.env)?;
     profile.updated_at = now_ms();
     app.database.update_profile(&profile).await?;
     let _ = app.events.send(Event::ProfilesChanged);
@@ -496,20 +496,42 @@ pub async fn delete_profile(
     Ok(StatusCode::NO_CONTENT)
 }
 
+#[derive(Serialize)]
+pub struct EnvironmentView {
+    env: BTreeMap<String, String>,
+}
+
+pub async fn profile_environment(
+    State(app): State<Arc<App>>,
+    UrlPath(id): UrlPath<String>,
+) -> ApiResult<EnvironmentView> {
+    let profile = load_profile(&app, &id).await?;
+    Ok(Json(EnvironmentView { env: profile.env }))
+}
+
 #[derive(Deserialize)]
 pub struct ValidateBody {
     command: String,
     #[serde(default)]
-    env: BTreeMap<String, String>,
+    profile_id: Option<String>,
+    #[serde(default)]
+    env: BTreeMap<String, Option<String>>,
 }
 
-pub async fn validate_command(ApiJson(body): ApiJson<ValidateBody>) -> ApiResult<Availability> {
+pub async fn validate_command(
+    State(app): State<Arc<App>>,
+    ApiJson(body): ApiJson<ValidateBody>,
+) -> ApiResult<Availability> {
+    let stored = match body.profile_id.as_deref() {
+        Some(id) => load_profile(&app, id).await?.env,
+        None => BTreeMap::new(),
+    };
     let config = LaunchConfiguration {
         profile_id: None,
         profile_name: String::new(),
         command: validate::command(&body.command)?,
         args: Vec::new(),
-        env: validate::environment(&body.env)?,
+        env: validate::environment_update(&body.env, &stored)?,
     };
     Ok(Json(Availability::check(&config, &profile_cwd())))
 }

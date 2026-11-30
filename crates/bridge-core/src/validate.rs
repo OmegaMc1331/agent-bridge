@@ -158,6 +158,23 @@ pub fn environment(
     Ok(values.clone())
 }
 
+pub fn environment_update(
+    values: &BTreeMap<String, Option<String>>,
+    stored: &BTreeMap<String, String>,
+) -> Result<BTreeMap<String, String>, ValidationError> {
+    let mut merged = BTreeMap::new();
+    for (name, value) in values {
+        let value = match value {
+            Some(value) => value.clone(),
+            None => stored.get(name).cloned().ok_or_else(|| {
+                ValidationError::new("env", format!("`{name}` has no stored value to keep"))
+            })?,
+        };
+        merged.insert(name.clone(), value);
+    }
+    environment(&merged)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -202,5 +219,28 @@ mod tests {
         let mut env = BTreeMap::new();
         env.insert("1ABC".to_owned(), "x".to_owned());
         assert!(environment(&env).is_err());
+    }
+
+    #[test]
+    fn environment_updates_keep_hidden_values_and_drop_removed_names() {
+        let stored = BTreeMap::from([
+            ("KEEP".to_owned(), "kept".to_owned()),
+            ("DROP".to_owned(), "dropped".to_owned()),
+        ]);
+        let update = BTreeMap::from([
+            ("KEEP".to_owned(), None),
+            ("NEW".to_owned(), Some("fresh".to_owned())),
+        ]);
+        assert_eq!(
+            environment_update(&update, &stored).unwrap(),
+            BTreeMap::from([
+                ("KEEP".to_owned(), "kept".to_owned()),
+                ("NEW".to_owned(), "fresh".to_owned()),
+            ])
+        );
+        let missing = BTreeMap::from([("OTHER".to_owned(), None)]);
+        assert!(environment_update(&missing, &stored).is_err());
+        let invalid = BTreeMap::from([("BAD-NAME".to_owned(), Some("x".to_owned()))]);
+        assert!(environment_update(&invalid, &stored).is_err());
     }
 }
