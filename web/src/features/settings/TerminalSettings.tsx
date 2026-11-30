@@ -192,7 +192,7 @@ export function TerminalSettings() {
       </Row>
       <Row
         label="Scrollback"
-        hint="Lines of history Agent Bridge keeps for each session, in the background service and in this browser. Older lines are dropped. More lines use more memory."
+        hint="Lines of history Agent Bridge keeps for each session, in the background service and in this browser, up to about 8 MiB of text. Older lines are dropped, so this is not a complete record. More lines use more memory."
       >
         <select
           aria-label="Scrollback"
