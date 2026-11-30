@@ -117,7 +117,14 @@ pub async fn serve(options: ServeOptions, ready: impl FnOnce(&Ready) + Send) -> 
         .inspect_err(|error| tracing::debug!(%error, "IPv6 loopback is unavailable"))
         .ok();
 
-    let (supervisor, mut exits) = Supervisor::new(options.runtime);
+    let mut runtime = options.runtime;
+    match database.load_preferences().await {
+        Ok(preferences) => {
+            runtime.limits.scrollback_lines = preferences.terminal.scrollback_lines as usize;
+        }
+        Err(error) => tracing::warn!(%error, "could not read the preferences; using defaults"),
+    }
+    let (supervisor, mut exits) = Supervisor::new(runtime);
     let supervisor = Arc::new(supervisor);
     let (events, _) = broadcast::channel(256);
     let app = Arc::new(App {

@@ -11,7 +11,10 @@ use parking_lot::Mutex;
 use tokio::sync::{mpsc, watch};
 
 use crate::model::{SessionId, now_ms};
-use crate::terminal::{RingRead, Snapshot, TerminalLimits, TerminalSize, TerminalState};
+use crate::terminal::{
+    Export, ExportFormat, ExportScope, RingRead, Snapshot, TerminalLimits, TerminalSize,
+    TerminalState,
+};
 
 pub type ClientId = u64;
 
@@ -248,6 +251,20 @@ impl SessionRuntime {
 
     pub fn screen_text(&self) -> Vec<String> {
         self.terminal.lock().screen_text()
+    }
+
+    pub fn export(&self, scope: ExportScope, format: ExportFormat) -> Export {
+        self.terminal.lock().export(scope, format)
+    }
+
+    pub fn limits(&self) -> TerminalLimits {
+        self.terminal.lock().limits()
+    }
+
+    pub fn set_scrollback(&self, scrollback_lines: usize, history_bytes: usize) {
+        self.terminal
+            .lock()
+            .set_scrollback(scrollback_lines, history_bytes);
     }
 
     pub fn attach(self: &Arc<Self>) -> Attachment {
@@ -562,7 +579,7 @@ impl Drop for Attachment {
 
 #[derive(Debug)]
 pub struct Supervisor {
-    config: RuntimeConfig,
+    config: Mutex<RuntimeConfig>,
     runtimes: Mutex<HashMap<SessionId, Arc<SessionRuntime>>>,
     events: mpsc::UnboundedSender<RuntimeExit>,
     next_instance: AtomicU64,
@@ -572,7 +589,7 @@ impl Supervisor {
     pub fn new(config: RuntimeConfig) -> (Self, mpsc::UnboundedReceiver<RuntimeExit>) {
         let (events, receiver) = mpsc::unbounded_channel();
         let supervisor = Self {
-            config,
+            config: Mutex::new(config),
             runtimes: Mutex::new(HashMap::new()),
             events,
             next_instance: AtomicU64::new(1),
@@ -581,7 +598,18 @@ impl Supervisor {
     }
 
     pub fn config(&self) -> RuntimeConfig {
-        self.config
+        *self.config.lock()
+    }
+
+    pub fn set_scrollback(&self, scrollback_lines: usize) {
+        let history_bytes = {
+            let mut config = self.config.lock();
+            config.limits.scrollback_lines = scrollback_lines;
+            config.limits.history_bytes
+        };
+        for runtime in self.runtimes() {
+            runtime.set_scrollback(scrollback_lines, history_bytes);
+        }
     }
 
     pub fn start(
@@ -589,13 +617,13 @@ impl Supervisor {
         id: SessionId,
         spec: &SpawnSpec,
     ) -> Result<Arc<SessionRuntime>, StartError> {
+        let limits = self.config().limits;
         let mut runtimes = self.runtimes.lock();
         if runtimes.contains_key(&id) {
             return Err(StartError::AlreadyRunning);
         }
         let instance = self.next_instance.fetch_add(1, Ordering::Relaxed);
-        let runtime =
-            SessionRuntime::start(id, instance, spec, self.config.limits, self.events.clone())?;
+        let runtime = SessionRuntime::start(id, instance, spec, limits, self.events.clone())?;
         runtimes.insert(id, Arc::clone(&runtime));
         Ok(runtime)
     }
@@ -631,7 +659,7 @@ impl Supervisor {
     pub async fn stop(&self, id: SessionId) -> bool {
         match self.get(id) {
             Some(runtime) => {
-                runtime.terminate(self.config.stop_grace).await;
+                runtime.terminate(self.config().stop_grace).await;
                 true
             }
             None => false,
@@ -641,7 +669,7 @@ impl Supervisor {
     pub async fn stop_all(&self) {
         let mut tasks = tokio::task::JoinSet::new();
         for runtime in self.runtimes() {
-            tasks.spawn(runtime.terminate(self.config.stop_grace));
+            tasks.spawn(runtime.terminate(self.config().stop_grace));
         }
         while tasks.join_next().await.is_some() {}
     }

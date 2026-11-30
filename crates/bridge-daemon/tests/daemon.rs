@@ -1376,3 +1376,154 @@ fn output_missed_by_hidden_views_stays_unread_until_seen() {
     );
     assert_eq!(status, 404);
 }
+
+struct Fetched {
+    status: u16,
+    text: String,
+    lines: Option<String>,
+    truncated: Option<String>,
+}
+
+fn fetch_text(daemon: &Daemon, path: &str, token: Option<&str>) -> Fetched {
+    let mut request = ureq::http::Request::builder()
+        .method("GET")
+        .uri(daemon.url(path));
+    if let Some(token) = token {
+        request = request.header("Authorization", format!("Bearer {token}"));
+    }
+    let response = daemon
+        .agent()
+        .run(request.body(()).expect("request"))
+        .expect("daemon answers");
+    let header = |name: &str| {
+        response
+            .headers()
+            .get(name)
+            .and_then(|value| value.to_str().ok())
+            .map(str::to_owned)
+    };
+    let lines = header("x-agent-bridge-lines");
+    let truncated = header("x-agent-bridge-truncated");
+    let status = response.status().as_u16();
+    let text = response.into_body().read_to_string().unwrap_or_default();
+    Fetched {
+        status,
+        text,
+        lines,
+        truncated,
+    }
+}
+
+fn wait_for_export(daemon: &Daemon, token: &str, id: &str, needle: &str) -> Fetched {
+    let deadline = Instant::now() + WAIT;
+    loop {
+        let fetched = fetch_text(
+            daemon,
+            &format!("/api/v1/sessions/{id}/export"),
+            Some(token),
+        );
+        if fetched.status == 200 && fetched.text.contains(needle) {
+            return fetched;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the export never contained {needle:?} (status {})",
+            fetched.status
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+#[test]
+fn sessions_export_their_history_as_plain_or_styled_text() {
+    let daemon = Daemon::start();
+    let token = daemon.browser_token();
+    fixture_profile(&daemon, &token, "kept", &["history", "1500", "kept"]);
+    fixture_profile(&daemon, &token, "big", &["history", "3000", "big"]);
+    let project = import_project(&daemon, &token);
+    let session = create_session(&daemon, &token, &project, "kept");
+    let id = session["id"].as_str().expect("session id").to_owned();
+
+    let all = wait_for_export(&daemon, &token, &id, "kept READY");
+    assert!(
+        all.text
+            .starts_with("kept 000001 output line with colour and plain text after it\n"),
+        "{}",
+        &all.text[..all.text.len().min(120)]
+    );
+    assert!(all.text.contains("\nkept 001500 output line"));
+    assert!(!all.text.contains('\u{1b}'));
+    assert_eq!(all.lines, Some(all.text.lines().count().to_string()));
+    assert_eq!(all.truncated.as_deref(), Some("false"));
+
+    let export = |query: &str| {
+        fetch_text(
+            &daemon,
+            &format!("/api/v1/sessions/{id}/export{query}"),
+            Some(&token),
+        )
+    };
+    let styled = export("?format=ansi&scope=all");
+    assert_eq!(styled.status, 200);
+    let first = styled.text.lines().next().unwrap_or_default();
+    assert!(
+        first.starts_with("\u{1b}[0;32mkept 000001")
+            && first.contains("\u{1b}[0;1;34mwith colour\u{1b}[0m and plain text after it"),
+        "{first:?}"
+    );
+    let visible = export("?format=text&scope=visible");
+    assert!(visible.text.lines().count() <= 30);
+    assert!(visible.text.contains("kept READY"));
+    assert!(!visible.text.contains("kept 000001 "));
+
+    assert_eq!(export("?format=html").status, 400);
+    assert_eq!(export("?scope=everything").status, 400);
+    let stranger = fetch_text(&daemon, &format!("/api/v1/sessions/{id}/export"), None);
+    assert_eq!(stranger.status, 401);
+    assert!(stranger.text.is_empty() || !stranger.text.contains("kept"));
+    let missing = fetch_text(
+        &daemon,
+        "/api/v1/sessions/00000000-0000-4000-8000-000000000000/export",
+        Some(&token),
+    );
+    assert_eq!(missing.status, 404);
+
+    let (status, preferences) = daemon.call(
+        "PATCH",
+        "/api/v1/preferences",
+        Some(&token),
+        Some(json!({"terminal": {"scrollback_lines": 2000}})),
+    );
+    assert_eq!(status, 200, "{preferences}");
+    let big = create_session(&daemon, &token, &project, "big");
+    let big_id = big["id"].as_str().expect("session id").to_owned();
+    let trimmed = wait_for_export(&daemon, &token, &big_id, "big READY");
+    assert_eq!(trimmed.truncated.as_deref(), Some("true"));
+    assert!(!trimmed.text.contains("big 000001 "));
+    assert!(trimmed.text.contains("\nbig 003000 output line"));
+    let kept_lines = trimmed.text.lines().count();
+    assert!(
+        (2_000..=2_031).contains(&kept_lines),
+        "{kept_lines} lines kept"
+    );
+
+    let (status, stopped) = daemon.call(
+        "POST",
+        &format!("/api/v1/sessions/{id}/stop"),
+        Some(&token),
+        None,
+    );
+    assert_eq!(status, 200, "{stopped}");
+    let deadline = Instant::now() + WAIT;
+    loop {
+        let (_, current) =
+            daemon.call("GET", &format!("/api/v1/sessions/{id}"), Some(&token), None);
+        if current["status"] == "exited" {
+            break;
+        }
+        assert!(Instant::now() < deadline, "the session never exited");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    let after = wait_for_export(&daemon, &token, &id, "kept 000001 output line");
+    assert!(after.text.contains("kept 001500 output line"));
+}

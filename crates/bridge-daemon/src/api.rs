@@ -5,11 +5,15 @@ use std::sync::Arc;
 use axum::Extension;
 use axum::Json;
 use axum::extract::{Path as UrlPath, Query, State};
-use axum::http::StatusCode;
+use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE};
+use axum::http::{HeaderName, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use bridge_core::model::{AgentProfile, LaunchConfiguration, Project, Session, now_ms};
+use bridge_core::preferences::SCROLLBACK_CHOICES;
 use bridge_core::presets::PRESETS;
-use bridge_core::terminal::TerminalSize;
+use bridge_core::terminal::{
+    ExportFormat, ExportScope, HISTORY_BYTES, TerminalLimits, TerminalSize, TerminalState,
+};
 use bridge_core::validate;
 use bridge_git::repository_name;
 use futures_util::future::join_all;
@@ -608,6 +612,88 @@ pub async fn stop_session(
 ) -> ApiResult<SessionView> {
     let session = app.sessions.stop(parse_id(&id)?).await?;
     Ok(Json(app.sessions.view(session)))
+}
+
+#[derive(Deserialize)]
+pub struct ExportQuery {
+    format: Option<String>,
+    scope: Option<String>,
+}
+
+pub async fn export_session(
+    State(app): State<Arc<App>>,
+    UrlPath(id): UrlPath<String>,
+    Query(query): Query<ExportQuery>,
+) -> Result<Response, ApiError> {
+    let format = match query.format.as_deref().unwrap_or("text") {
+        "text" => ExportFormat::Text,
+        "ansi" => ExportFormat::Ansi,
+        _ => {
+            return Err(ApiError::bad_request(
+                "invalid_export",
+                "the format must be text or ansi",
+            ));
+        }
+    };
+    let scope = match query.scope.as_deref().unwrap_or("all") {
+        "all" => ExportScope::All,
+        "visible" => ExportScope::Visible,
+        _ => {
+            return Err(ApiError::bad_request(
+                "invalid_export",
+                "the scope must be visible or all",
+            ));
+        }
+    };
+    let id = parse_id(&id)?;
+    if app.database.get_session(id).await?.is_none() {
+        return Err(ApiError::not_found("session"));
+    }
+    let export = if let Some(runtime) = app.supervisor.get(id) {
+        tokio::task::spawn_blocking(move || runtime.export(scope, format))
+            .await
+            .map_err(ApiError::internal)?
+    } else if let Some((snapshot, _)) = app.database.load_terminal_state(id).await? {
+        tokio::task::spawn_blocking(move || {
+            let limits = TerminalLimits {
+                scrollback_lines: SCROLLBACK_CHOICES[SCROLLBACK_CHOICES.len() - 1] as usize,
+                history_bytes: HISTORY_BYTES,
+                ..TerminalLimits::default()
+            };
+            let mut state = TerminalState::new(snapshot.size, limits);
+            state.ingest(&snapshot.data);
+            state.discard_queries();
+            state.export(scope, format)
+        })
+        .await
+        .map_err(ApiError::internal)?
+    } else {
+        bridge_core::terminal::Export {
+            content: String::new(),
+            lines: 0,
+            truncated: false,
+        }
+    };
+    let header = |value: String| HeaderValue::from_str(&value).map_err(ApiError::internal);
+    Ok((
+        [
+            (
+                CONTENT_TYPE,
+                HeaderValue::from_static("text/plain; charset=utf-8"),
+            ),
+            (CACHE_CONTROL, HeaderValue::from_static("no-store")),
+            (
+                HeaderName::from_static("x-agent-bridge-lines"),
+                header(export.lines.to_string())?,
+            ),
+            (
+                HeaderName::from_static("x-agent-bridge-truncated"),
+                header(export.truncated.to_string())?,
+            ),
+        ],
+        export.content,
+    )
+        .into_response())
 }
 
 #[derive(Deserialize)]

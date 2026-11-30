@@ -69,6 +69,10 @@ pub async fn patch_preferences(
     let preferences = current.patched(&patch)?;
     if preferences != current {
         app.database.save_preferences(&preferences).await?;
+        if preferences.terminal.scrollback_lines != current.terminal.scrollback_lines {
+            app.supervisor
+                .set_scrollback(preferences.terminal.scrollback_lines as usize);
+        }
         let _ = app.events.send(Event::PreferencesChanged {
             preferences: Box::new(preferences.clone()),
         });

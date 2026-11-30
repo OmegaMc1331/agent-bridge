@@ -1,3 +1,5 @@
+mod export;
+mod history;
 mod modes;
 mod ring;
 mod snapshot;
@@ -5,6 +7,8 @@ mod snapshot;
 use avt::ansi::ParserState;
 use serde::{Deserialize, Serialize};
 
+pub use export::{Export, ExportFormat, ExportScope};
+pub use history::{CELL_SCROLLBACK, HISTORY_BYTES};
 pub use modes::{InputModes, TerminalQuery};
 pub use ring::{OutputRing, RingRead};
 
@@ -36,13 +40,25 @@ impl From<TerminalSize> for bridge_pty::PtySize {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TerminalLimits {
     pub scrollback_lines: usize,
+    pub history_bytes: usize,
     pub replay_bytes: usize,
+}
+
+impl TerminalLimits {
+    fn cell_rows(self) -> usize {
+        self.scrollback_lines.min(CELL_SCROLLBACK)
+    }
+
+    fn history_rows(self) -> usize {
+        self.scrollback_lines - self.cell_rows()
+    }
 }
 
 impl Default for TerminalLimits {
     fn default() -> Self {
         Self {
-            scrollback_lines: 2_000,
+            scrollback_lines: 5_000,
+            history_bytes: HISTORY_BYTES,
             replay_bytes: 1024 * 1024,
         }
     }
@@ -60,6 +76,8 @@ pub struct Snapshot {
 
 pub struct TerminalState {
     emulator: avt::Terminal,
+    cell_rows: usize,
+    history: history::History,
     parser: avt::Parser,
     modes: modes::ModeTracker,
     ring: OutputRing,
@@ -73,7 +91,9 @@ impl TerminalState {
     pub fn new(size: TerminalSize, limits: TerminalLimits) -> Self {
         let size = TerminalSize::clamped(size.cols, size.rows);
         Self {
-            emulator: emulator(size, limits),
+            emulator: emulator(size, limits.cell_rows()),
+            cell_rows: limits.cell_rows(),
+            history: history::History::new(limits.history_rows(), limits.history_bytes),
             parser: avt::Parser::new(),
             modes: modes::ModeTracker::new(),
             ring: OutputRing::new(limits.replay_bytes),
@@ -113,7 +133,10 @@ impl TerminalState {
             let segment = &input[consumed..segment_end];
             let (text, used) = decode_utf8(segment, flush);
             if !text.is_empty() {
-                self.emulator.execute(self.parser.feed(&text));
+                self.emulator.execute_with(
+                    self.parser.feed(&text),
+                    history::Evictions(&mut self.history),
+                );
             }
             let complete = used == segment.len();
             consumed += used;
@@ -130,10 +153,38 @@ impl TerminalState {
     pub fn resize(&mut self, size: TerminalSize) {
         let size = TerminalSize::clamped(size.cols, size.rows);
         if size != self.size {
-            self.emulator
-                .resize(usize::from(size.cols), usize::from(size.rows));
+            self.emulator.resize_with(
+                usize::from(size.cols),
+                usize::from(size.rows),
+                history::Evictions(&mut self.history),
+            );
             self.size = size;
         }
+    }
+
+    pub fn limits(&self) -> TerminalLimits {
+        self.limits
+    }
+
+    pub fn set_scrollback(&mut self, scrollback_lines: usize, history_bytes: usize) {
+        self.limits.scrollback_lines = scrollback_lines;
+        self.limits.history_bytes = history_bytes;
+        self.history.set_limits(
+            scrollback_lines.saturating_sub(self.cell_rows),
+            history_bytes,
+        );
+    }
+
+    pub fn history_rows(&self) -> usize {
+        self.history.len()
+    }
+
+    pub fn history_bytes(&self) -> usize {
+        self.history.bytes()
+    }
+
+    pub fn export(&self, scope: ExportScope, format: ExportFormat) -> Export {
+        export::export(&self.emulator, &self.history, scope, format)
     }
 
     pub fn read_from(&self, offset: u64, max: usize) -> RingRead {
@@ -141,7 +192,8 @@ impl TerminalState {
     }
 
     pub fn snapshot(&self) -> Snapshot {
-        let mut data = snapshot::render(&self.emulator, self.modes.modes()).into_bytes();
+        let mut data =
+            snapshot::render(&self.emulator, self.modes.modes(), &self.history).into_bytes();
         let end = self.ring.end();
         let sequence = if end - self.settled <= self.limits.replay_bytes as u64 / 4 {
             self.settled
@@ -206,7 +258,9 @@ impl TerminalState {
     }
 
     pub fn reset(&mut self) {
-        self.emulator = emulator(self.size, self.limits);
+        self.cell_rows = self.limits.cell_rows();
+        self.emulator = emulator(self.size, self.cell_rows);
+        self.history = history::History::new(self.limits.history_rows(), self.limits.history_bytes);
         self.modes.reset();
         self.parser = avt::Parser::new();
         self.ring.discard_all();
@@ -225,10 +279,10 @@ impl std::fmt::Debug for TerminalState {
     }
 }
 
-fn emulator(size: TerminalSize, limits: TerminalLimits) -> avt::Terminal {
+fn emulator(size: TerminalSize, scrollback: usize) -> avt::Terminal {
     let cols = usize::from(size.cols.max(1));
     let rows = usize::from(size.rows.max(1));
-    avt::Terminal::with_scrollback(cols, rows, Some(limits.scrollback_lines))
+    avt::Terminal::with_scrollback(cols, rows, Some(scrollback))
         .expect("terminal dimensions are at least one cell")
 }
 
@@ -406,6 +460,7 @@ mod tests {
     fn oversized_strings_resume_without_their_prefix() {
         let limits = TerminalLimits {
             scrollback_lines: 10,
+            history_bytes: 0,
             replay_bytes: 64,
         };
         let mut terminal = TerminalState::new(TerminalSize { cols: 20, rows: 5 }, limits);

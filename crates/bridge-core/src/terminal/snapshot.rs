@@ -2,26 +2,34 @@ use std::fmt::Write;
 
 use avt::{Cell, Color, Pen, Row, Terminal};
 
+use super::history::History;
 use super::modes::InputModes;
 
-pub(super) fn render(terminal: &Terminal, modes: &InputModes) -> String {
+pub(super) fn render(terminal: &Terminal, modes: &InputModes, history: &History) -> String {
     let (_, rows) = terminal.size();
-    let mut out = String::new();
-    write_history(terminal, rows, &mut out);
+    let mut out = String::with_capacity(history.bytes());
+    write_history(terminal, rows, history, &mut out);
     modes.write_restore(&mut out);
     DumpRewriter::new(terminal).rewrite(&terminal.dump(), &mut out);
     out
 }
 
-fn write_history(terminal: &Terminal, rows: usize, out: &mut String) {
+fn write_history(terminal: &Terminal, rows: usize, history: &History, out: &mut String) {
     let primary = terminal.primary_screen();
-    let history = primary.all_rows().count().saturating_sub(rows);
-    if history == 0 {
+    let kept = primary.all_rows().count().saturating_sub(rows);
+    if kept == 0 && history.is_empty() {
         return;
     }
-    let mut pen = Pen::default();
     let mut last_wrapped = false;
-    for row in primary.all_rows().take(history) {
+    for (text, wraps) in history.rows() {
+        out.push_str(text);
+        last_wrapped = wraps;
+        if !wraps {
+            out.push_str("\r\n");
+        }
+    }
+    let mut pen = Pen::default();
+    for row in primary.all_rows().take(kept) {
         write_row(row, &mut pen, out);
         last_wrapped = row.wraps_to_next();
         if !last_wrapped {
@@ -39,7 +47,7 @@ fn write_history(terminal: &Terminal, rows: usize, out: &mut String) {
     out.push_str("\x1b[H");
 }
 
-fn write_row(row: &Row, pen: &mut Pen, out: &mut String) {
+pub(super) fn write_row(row: &Row, pen: &mut Pen, out: &mut String) {
     let cells = row.cells();
     let end = if row.wraps_to_next() {
         cells.len()
@@ -61,7 +69,7 @@ fn write_row(row: &Row, pen: &mut Pen, out: &mut String) {
     }
 }
 
-fn reset_pen(pen: &mut Pen, out: &mut String) {
+pub(super) fn reset_pen(pen: &mut Pen, out: &mut String) {
     if !pen.is_default() {
         out.push_str("\x1b[m");
         *pen = Pen::default();
@@ -418,7 +426,21 @@ mod tests {
         let mut terminal = Terminal::with_scrollback(10, 2, Some(100)).unwrap();
         terminal.feed("one\r\n\x1b[1mtwo\x1b[m\r\nthree\r\nfour");
         let mut out = String::new();
-        write_history(&terminal, 2, &mut out);
+        write_history(&terminal, 2, &History::new(0, 0), &mut out);
         assert_eq!(out, "one\r\n\x1b[0;1mtwo\x1b[m\r\n\n\x1b[H");
+    }
+
+    #[test]
+    fn older_history_is_written_first() {
+        let mut terminal = Terminal::with_scrollback(4, 2, Some(1)).unwrap();
+        let mut history = History::new(10, 1024);
+        terminal.feed_with(
+            "\x1b[31mred\x1b[m\r\nabcdefg\r\nkept\r\nscreen",
+            super::super::history::Evictions(&mut history),
+        );
+        assert_eq!(history.len(), 3);
+        let mut out = String::new();
+        write_history(&terminal, 2, &history, &mut out);
+        assert_eq!(out, "\x1b[0;31mred\x1b[m\r\nabcdefg\r\nkept\r\n\n\x1b[H");
     }
 }

@@ -68,6 +68,7 @@ pub fn router(app: Arc<App>) -> Router {
         )
         .route("/api/v1/sessions/{id}/stop", post(api::stop_session))
         .route("/api/v1/sessions/{id}/seen", post(api::mark_session_seen))
+        .route("/api/v1/sessions/{id}/export", get(api::export_session))
         .route("/api/v1/sessions/{id}/restart", post(api::restart_session))
         .route(
             "/api/v1/workspace",
