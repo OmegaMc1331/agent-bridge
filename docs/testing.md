@@ -5,7 +5,7 @@ Every test in this repository runs real code against real processes: real pseudo
 | Suite | What | Where it runs |
 |---|---|---|
 | Rust | 163 tests (on Windows; a few are specific to one platform) | `cargo test --workspace`, CI on Windows, Linux and macOS |
-| Web unit | 65 Vitest tests | `npm test` in `web/` |
+| Web unit | 68 Vitest tests | `npm test` in `web/` |
 | End-to-end | 44 Playwright tests × 2 browsers, including the 25 steps of the v0.2.0 acceptance scenario and the reconstruction of terminals against a live one | `npm run test:e2e` in `web/` |
 | Terminal fidelity | 7 recordings of real terminal programs and 2 written by scripts | `npm run test:fidelity` in `web/` |
 | Interface check | a real shell, Vim and optionally a built-in agent started and used from the interface, including Ctrl+C | `node scripts/interface-check.mjs`, CI on Windows, Linux and macOS |
