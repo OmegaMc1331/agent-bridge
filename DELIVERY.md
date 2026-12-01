@@ -1,224 +1,271 @@
-# Agent Bridge v0.1.0 — Delivery report
+# Agent Bridge v0.2.0 — Delivery report
 
-This report records what was built for v0.1.0, how it was verified and what is still missing. Every status below cites its evidence: a test in this repository, a CI run, or a run on a real machine. Nothing was simulated. The test machine runs Windows 11 (build 26200) on an Intel Core i5-12500H with 16 GB. Linux and macOS were verified on GitHub-hosted runners.
+Release: **Agent Bridge v0.2.0 — Workspace Experience**, built on v0.1.0 without replacing any of its components.
 
-## Implementation summary
+## Executive summary
 
-Agent Bridge is a local web workspace for command-line coding agents. One native binary, `agent-bridge`, provides the command-line tool, the background daemon and the web interface compiled into it.
+v0.2.0 replaces the fixed Single/Split/Quad panes of v0.1.0 with a workspace of tabs and nested, resizable groups, and adds a command palette, customizable shortcuts that leave terminal programs their keys, find in terminal, export, new-output indicators, saved layouts, sidebar search, favorites, recent sessions and ordering, and terminal preferences. The daemon now enforces the scrollback length chosen in the settings, keeps the workspace with a revision so that windows cannot overwrite each other, and keeps profile environment values out of API listings. A v0.1.0 database is upgraded by a new migration after a full backup.
 
-- **Command line.** `agent-bridge` starts the daemon if needed, waits until it is ready and opens the workspace in the default browser with a one-time sign-in link. There are also `start`, `stop` (it asks before stopping running sessions), `status [--json]`, `open`, `--port`, `--foreground` and `--no-browser`. A running daemon is never moved to another port, and a port held by another program is reported, never taken over.
-- **Daemon.** It runs as a single instance (exclusive lock, discovery file, stale-instance detection) and reports start-up through a `READY`/`ERROR` handshake. It is detached from the launching terminal, so it survives that terminal's closing. It listens on loopback only.
-- **Agent profiles.** Built-in profiles for Codex, Claude Code, OpenCode and Gemini CLI are added with no extra arguments. Any terminal program can be added as a custom profile, with arguments and environment variables. Programs are found on `PATH`, `.cmd`/`.bat` launchers on Windows are launched safely, and the interface checks whether each program is available.
-- **Sessions.** Every session runs in a real pseudo-terminal: ConPTY plus a Job Object on Windows, a Unix PTY with its own session and process group elsewhere. Sessions can be created, renamed, stopped, restarted and deleted. Each one stores a launch-configuration snapshot. The states are `starting`, `running`, `stopping`, `exited`, `failed` and `interrupted`. Stopping a session cleans up its whole process tree. A session interrupted by a crash is never relaunched on its own.
-- **Terminal streaming.** WebSocket frames carry absolute output offsets. A browser that attaches or reconnects receives a full-state snapshot built by an `avt` terminal emulator: screen, scrollback, both buffers, cursor and modes. Memory per session is bounded, and flow control is applied per client. One tab controls the terminal, with explicit hand-over; other tabs watch read-only. While no tab is attached, the daemon answers the terminal queries itself.
-- **Projects.** Projects are local Git repositories, either imported or cloned. Clones accept `https`, `http`, `ssh`, `git` and `file` URLs; cloning over HTTPS from GitHub is tested. The interface shows the branch, the remote with credentials removed, and whether the tree is dirty. Agent Bridge never pulls, fetches or resets, and removing a project leaves its files in place.
-- **Web interface.** React with xterm.js. It has a project sidebar and Single, Split and Quad layouts with resizable panes. Settings cover terminal appearance, agents and about. Every state has a screen: signed out, connecting, stopped, unreachable, empty, failed, exited and interrupted. The workspace (layout, panes, sizes, collapsed projects, preferences) is saved in SQLite and restored on reopening.
-- **Security.** The listener is loopback only and needs a token. Single-use launch codes in the URL fragment are exchanged for browser tokens, of which the daemon stores only hashes. Host and Origin are checked, and there is no CORS. Responses carry a strict CSP and security headers, and request and message sizes are bounded. Terminal traffic, tokens and launch codes are never logged. See [docs/security.md](docs/security.md).
-- **Distribution.** Five release archives are published with SHA-256 checksums. Each one is self-contained and needs neither Rust nor Node.js. The Windows binary links the C runtime statically.
+Nothing in the workspace starts, stops or restarts a process: closing tabs and groups, changing or opening layouts, reloading and closing the browser only detach views. The release keeps every v0.1.0 feature, its security model and its data.
 
-## Architecture
+All critical criteria pass: processes, migration (including a failed upgrade leaving the old database intact), security, and terminal fidelity (9/9 recordings; Codex, Claude Code and OpenCode rebuilt identically from snapshots apart from hyperlinks). Checking real agents found three snapshot faults (24-bit colours, bold next to faint, synchronized output), fixed before the release. The first full CI run of the release branch found two more problems, also handled before the tag: a terminal could be resized a second time at the first tab switch because its computed size depended on its previous size (seen in Firefox on Windows; fixed), and on Linux and macOS a full-screen program that does not redraw after a narrowing and widening is shown differently by the page and by a rebuilt page (documented as a limitation; real programs redraw). Performance matches v0.1.0 except for the memory spent on keeping up to six hidden terminals alive, which is bounded. 27 criteria pass; AC-28 is partial because commits published with v0.1.0 carry AI co-author trailers that cannot be removed without rewriting `main` and the `v0.1.0` tag.
 
-The final architecture is described in [docs/architecture.md](docs/architecture.md). It follows the brief's Cargo workspace (`bridge-cli`, `bridge-core`, `bridge-daemon`, `bridge-pty`, `bridge-git`, `bridge-storage`) and the `web/` layout, with the stack the brief named: Tokio, Axum, SQLx with SQLite, Clap, Serde, Tracing, UUID and rust-embed; React, TypeScript, Vite, Tailwind and xterm.js over native WebSockets; Git through its command line.
+## Baseline
 
-Differences from the brief, and why:
+Measured before any change, on the code at `e82d84b` (v0.1.0 plus its delivery report) and the published v0.1.0 Windows binary, on Windows 11 build 26200, Intel Core i5-12500H, 16 GB:
 
-| Brief | Delivered | Reason |
-|---|---|---|
-| Evaluate `vt100` for terminal state | `avt` 0.21 (Apache-2.0), with Agent Bridge's own snapshot encoder and a tracker for the input modes `avt` doesn't model | `vt100` doesn't expose the main screen while the alternate screen is active, nor scrollback without moving the viewport. Both are needed to rebuild a terminal exactly. Fidelity is checked against recordings of real programs (7/7 faithful). |
-| `portable-pty` | `portable-pty` on Linux and macOS; on Windows, Agent Bridge's own ConPTY code with a Job Object | Each Windows session needs a Job Object (*kill on close*) to clean up whole process trees and survive a daemon crash safely, plus control over handle inheritance. `portable-pty` exposes neither. |
-| Six crates | The six crates plus `bridge-fixture` | A small deterministic terminal program for the tests: echo, colours, alternate screen, floods, process trees, ignoring hang-ups. It is never shipped. |
-| `bridge-cli` | The directory is `crates/bridge-cli`; the package is named `agent-bridge` | So that `cargo install` and the binary carry the product name. |
-| Profile format shown as TOML | Profiles live in SQLite only and are edited in the interface or through the API | The brief asks for a single source of truth. There is no configuration file to drift from the database. |
-| "Custom CLI" preset | The *Add agent* form in Settings, available at all times | A custom profile has no default command, so a preset would only be an empty form. |
-| Daemon and CLI | One binary; `agent-bridge serve` is the daemon | Simplest to install and to keep versions in step. |
-| REST and terminal WebSockets | Also an events WebSocket (`/ws/v1/events`) that pushes session, project and profile changes | Keeps every tab current without polling. |
+| Suite | v0.1.0 result |
+|---|---|
+| Rust (`cargo test --workspace --locked`) | 128 passed, 0 failed |
+| Web unit, lint, type check, format, build | 30 passed; all clean |
+| Playwright (Edge 158 and Firefox) | 34 passed (17 × 2) with the published binary |
+| Terminal fidelity | 7/7 recordings at every cut |
+| Real agents | v0.1.0 evidence kept (`docs/measurements/real-agents-windows-x64.json` at tag v0.1.0) |
 
-## Feature status
+Limitations found at that point are listed in [docs/v0.2.0-audit.md](docs/v0.2.0-audit.md), with their status in v0.2.0.
 
-| Area | Feature | Status |
-|---|---|---|
-| CLI | `agent-bridge` (start if needed and open), `start`, `stop`, `status`, `open`, `--port`, `--foreground`, `--no-browser` | Done |
-| CLI | Daemon outlives the launching terminal | Done |
-| Daemon | Single instance, discovery file, stale-instance detection, start-up handshake | Done |
-| Daemon | Loopback-only listener, data directory per platform, daily log rotation | Done |
-| Profiles | Built-in Codex, Claude Code, OpenCode, Gemini CLI (no added arguments) | Done |
-| Profiles | Create, edit and delete custom profiles; arguments; environment overrides; availability check | Done |
-| Profiles | Windows `.cmd`/`.bat` launchers without shell interpolation | Done |
-| Sessions | Create, rename, stop, restart, delete; several sessions per profile; launch snapshots | Done |
-| Sessions | States, exit codes, `interrupted` after a crash, never relaunched automatically | Done |
-| Sessions | Clean-up of whole process trees on stop and on daemon shutdown | Done |
-| Terminals | Real PTYs, resize, colours, Unicode, alternate screen, Ctrl+C, paste, mouse and focus modes | Done |
-| Terminals | Snapshots for attaching and reconnecting, 2,000 lines of scrollback, bounded memory, backpressure | Done |
-| Terminals | One controlling tab, explicit control transfer, view-only tabs | Done |
-| Terminals | Restoring live processes after a daemon crash or reboot | Not in v0.1.0 (by design, see the brief's §11) |
-| Projects | Import a local repository; clone a remote one; branch, remote and status | Done |
-| Projects | Remove a project without touching its files | Done |
-| Interface | Sidebar, Single, Split and Quad layouts, resizable panes | Done |
-| Interface | Settings (appearance, agents, about, sign out), a screen for every state | Done |
-| Interface | Workspace saved and restored | Done |
-| Security | Tokens, one-time links, Host and Origin checks, no CORS, CSP, limits, no secrets in logs | Done |
-| Distribution | Five targets, archives, SHA-256 checksums, web interface embedded | Done |
-| Distribution | Signed or notarized binaries | Not done |
-| Distribution | Windows on Arm build | Not done |
+## Implementation
+
+| Area | What was built |
+|---|---|
+| Tabs and groups | A layout tree of splits (horizontal or vertical, ratio 0.1–0.9) whose leaves are groups of tabs; up to 8 groups and 32 tabs per group; one tab per session; split right/down, resize by dragging (one resize at the end of the drag), maximize and restore, Single/Split/Quad presets that never close a tab, focus movement between groups. |
+| Moving tabs | Drag and drop within and between tab bars, onto a terminal, or near an edge to split; from the sidebar; tab context menu and keyboard. |
+| Hidden terminals | A registry keeps one xterm.js instance per open tab, attached to the page when shown and detached (still connected) when hidden; at most 6 hidden per window, older ones released and rebuilt from a snapshot. |
+| Command palette | One command registry for the palette, shortcuts and menus; deterministic fuzzy matching; sessions and saved layouts as items; disabled commands say why; destructive commands open the same confirmation as the buttons. |
+| Shortcuts | Defaults on `Ctrl+Alt` / `Ctrl+Shift` (`Cmd` on macOS); customization in the settings; refusal of combinations terminal programs need; warnings for browser-reserved combinations; conflicts shown. |
+| Find in terminal | xterm.js search addon with case, whole word and regular expressions, match count, safe-pattern checks (length, back-references, nested repetition); runs only in the page. |
+| Scrollback | The daemon keeps 1,000 lines as emulator cells and older lines as encoded styled text, up to the chosen length (2,000–25,000) and 8 MiB per session; snapshots replay it; the browser uses the same length. |
+| Export | `GET /sessions/{id}/export`, plain text or SGR-only ANSI, screen or everything kept, rendered by the daemon; browser download with a safe file name; truncation reported. |
+| New output | The daemon tracks unread output from offsets and client visibility; `session_activity` events; dots on tabs and in the sidebar; cleared when shown. |
+| Sidebar | Search, favorites, recent sessions (5), drag-and-drop order of projects and sessions stored by the daemon. |
+| Preferences | Separate resource with JSON merge patches; theme (6), font family, size, line height, letter spacing, cursor style and blink, scrollback, stop confirmation, shortcut overrides; applied live in every window. |
+| Saved layouts | Create, replace (with confirmation), open, rename, delete; up to 50; opening never starts or stops a session; missing sessions reported. |
+| Workspace sync | Revisioned workspace; `409` on a stale save; the window reloads the newer version and says so. |
+| Environment values | Write-only in the API except `GET /agents/{id}/environment`; `null` keeps a stored value; names only in listings and logs. |
+| Grow fidelity | When a main-screen terminal grows, daemon and browser add rows below the screen as ConPTY does, and the browser writes them before later output. |
+| Snapshot styles | Extended colours written with semicolons, intensity cleared before bold or faint is set, synchronized output restored, so a rebuilt view matches xterm.js fed the live stream. |
+| Terminal fit | Sizes are computed from xterm.js's unrounded cell size instead of FitAddon's, whose cell width is rounded to the current width, so a fit no longer depends on the size the terminal had before; the page also fits a terminal again after it applies a resize or changes renderer. FitAddon is no longer used. |
+| Tooling | Smoke test comparing the interface served by the binary with `web/dist`; real-agent check comparing rebuilt and live terminals cell by cell; v0.1.0/v0.2.0 comparison script runs; screenshot script. |
+
+## Architecture changes
+
+| Decision | Why |
+|---|---|
+| Workspace as a binary split tree with groups of tabs at the leaves, validated by the daemon | Any nesting with a small, checkable model; the daemon refuses invalid trees from any client. |
+| Workspace revision with `409 Conflict` | Two windows used to overwrite each other silently; now a stale window reloads. |
+| Preferences as their own resource with merge patches | Two windows changing different settings no longer overwrite each other, and preferences no longer travel with every layout save. |
+| Order and favorites as table columns | They describe the data, not one window's layout. |
+| Unread state and control decided by the daemon from visibility reports | The frontend is never the source of truth about processes or output; a view remounted during a layout change does not lose control (300 ms hide delay). |
+| Scrollback split between emulator cells (1,000 lines) and encoded history | Recent lines keep reflowing on resize; older lines cost a fraction of the memory, which is why 5,000 lines in v0.2.0 cost less than v0.1.0's fixed 2,000. |
+| Resize gate in the browser | Only the controlling visible view resizes, once per drag, never on tab switches: fewer resizes for programs that mishandle them (MSYS2). |
+| Step/barrier queue for snapshot resets and resizes in the browser | xterm.js runs write callbacks between chunks; rows added by a grow must be written before output that followed the resize. Found by the reconstruction tests. |
+| Export rendered in the daemon | Covers the scrollback the daemon keeps, not only what one browser holds, and works for sessions that ended. |
+| No new runtime dependency besides `@xterm/addon-search` | Search uses xterm.js's own addon; everything else reuses the v0.1.0 stack. |
+
+## Migration
+
+Migration 2 runs once, on the first start of v0.2.0 against a v0.1.0 database:
+
+1. The daemon writes a full copy of the database with `VACUUM INTO` to `agent-bridge.db.schema-1.<milliseconds>.backup` next to it.
+2. In one transaction: `position` and `favorite` columns on projects and sessions (projects in the alphabetical order v0.1.0 showed, sessions in creation order), the workspace revision, the `preferences` and `layouts` tables; the v0.1.0 workspace document is converted (its panes become groups with the same sessions, preferences are carried over with the scrollback rounded up to the next choice) and the original document is kept in `metadata` under `workspace_v1`.
+3. If anything fails, the transaction is rolled back, the daemon does not start and reports the error; the original database and the backup are untouched.
+
+v0.1.0 refuses a database with a newer schema; going back means restoring the backup ([docs/migration-v0.2.0.md](docs/migration-v0.2.0.md)).
 
 ## Acceptance criteria
 
-CI runs referred to below:
+Critical criteria (processes, data migration, security, terminal fidelity) are marked **critical**. Test names refer to `web/e2e/*.spec.ts` (Playwright, run in Edge and Firefox) and to the Rust tests under `crates/*/tests` and `crates/*/src`.
 
-- [CI on `a40f8ce`, the tagged commit](https://github.com/OmegaMc1331/agent-bridge/actions/runs/46322454682) (all 12 jobs passed): Rust tests and clippy on three systems, end-to-end in Chromium and Firefox on three systems, the interface and clone checks on three systems, and the release binary with its start-up test on three systems.
-- [Release workflow for `v0.1.0`](https://github.com/OmegaMc1331/agent-bridge/actions/runs/46323465269): five targets built; four started and tested on their own systems.
-
-| AC | Status | Evidence |
-|---|---|---|
-| AC-01 Startup | PASS | `the_daemon_lifecycle_is_driven_from_the_command_line` (bridge-cli, CI on 3 OS). In the start-up test, `agent-bridge` opened the runner's default browser on Windows and macOS, and that browser loaded the interface and signed in with the one-time link. On Linux the link was handed to `xdg-open`; with no opener it was printed. The interface check, on 3 OS, starts with `agent-bridge --no-browser`, signs in with the printed link and uses the interface. |
-| AC-02 Daemon independence | PASS | `the_daemon_outlives_the_terminal_it_was_started_from` (bridge-cli, CI on 3 OS). The command runs in a real pseudo-terminal, which is then hung up and has its process tree killed; the daemon keeps answering. |
-| AC-03 Real CLI | PASS | In a real browser, the interface check starts the system shell (PowerShell, `sh`) from the New session dialog, types commands, interrupts one with Ctrl+C and edits a file in Vim (CI on 3 OS). Codex was also started from the dialog on Windows with the published binary and drew its screen. |
-| AC-04 Extensible profiles | PASS | The interface check adds the shell as a custom agent in Settings and runs it (CI on 3 OS); e2e scenario "a custom agent can be added and validated" (Chromium and Firefox, 3 OS). No source change is involved. |
-| AC-05 Multiple sessions | PASS | `ten_sessions_of_one_agent_keep_their_input_and_output_apart` (bridge-daemon, CI on 3 OS) runs 10 fixture sessions in two projects. Each receives three rounds of input at once and echoes only its own. `scripts/measure.mjs` ran 10 sessions with 10 viewers on Windows. |
-| AC-06 Multiple instances | PASS | The same test runs 10 instances of one profile. In the interface check's Quad layout, four instances of the shell profile run side by side and each shows only its own output (CI on 3 OS). |
-| AC-07 Project navigation | PASS | e2e `persistence.spec.ts` scenario 1: switching projects back and forth and collapsing one keeps both sessions running with the same process ids (Chromium and Firefox, 3 OS). |
-| AC-08 Browser persistence | PASS | e2e `persistence.spec.ts` scenario 2: the whole browser context is closed, and the sessions keep their processes while a separate client types into one (Chromium and Firefox, 3 OS). |
-| AC-09 Terminal restoration | PASS | The same scenario reopens the browser: the same sessions come back in the same Split panes, live and in control, showing output written before and during the absence. e2e "reconnecting after a reload restores the full screen". Terminal fidelity is 7/7: snapshots rebuild recordings of vim, less, nano, tmux, top, whiptail and curses exactly, cell by cell, at 33–34 cut points each (CI on Linux). |
-| AC-10 Terminal fidelity | PASS | bridge-pty tests (CI on 3 OS) cover colours, cursor movement, the alternate screen, raw keys, Ctrl+C, Unicode split across reads and resize. In the interface check, Vim opens on the alternate screen, takes insert mode, text, Escape and `:wq`, and returns to the main screen; Ctrl+C, Ctrl+D and paste also work (CI on 3 OS). Codex and OpenCode run on the alternate screen on Windows. Terminal fidelity: see AC-09. One upstream limitation is listed below (MSYS2 programs on Windows). |
-| AC-11 Layout | PASS | The interface check's Quad layout has four live shells, each started from its pane's own button and typed into separately (CI on 3 OS). e2e "layouts split the workspace and survive a reload"; the persistence scenarios use Split (Chromium and Firefox, 3 OS). |
-| AC-12 Git import | PASS | The interface check imports a repository through the import dialog (CI on 3 OS); e2e "a local repository can be imported"; bridge-git tests for branch, head, remote, detached heads, unborn branches and worktrees. |
-| AC-13 Git clone | PASS | `scripts/clone-check.mjs` clones this project's public GitHub repository through the API over HTTPS. It checks that the clone records its remote and runs `git log` in a session in the clone, which prints the clone's last three commits (CI on 3 OS, and with the published Windows binary on the test machine). bridge-git tests cover local clones, refusing to overwrite destinations, URL validation and credential redaction. |
-| AC-14 Process cleanup | PASS | `stopping_terminates_the_whole_process_tree` and `programs_ignoring_hangup_are_killed` (bridge-pty, CI on 3 OS). The interface check confirms that no process is left after Stop (CI on 3 OS). On Windows, `scripts/measure.mjs` left 0 processes after 50 create/stop/delete cycles, and `scripts/real-agents.mjs` left 0 after stopping Codex, Claude Code and OpenCode. The documented behaviour is in [docs/session-lifecycle.md](docs/session-lifecycle.md). |
-| AC-15 Daemon shutdown | PASS | `a_clean_shutdown_stops_agents_and_keeps_their_history` (bridge-daemon, CI on 3 OS); `agent-bridge stop` with confirmation (bridge-cli). On Windows, `scripts/measure.mjs` stopped 10 sessions in 126 ms and left 0 processes. |
-| AC-16 Workspace restoration | PASS | e2e: layouts survive a reload, and a new browser context reopens the same layout with the same sessions in the same panes (Chromium and Firefox, 3 OS). bridge-storage covers the workspace-state tests. |
-| AC-17 Error handling | PASS | The interface check (CI on 3 OS) shows that a folder that isn't a repository is refused in the import dialog with "not a Git working tree", that a missing command is reported as not found in the agent editor, and that the New session dialog won't start a profile whose program is missing. bridge-pty tests cover missing commands, directories, non-executable files and missing working directories. bridge-git covers missing and plain directories, protected clone destinations, URLs that try option injection, authentication failures recognised in Git's output, and credentials removed from messages. bridge-daemon covers the API's error codes: `not_a_repository`, `invalid_input`, `not_found`, `session_active` and `project_has_active_sessions`. |
-| AC-18 Security | PASS | `requests_are_restricted_to_loopback_origins_and_authenticated_clients`, `preflights_path_traversal_and_other_interfaces_are_refused` and `launch_codes_grant_single_use_browser_tokens` (bridge-daemon, CI on 3 OS). e2e: the one-time link can't be reused, a visit without a link is refused, the API rejects foreign origins and the CSP is strict. `logs_and_stored_state_never_hold_terminal_traffic_or_secrets` (bridge-cli). |
-| AC-19 Cross-platform | PASS | Every core feature is tested on Windows, Linux and macOS in CI with real processes and real browsers: Rust tests, end-to-end, interface check, clone check and the release binary's start-up test. Limits: real agents and performance were measured on Windows only, Linux arm64 has only the start-up test, and macOS Intel is built but never run (see Platform support). |
-| AC-20 Distribution | PASS | The web interface is embedded with rust-embed. In the release workflow, each binary is started on its own system before it is packaged, and the downloaded Windows archive was run again on the test machine. On Linux and macOS it runs with `PATH=/usr/bin:/bin` and an empty environment, where the test shows that `cargo`, `rustc`, `node` and `npm` are absent; the linked libraries are only system libraries. On Windows only system DLLs are linked and the C runtime is static, so no Visual C++ Redistributable is needed. |
-
-No criterion is FAIL, PARTIAL or NOT TESTED.
+| ID | Criterion | Status | Evidence |
+|---|---|---|---|
+| AC-01 | Core v0.1.0 features preserved | PASS | `workspace.spec.ts` (the v0.1.0 suite, adapted to tabs and groups): one-time sign-in link, refused visits without it, repository import, custom agent, a real terminal taking input, read-only second tab until it takes control, reconnect restoring the screen, stop keeping history and restart starting a fresh process, CSP and foreign-origin checks, deleting sessions and projects without touching files. The Rust suites of v0.1.0 all still pass. |
+| AC-02 | Tabs navigate between active sessions | PASS | `scenario.spec.ts` steps 1–6 (three sessions opened as tabs and switched, process ids unchanged); `persistence.spec.ts` "moving between projects keeps every session running". |
+| AC-03 | Closing a tab does not stop its process (**critical**) | PASS | `scenario.spec.ts` (tab closed and reopened, same process id, output produced meanwhile marked as new); `reconnect.spec.ts` "closing the group that shows a session keeps it running and frees its connection". |
+| AC-04 | Nested layouts really work | PASS | `scenario.spec.ts` (workspace split horizontally and vertically, each group taking its own input); `reconstruction.spec.ts` "views rebuilt after a group change and a maximize match a live terminal"; `resize.spec.ts` (dividers and maximize); layout-tree validation in `bridge-core` and the daemon (invalid trees refused). |
+| AC-05 | Tabs move between groups | PASS | `scenario.spec.ts` step 8 moves tabs between three groups from the tab menu, with process ids unchanged; layout model unit tests (`web/src/stores/layout.test.ts`) cover moving, dropping on an edge to split, and limits. Moving a tab by dragging it with the mouse uses the same layout operations but is not covered by a browser test. |
+| AC-06 | Layout changes restart no agent (**critical**) | PASS | `scenario.spec.ts` checks every process id after each layout step; `layouts.spec.ts` "a layout is saved, replaced only after confirmation, and reopened without starting anything"; `reconnect.spec.ts` "changing the layout while terminals restore keeps their output". |
+| AC-07 | Command palette works | PASS | `scenario.spec.ts` opens saved layouts from the palette (steps 16–17) and opens and closes it with the focus in a terminal program (step 23); command registry and fuzzy matching unit tests (unique ids, sessions and commands found, unavailable commands explained). |
+| AC-08 | Shortcuts are customizable | PASS | `search-export.spec.ts` "a shortcut assigned in the settings replaces the default and survives a reload" records a new combination, checks that the old one no longer opens search and the new one does, before and after a reload; key-binding unit tests (refused, warned and conflicting combinations, overrides). |
+| AC-09 | Native CLI shortcuts keep working | PASS | `scenario.spec.ts` step 23: with the focus in a fixture program that reports the bytes it receives, `Ctrl+C`, `Ctrl+R` and `Alt+B` reach it unchanged while the palette and search shortcuts still work; `scripts/interface-check.mjs` sends `Ctrl+C` to a real shell and Vim. Real agents: the arrow keys reached Codex and Claude Code, and typed text reached OpenCode (`docs/measurements/real-agents-windows-x64.json`). |
+| AC-10 | Terminal search works on the available content | PASS | `search-export.spec.ts` "search finds text in the scrollback without sending it to the agent"; search pattern safety unit tests. |
+| AC-11 | Scrollback configurable and bounded | PASS | `reconstruction.spec.ts` "history kept after the scrollback is increased is restored, and dropped history does not come back"; `reconnect.spec.ts` "a reload in the middle of heavy output restores what the scrollback keeps"; `bridge-core` history tests (line and 8 MiB limits); memory per setting in `docs/testing.md`. |
+| AC-12 | New output on a hidden session is flagged | PASS | `scenario.spec.ts` (output produced while the tab is closed or hidden marks the tab and the sidebar, cleared when shown); daemon unread tests. |
+| AC-13 | Project and session order persists | PASS | `bridge-storage` "projects_and_sessions_keep_a_custom_order"; `bridge-daemon` "named_layouts_and_custom_order" reorders through the API, restarts the daemon and finds the same order and favorite. |
+| AC-14 | Terminal customization applies without restart | PASS | `scenario.spec.ts` step 14 (font size changed in the settings, the open terminals re-measured without a reload, processes unchanged, the setting kept after the browser is reopened); `reconstruction.spec.ts` "views match a live terminal after repeated resizes and a font change". |
+| AC-15 | Exports produce real, usable files | PASS | `search-export.spec.ts` "output exports as plain or coloured text with a safe file name" reads the downloaded files and checks their content; `bridge-core` export tests (only colour and style codes kept). |
+| AC-16 | Named layouts can be saved and restored | PASS | `layouts.spec.ts` (save, replace only after confirmation, reopen, rename, delete); daemon and storage layout tests. |
+| AC-17 | Workspace restored after the browser closes | PASS | `persistence.spec.ts` "closing the browser keeps agents running and reopening it restores sessions, terminals and the workspace"; `scenario.spec.ts` (browser closed and reopened mid-scenario). |
+| AC-18 | v0.1.0 data migrated without loss (**critical**) | PASS | `bridge-storage` "a_database_written_by_version_0_1_0_is_upgraded_without_loss" (a database written by the published v0.1.0 binary: backup, every project, profile, session and argument, converted groups and preferences, original document kept) and "a_failed_upgrade_leaves_the_version_0_1_0_database_as_it_was"; `scenario.spec.ts` steps 24–25 start the release binary on that database. |
+| AC-19 | Exclusive terminal control preserved | PASS | `workspace.spec.ts` "a second tab watches read-only until it takes control"; `reconnect.spec.ts` "control moves between two browsers and a reload does not take it back"; `scenario.spec.ts` (control exclusive between two browsers); runtime controller tests. |
+| AC-20 | Security protections remain effective (**critical**) | PASS | The v0.1.0 security tests in `bridge-daemon` (loopback only, tokens, origins, CSP, logs free of input and secrets) all pass; new: environment values absent from listings and logs, layout and preference validation, safe export file names, search confined to the page, exported files offered as downloads only. `workspace.spec.ts` checks the CSP and foreign-origin rejection in the browser. |
+| AC-21 | Terminal fidelity tests pass (**critical**) | PASS | `npm run test:fidelity`: 9/9 recordings at every cut (7 real programs, 24-bit colours, styles); `reconstruction.spec.ts` compares rebuilt views with a live terminal after tab and group changes, maximize, resizes, a font change and reconnects. Real agents: Codex, Claude Code and OpenCode rebuilt identically after both resizes, apart from hyperlinks (see known limitations). Three snapshot faults found by the real-agent check were fixed before the release. |
+| AC-22 | No significant memory leak | PASS | 6,000 tab switches: page heap 8.1 → 9.0 MiB between 300 and 6,000 switches with DOM nodes, listeners and connections constant; 50 create/attach/stop/delete cycles leave no process and no growth beyond noise (`docs/testing.md`, `docs/measurements/v0.2.0-comparison/`). |
+| AC-23 | Performance measured and compared with v0.1.0 | PASS | Both binaries run alternately five times on the same machine, medians with ranges and Mann–Whitney tests; see the performance table below. |
+| AC-24 | Cross-platform limitations documented | PASS | `docs/platform-support.md` (status per platform, browsers, Windows, Linux and macOS behaviour), README "Current limitations". |
+| AC-25 | Binaries run without Rust or Node.js | PASS | Start-up test of each release binary in CI and in the release workflow, with `PATH` reduced to system directories on Linux and macOS; shared libraries are system libraries only; the downloaded Windows archive was run on the test machine (see Release). |
+| AC-26 | Documentation matches real features | PASS | Every document was checked against the code; statements that did not match (key bindings, wrapped history lines, attach and layout rules, migration order) were corrected. |
+| AC-27 | GitHub release and artifacts verified | PASS | See Release: archives downloaded again into an empty folder, `SHA256SUMS` verified, contents listed. |
+| AC-28 | No commit mentions an AI co-author | PARTIAL | None of the 32 commits of v0.2.0 does, and no file in the tree. The 20 commits published with v0.1.0 (`d84c1d7` to `e82d84b`) end with a `Co-Authored-By` trailer naming an AI model; removing it would mean rewriting `main` and the `v0.1.0` tag, which the brief forbids. See Git audit. |
 
 ## Test results
 
+The Rust, unit and end-to-end suites ran locally on the code tagged `v0.2.0`, the end-to-end suite with a release build of it; the test changed last (`reconnect.spec.ts`, a retry of one browser protocol error) was run again after its change. The interface check and the real agents ran with an earlier release build, before the replay fixture's redraw and the terminal fit changes, which CI then tested on three systems. Test machine: Windows 11 (build 26200), Intel Core i5-12500H, 16 GB, Node.js 24, Edge 158 and Firefox from Playwright 1.65.1.
+
 | Suite | Result | Where |
 |---|---|---|
-| Rust | 128 pass on Windows, 118 on Linux, 117 on macOS, none failed or ignored (some tests are specific to one platform) | `cargo test --workspace`, CI on Windows, Linux and macOS |
-| Clippy, rustfmt, minimum Rust 1.94 | clean | CI |
-| Web unit (Vitest) | 30 pass | CI, locally |
-| Web lint, types, formatting | clean | CI |
-| End-to-end (Playwright) | 17 scenarios × Chromium and Firefox pass | CI on 3 OS; locally in Edge and Firefox |
-| Terminal fidelity | 7/7 recordings rebuilt faithfully | CI on Linux |
-| Interface check | passes | CI on 3 OS; on the test machine with the published Windows binary in Edge |
-| Clone check | passes | CI on 3 OS; on the test machine with the published Windows binary |
-| Release start-up test | passes on 4 targets | Release workflow |
+| Rust | 163 passed, 0 failed, 0 ignored (20 test binaries) | locally; CI on Windows, Linux and macOS |
+| Clippy (`-D warnings`), rustfmt, minimum Rust 1.94 | clean | locally; CI |
+| Web unit (Vitest) | 68 passed in 13 files | locally; CI |
+| Web lint, types, formatting, build | clean | locally; CI |
+| End-to-end (Playwright) | 44 tests × Edge and Firefox: 88/88 passed with a release build of the tagged commit | locally; CI on 3 OS (Chromium, Firefox) |
+| Terminal fidelity | 9/9 recordings rebuilt faithfully at every cut point | locally; CI on Linux |
+| Interface check | passed: PowerShell, Ctrl+C, Vim on the alternate screen, four groups, paste, rename, Codex started from the dialog and stopped, no process left, no page error | locally in Edge |
+| Clone check | passed | CI on 3 OS |
+| Smoke test | passed, including the check that the binary serves exactly the interface in `web/dist` | locally; CI on 3 OS; release workflow on 4 targets |
+| Real agents | Codex, Claude Code, OpenCode: started, reacted to keys, resized, rebuilt identically after shrink and grow apart from hyperlinks, stopped with no process left; Gemini CLI not installed | locally |
 
-- **PTY tests** (`bridge-pty`, 35 tests, CI on 3 OS). Line and raw input, Ctrl+C, colours, Unicode split across reads, cursor movement, alternate screen, resize, large output without stalls, independent sessions, exit codes, environment overrides and removals, missing working directories, whole-tree termination, programs that ignore hang-ups, a hang-up right after spawning, exact arguments to `.cmd` launchers, command resolution, Windows quoting and refused batch arguments.
-- **Security tests** (bridge-daemon, bridge-cli, e2e). Foreign `Host` (DNS rebinding) and `Origin` (CSRF, cross-site WebSocket) requests are refused, and nothing answers without a token. CORS preflights are refused and no `Access-Control-Allow-*` header is sent. Encoded path traversal fails. Nothing answers on the machine's non-loopback address. A launch code works once, a browser token can't mint launch codes, and a revoked token stops working. The CSP is checked for validity. At `trace` logging, typed input and a secret in the daemon's environment reach no log or stored file.
-- **Cross-platform.** All suites except real agents and performance run in CI on `windows-latest`, `ubuntu-latest` and `macos-latest`. The release binaries are built on Ubuntu 22.04 (x64 and arm64), Windows and macOS.
-- **Full details** are in [docs/testing.md](docs/testing.md).
+### Continuous integration
+
+CI run [46565432158](https://github.com/OmegaMc1331/agent-bridge/actions/runs/46565432158) on `a5e4d27`, the commit tagged `v0.2.0`, passed every job (table below).
+
+The push of `main` then started run [46566749169](https://github.com/OmegaMc1331/agent-bridge/actions/runs/46566749169) on the same commit. Every job passed except the end-to-end job on Windows: 87 of 88 tests passed, and the scenario's final check, that its pages logged no errors, failed in Firefox. Firefox had logged "The connection to ws://… was interrupted while the page was loading", its own notice when a reload closes an open terminal socket, which the scenario does on purpose. The reconnect, reconstruction and workspace tests already ignored that notice; the scenario did not. `1f15d25`, after the tag, adds it to the scenario's list and changes nothing else; CI run [46568084680](https://github.com/OmegaMc1331/agent-bridge/actions/runs/46568084680) on `1f15d25`: every job passed, with 88/88 end-to-end tests on each system. The tag was not moved.
+
+| Job | Systems | Result |
+|---|---|---|
+| Rust: clippy with `-D warnings` and tests (format check on Linux) | Linux, Windows, macOS | passed |
+| Minimum Rust version (1.94) | Linux | passed |
+| Web interface: lint, types, format, unit tests, build | Linux | passed |
+| Terminal fidelity | Linux | 9/9 recordings |
+| Release binary: build, start, check the embedded interface against `web/dist`, stop | Linux, Windows, macOS | passed |
+| End-to-end: Playwright in Chromium and Firefox | Linux, Windows, macOS | 88/88 on each system |
+| End-to-end: a real shell started and typed into from the interface; a remote repository cloned and used | Linux, Windows, macOS | passed |
+
+The runs before it on the release branch failed and were fixed, not retried until green: see the Git audit.
 
 ### Real agents
 
-| Agent | Result |
-|---|---|
-| Codex | **Really tested** on Windows. With `scripts/real-agents.mjs` the session started, first output came at 36 ms, the alternate screen was used, control was held, a 100 × 30 resize was acknowledged, Stop took 14 ms and 0 processes were left. It was also started from the New session dialog in a real browser twice, with a CI-built binary and with the published v0.1.0 binary. Each time it drew its screen on the alternate screen (16 and 4 non-blank lines) and stopped with no process left. |
-| Claude Code | **Really tested** on Windows with `scripts/real-agents.mjs`. First output came at 43 ms, on the main screen. Control was held, the resize was acknowledged, Stop took 493 ms and 0 processes were left. |
-| OpenCode | **Really tested** on Windows with `scripts/real-agents.mjs`. First output came at 31 ms, on the alternate screen. Control was held, the resize was acknowledged, there were 2 processes in the tree, Stop took 78 ms and 0 processes were left. |
-| Gemini CLI | **Not available.** It isn't installed on the test machine. The built-in profile exists and reports "`gemini` was not found in PATH". |
+`scripts/real-agents.mjs` with the release build (`docs/measurements/real-agents-windows-x64.json`). Memory is the working set of the agent's own process tree, then of the Agent Bridge daemon; the daemon used 18.3 MiB before the first session.
 
-- What "tested" covers: starting the real agent in a real terminal, its first screen, control, resize, stop and clean-up.
-- No prompt was sent and no question was answered. Each agent stayed at its first screen (an update prompt, a folder-trust question, the main screen) until it was stopped. Nothing was sent to an agent's service, and no agent configuration was changed.
-- On Linux and macOS no real agent was run. CI has no agent credentials, so there the agent-like behaviour is covered by the `bridge-fixture` program and by real shells and Vim.
-- Fixture-based features: multiple sessions, flow control and floods, process trees, programs ignoring hang-ups, exit codes, crash recovery, and performance.
+| Agent | First output | Memory: agent / daemon | Keys | Rebuilt from a snapshot after 100 × 30 and 120 × 36 | Stop | Left over |
+|---|---|---|---|---|---|---|
+| Codex | 32 ms | 50.5 / 19.5 MiB | the screen reacted to the arrows | identical except 84 cells of hyperlinks | 16 ms | 0 |
+| Claude Code | 44 ms | 176.5 / 19.7 MiB | the screen reacted to the arrows | identical except 14 cells of hyperlinks | 525 ms | 0 |
+| OpenCode | 34 ms | 575.6 / 19.8 MiB | no reaction to the arrows; the typed character appeared | identical | 52 ms | 0 |
+| Gemini CLI | not installed on the test machine | | | | | |
+
+No prompt was answered and nothing was sent to an agent's service. The first runs of this check found three faults in v0.2.0 snapshots: 24-bit colours lost a channel (all of OpenCode's cells differed), text drawn faint next to bold text came back both bold and faint (Codex, Claude Code), and synchronized output was lost in the middle of an update. They were fixed in `c407f6b` with two new fidelity recordings that fail without the fix.
 
 ## Performance
 
-Measured on Windows 11 (Intel Core i5-12500H, 16 GB) with `scripts/measure.mjs`, release build of commit `02f4183`. The method is in [docs/testing.md](docs/testing.md#performance), and the raw results are in `docs/measurements/windows-x64.json`.
+Both versions measured on the same machine in the same hour, the published v0.1.0 binary and the v0.2.0 release build run alternately, five runs each; medians, with the lowest and highest run in brackets. The memory of the programs in the sessions is not included (the fixture program was used); the memory of real agents is reported separately above. Method and raw files: [docs/testing.md](docs/testing.md#performance), `docs/measurements/v0.2.0-comparison/`. The v0.2.0 build measured is `2d6b7c4` with the version set to 0.2.0. Later changes, not measured again, touch how snapshots write styles and how the page computes a terminal's size (the same style reads as FitAddon, divided by an unrounded cell size), and test fixtures.
 
-| Measure | Result |
-|---|---|
-| Start-up to a responding daemon | 104 ms p50, 130 ms max |
-| Idle daemon | 16.2 MiB resident, 0 % CPU |
-| 10 sessions + 10 viewers | 25.2 MiB resident, 0 % CPU |
-| Keystroke echo through the daemon | 0.21 ms p50, 15.2 ms p95, 16.0 ms p99 |
-| Output throughput | 14.2 MiB/s |
-| Create, attach, stop and delete | 233 ms p50 per cycle; 26.6 → 26.9 MiB over 50 cycles; 0 processes left |
-| Stop with 10 sessions | 126 ms, 0 processes left |
-| Binary size | 9.2 MB (Windows x64, the measured build) |
+| Metric | V0.1.0 | V0.2.0 | Difference |
+|---|---|---|---|
+| Start-up (p50 of 3) | 102 ms | 100 ms | −2 ms, not significant (*p* = 0.84) |
+| Idle daemon, working set | 15.2 MiB | 15.4 MiB | +0.2 MiB |
+| Idle daemon CPU | 0 % | 0 % | none |
+| Daemon with 1 / 4 / 10 sessions | 19.4 / 22.1 / 27.3 MiB | 19.9 / 22.4 / 27.5 MiB | +0.5 / +0.3 / +0.2 MiB |
+| Daemon with 10 sessions and 10 viewers | 24.3 MiB | 24.1 MiB | −0.2 MiB, not significant |
+| Keystroke echo, p50 / p95 | 0.25 / 15.2 ms | 0.24 / 15.2 ms | none |
+| Throughput | 12.8 MiB/s | 13.2 MiB/s | +0.4 MiB/s, not significant |
+| Create, attach, stop, delete (p50) | 233 ms | 234 ms | +1 ms, not significant |
+| Stop with 10 sessions | 123 ms | 123 ms | none |
+| First page load | 314 ms | 358 ms | +44 ms, not significant (*p* = 0.42) |
+| Page heap after load | 4.5 MiB | 4.8 MiB | +0.3 MiB |
+| Tab switch, p50 / p95 | 26.5 / 32.6 ms | 26.6 / 33.5 ms | +0.1 / +0.9 ms, not significant |
+| After 300 tab switches: page heap | 6.3 MiB | 8.1 MiB | +1.8 MiB (six hidden terminals kept alive) |
+| After 300 tab switches: DOM nodes | 581 | 2,594 | +2,013 (same cause) |
+| After 300 tab switches: terminal connections | 1 | 7 | +6 (same cause, capped at 6 hidden) |
+| After 300 tab switches: daemon | 30.8 MiB | 32.6 MiB | +1.8 MiB (the six extra clients) |
+| Layout change Split / Quad / Single (p50) | 19.5 / 19.4 / 19.4 ms | 19.3 / 19.6 / 19.3 ms | within 0.2 ms |
+| Reload until terminals are live (p50) | 197 ms | 188 ms | −9 ms, not significant |
+| Daemon with the page open | 31.1 MiB | 32.0 MiB | +0.9 MiB |
+| Scrollback memory per session | 5.9 MiB (2,000 lines, fixed) | 3.9 MiB (5,000 lines, default); 3.0 / 4.5 / 6.4 MiB at 2,000 / 10,000 / 25,000 | −2.0 MiB at the default |
+| Snapshot size / time to show, default scrollback | 168 KiB / 36 ms | 418 KiB / 62 ms | grows with the lines kept |
+| Page heap after 300 / 1,500 / 3,000 / 6,000 switches | | 8.1 / 8.9 / 8.9 / 9.0 MiB | flat after the cache fills: no leak |
 
-The published v0.1.0 Windows binary is 9,377,280 bytes (9.4 MB), slightly larger because the C runtime is now linked statically. The performance figures weren't measured again on it. The bare ConPTY layer measures 0.07 ms p50, 15.7 ms p95 and 13.0 MiB/s on the same machine, so the echo tail and the throughput ceiling come from ConPTY, not from Agent Bridge. No measurements were taken on Linux or macOS.
+"Not significant" means an exact two-sided Mann–Whitney *p* above 0.05 over the five runs of each version; the differences without that note have *p* = 0.008 to 0.048.
 
-## Security
+## Platform qualification
 
-The protections are listed under Implementation summary and detailed in [docs/security.md](docs/security.md). Known limitations:
+| Platform | Release binary | Qualification |
+|---|---|---|
+| Windows 11 x64 | `x86_64-pc-windows-msvc` | Every suite on the test machine (Rust, web, end-to-end in Edge and Firefox, fidelity, interface check, smoke test, real agents, performance); CI on `windows-latest`. |
+| Linux x64 | `x86_64-unknown-linux-gnu` | CI: Rust tests, clippy, end-to-end in Chromium and Firefox, fidelity, interface and clone checks, smoke test in a stripped environment. No real agent run. |
+| Linux arm64 | `aarch64-unknown-linux-gnu` | Built and smoke-tested on an arm64 runner by the release workflow. |
+| macOS, Apple silicon | `aarch64-apple-darwin` | CI: Rust tests, clippy, end-to-end in Chromium and Firefox, interface and clone checks, smoke test. No real agent run. |
+| macOS, Intel | `x86_64-apple-darwin` | Cross-compiled on Apple silicon; never run. |
 
-- The threat model is one user on their own computer. Software already running as that user can read the data directory, including the CLI token, just as it could read the agents' own credentials.
-- Profile environment overrides are stored in plain text in the local database. The editor warns about this; agents should keep reading their own credentials.
-- Agents inherit the user's environment, as in a terminal. That environment isn't stored.
-- Release binaries are neither signed nor notarized. Users should check the SHA-256 checksums.
-- On Linux and macOS, an agent that ignores `SIGHUP` can outlive a *killed* daemon; a clean stop kills it.
-
-## Platform support
-
-| Platform | Compilation | Automated tests | Real execution | Limitations |
-|---|---|---|---|---|
-| Windows x64 | CI and release | Rust, e2e (Chromium, Firefox), interface and clone checks, start-up test with the default browser | The development machine (Windows 11): all suites, real agents, performance, and the published binary | ConPTY echo floor (≈ 16 ms p95) and ≈ 14 MiB/s; MSYS2 programs can lose the first key after a resize; not signed |
-| Linux x64 | CI and release (Ubuntu 22.04, glibc 2.35+) | Rust, e2e, fidelity, interface and clone checks, start-up test in a stripped environment | CI runners only | No real agents or performance measured; the browser launch is tested with a stand-in `xdg-open` |
-| Linux arm64 | Release (Ubuntu 22.04 arm64) | Start-up test only | arm64 runner | Other suites not run on arm64 |
-| macOS arm64 | CI and release | Rust, e2e, interface and clone checks, start-up test with the default browser | CI runners only | No real agents or performance measured; not notarized |
-| macOS x64 | Release (cross-compiled) | None | Never run | Expected to work, unverified |
-
-More detail is in [docs/platform-support.md](docs/platform-support.md).
+Browsers: Edge, Chromium and Firefox tested. Safari not tested and not claimed.
 
 ## Known limitations
 
-- Real agents and performance were only measured on Windows.
-- Gemini CLI has never been run.
-- The agents were only started, displayed, resized and stopped. No conversation with an agent is part of the tests.
-- Sessions don't survive the daemon. After a crash or a reboot they are `interrupted` and must be restarted by hand (the brief's v0.1.0 limit).
-- A reconnecting browser receives the last 2,000 lines of scrollback.
-- When a snapshot is restored, the blank cells at the end of each row are not written, except on the bottom row of a full screen, which can then wrap differently if the terminal is narrowed afterwards. The screen itself is identical.
-- On Windows, ConPTY adds up to one frame (≈ 16 ms) to keystroke echo and caps throughput at about 14 MiB/s.
-- On Windows, programs built on MSYS2 (Git Bash, Git's Vim) can lose the first key typed after a terminal resize. Their runtime sometimes delivers the new size only with the next key and drops that key. Native console programs are unaffected. In probes that typed 50 ms after a resize, Git's bash lost the key in 6 of 12 runs and `cmd.exe` in none of 14.
-- A new session starts at a default size (120 × 32), and its pane then fits it, so every agent redraws once just after starting.
-- On Linux and macOS, an agent that ignores `SIGHUP` can outlive a killed daemon.
-- One user on one machine: no remote access, no sharing, English interface only.
-- Profile environment variables are stored in plain text.
-- Binaries aren't signed or notarized. There's no Windows on Arm build. Safari has only been exercised by the macOS start-up test (loading and signing in), and macOS Intel has never run.
+- Real agents, the performance measurements and the local end-to-end runs in Edge were done on Windows 11 only. Linux and macOS are covered by CI (Rust tests, end-to-end in Chromium and Firefox, fidelity on Linux, interface and clone checks, smoke tests); no real agent was run there.
+- Gemini CLI is not installed on the test machine and was not run. Safari was not tested and is not claimed.
+- Hyperlinks written by agents (OSC 8; Codex and Claude Code use them) are not kept across a reload or a reconnect: the text stays, with its colours, but is no longer a link until the agent draws it again. The daemon's terminal engine (avt) has no place for them. v0.1.0 behaved the same way.
+- A cell that is bold and faint at the same time comes back with only the last of the two after a reload, for the same reason. None of the agents tested writes that.
+- On Linux and macOS, when a full-screen program does not redraw after its terminal is narrowed and widened again, xterm.js in the page shows again the text the narrower size cut off, while the daemon keeps it cut off, so a reloaded page differs. Programs that redraw on resize (agents, editors, pagers) are not affected; on Windows ConPTY repaints after every resize. Found by CI on the release branch; the replay fixture now redraws after a resize like a real program.
+- Scrollback is bounded (2,000–25,000 lines, about 8 MiB per session) and is not a complete record; lowering it drops lines at once, raising it does not bring back lines already dropped.
+- A window keeps up to 6 hidden terminals; older hidden tabs are rebuilt from a snapshot when shown, which takes longer with a long scrollback.
+- Moving a tab by dragging it with the mouse is not covered by a browser test (moving it from its menu is).
+- Firefox keeps `Ctrl+Shift+P` for a private window; the palette's default shortcut does not reach the page there.
+- On Windows, MSYS2 programs (Git Bash, Git's Vim) can lose the first key typed after a resize. Agent Bridge sends fewer resizes but cannot fix the runtime.
+- On Linux and macOS, a program that ignores `SIGHUP` (or a background job, or a process that called `setsid`) can outlive a crashed daemon. It is documented with a way to find such processes.
+- Profile environment variables are stored unencrypted in the local SQLite database; the API hides their values from listings, which is not encryption.
+- A database upgraded by v0.2.0 cannot be opened by v0.1.0; going back means restoring the automatic backup.
+- Binaries are not code-signed or notarized; there is no Windows on Arm build; the macOS Intel binary is cross-compiled and not run.
+- The interface is in English only.
 
-## GitHub
+## Git audit
 
-| | |
-|---|---|
-| Repository | https://github.com/OmegaMc1331/agent-bridge |
-| Branch | `main` |
-| Tagged commit | `a40f8ce0fb4fc1785b096ec5d68cf9f8d02db07c` (Date the 0.1.0 release) |
-| Final commit | The commit that adds this report, right after the tagged commit; it changes no code |
-| Tag | `v0.1.0` |
-| Release | https://github.com/OmegaMc1331/agent-bridge/releases/tag/v0.1.0 |
-| CI | [CI on `a40f8ce`](https://github.com/OmegaMc1331/agent-bridge/actions/runs/46322454682): 12 of 12 jobs passed. [Release workflow](https://github.com/OmegaMc1331/agent-bridge/actions/runs/46323465269): web build, 5 target builds, 4 start-up tests and the publish step passed. |
+- 32 commits from `c03ff80` to `a5e4d27` (the commit tagged `v0.2.0`), on top of `e82d84b` (the v0.1.0 delivery report, the last commit already on GitHub). No commit rewrote history; `main` was moved forward only; the `v0.1.0` tag is unchanged.
+- Author and committer of every new commit: the repository's configured identity, `OmegaMc1331 <104301205+OmegaMc1331@users.noreply.github.com>`. The identity was not changed.
+- None of the 32 commits, and no file in the tree, contains a co-author trailer, a "generated by" line or any AI attribution (`git log e82d84b..v0.2.0`, `git grep` on the tagged tree); neither do the commits made on `main` after the tag.
+- **The published history before v0.2.0 does.** 20 commits from v0.1.0, from `d84c1d7` to `e82d84b`, end with a `Co-Authored-By: Claude Opus 5.5` trailer. They are on `main` and under the `v0.1.0` tag on GitHub. Removing the trailers would mean rewriting `main` and the `v0.1.0` tag, which the brief forbids, so they were left as they are; this is why AC-28 is PARTIAL.
+- No secret, token, personal path or e-mail address in the diff since v0.1.0. Measurement files hold sizes, timings, counts and hashes, and agent paths relative to the home folder; no screen content.
+- Pull requests: none; the release branch `release-v0.2.0` was used to run CI before `main` was fast-forwarded. The first CI run on it failed because the v0.1.0 database used by the migration tests had never been committed (the `*.db` ignore rule); `c4f8e5b` adds it, with an exception in `.gitignore` and `*.db binary` in `.gitattributes`. The next run failed the end-to-end jobs: on Linux and macOS the rebuilt view of a replayed vim split differed from a terminal that never reconnected after a narrowing and widening (`ed90369`: the replay fixture redraws after a resize as real programs do; the difference is listed in the known limitations), the acceptance scenario read the saved layout before the save reached the daemon in Firefox on macOS (`f3cdd4b`), and in Firefox on Windows both terminals were resized at the first tab switch. `89c5dc2` fitted a terminal again after each applied resize on the theory that the font was measured late; the next run moved the extra resize to the maximize test, which showed the real cause, FitAddon's cell width rounded to the current width, fixed in `e00b3b7`. The same run had a daemon test fail on Linux when a signal interrupted a socket read in the test itself (`b34a400`). The run after that passed on Windows and macOS; on Linux, Chromium refused one of five back-to-back reloads with a protocol error, and the test now retries that error only (`a5e4d27`).
 
-Release assets: five archives, each holding the binary, `README.md`, `LICENSE` and `CHANGELOG.md`, plus `SHA256SUMS`. They were downloaded again into an empty folder, and `sha256sum -c SHA256SUMS` reported all five OK.
+## Release
 
-| Archive | Size | Run before publishing |
+- **Release:** [Agent Bridge v0.2.0 — Workspace Experience](https://github.com/OmegaMc1331/agent-bridge/releases/tag/v0.2.0), published on 2026-12-01 at 03:16 UTC by the release workflow; not a draft, not a pre-release. The release page and the downloads answer without signing in.
+- **Tag:** `v0.2.0`, annotated, subject "Agent Bridge v0.2.0 — Workspace Experience", tagger `OmegaMc1331`, on `a5e4d27`. `main` was moved from `e82d84b` to `a5e4d27` by a fast-forward push, before the tag was pushed.
+- **Release workflow:** run [46566751089](https://github.com/OmegaMc1331/agent-bridge/actions/runs/46566751089), triggered by the tag: web interface, five builds (four of them started and checked in a stripped environment; the macOS Intel build is cross-compiled and its check is skipped by design), publication. All jobs passed.
+- **Release notes:** the workflow's extract of the changelog was replaced with notes covering the new features, improvements, fixes, upgrade steps from v0.1.0, known limitations and the checksums.
+
+| Archive | Bytes | SHA-256 |
 |---|---|---|
-| `agent-bridge-v0.1.0-x86_64-pc-windows-msvc.zip` | 3,700,010 bytes | Start-up test, default browser signed in; the downloaded copy passed the interface check (with Codex) and the clone check on the test machine |
-| `agent-bridge-v0.1.0-x86_64-unknown-linux-gnu.tar.gz` | 3,788,247 bytes | Start-up test in a stripped environment (Ubuntu 22.04) |
-| `agent-bridge-v0.1.0-aarch64-unknown-linux-gnu.tar.gz` | 3,622,083 bytes | Start-up test in a stripped environment (Ubuntu 22.04 arm64) |
-| `agent-bridge-v0.1.0-aarch64-apple-darwin.tar.gz` | 3,454,344 bytes | Start-up test in a stripped environment, default browser signed in |
-| `agent-bridge-v0.1.0-x86_64-apple-darwin.tar.gz` | 3,647,647 bytes | None (cross-compiled, never run) |
+| `agent-bridge-v0.2.0-aarch64-apple-darwin.tar.gz` | 3,697,615 | `4c38322e0e5a089de5555499424c462f6f7fc1b90103e77b37ceafbd38ff428b` |
+| `agent-bridge-v0.2.0-aarch64-unknown-linux-gnu.tar.gz` | 3,870,076 | `c0057bd0f20f28a5201a76c5c455c22bc0e81a41d342dbdc49517de00bda168c` |
+| `agent-bridge-v0.2.0-x86_64-apple-darwin.tar.gz` | 3,912,905 | `ffe86087f325ae0d6d4dae2064f43cd36b9ab3e4568f6892f1efb7c32a6770ab` |
+| `agent-bridge-v0.2.0-x86_64-pc-windows-msvc.zip` | 3,983,812 | `30fa19933363731bb6b8aadea0948643fea5561d7f880631f5aea3bd1f690006` |
+| `agent-bridge-v0.2.0-x86_64-unknown-linux-gnu.tar.gz` | 4,053,439 | `d16d92576b65f84d967aae24d1806bf6d1caa77643ef1e5c97e1c00083945d61` |
 
-`SHA256SUMS`:
+Checks made after publication, on the test machine:
+
+1. All assets were downloaded again with `gh release download v0.2.0` into a new, empty folder.
+2. `sha256sum -c SHA256SUMS`: OK for all five archives.
+3. Contents listed: each archive holds one folder with the binary (`agent-bridge`, or `agent-bridge.exe` in the Windows zip), `README.md`, `CHANGELOG.md` and `LICENSE`; the Unix binaries are executable.
+4. The Windows binary from the downloaded zip, extracted into another empty folder: `agent-bridge --version` printed `agent-bridge 0.2.0`; `scripts/smoke-test.sh` with that binary passed (start with a temporary data directory, status and health answered, the served interface identical to `web/dist` built from the tagged code, stop); no process was left.
+5. Anonymous requests: the release page answered 200, `SHA256SUMS` 200, the Windows archive 206 to a range request.
 
 ```
-5feb3b8cf6c074efa8668d138293402f882d1664d843787d85f1867895c81318  agent-bridge-v0.1.0-aarch64-apple-darwin.tar.gz
-0c45c0ead0eaa444fc4104c082a92d130f7165759e3d5b8c416239a1f51d373a  agent-bridge-v0.1.0-aarch64-unknown-linux-gnu.tar.gz
-fcc967142f78c269e26bda0d8e8a7ab64851611505dbb36a78db3cef036378d2  agent-bridge-v0.1.0-x86_64-apple-darwin.tar.gz
-b472cd2e7afe4e9350a0df14a18f920b11ab5cc3167215b471ef9f55e52e264d  agent-bridge-v0.1.0-x86_64-pc-windows-msvc.zip
-9bfdb322ef12014b2bdc701fc8f5a0fe4e7ff0370919e2a74f83df5b984d9afe  agent-bridge-v0.1.0-x86_64-unknown-linux-gnu.tar.gz
+4c38322e0e5a089de5555499424c462f6f7fc1b90103e77b37ceafbd38ff428b  agent-bridge-v0.2.0-aarch64-apple-darwin.tar.gz
+c0057bd0f20f28a5201a76c5c455c22bc0e81a41d342dbdc49517de00bda168c  agent-bridge-v0.2.0-aarch64-unknown-linux-gnu.tar.gz
+ffe86087f325ae0d6d4dae2064f43cd36b9ab3e4568f6892f1efb7c32a6770ab  agent-bridge-v0.2.0-x86_64-apple-darwin.tar.gz
+30fa19933363731bb6b8aadea0948643fea5561d7f880631f5aea3bd1f690006  agent-bridge-v0.2.0-x86_64-pc-windows-msvc.zip
+d16d92576b65f84d967aae24d1806bf6d1caa77643ef1e5c97e1c00083945d61  agent-bridge-v0.2.0-x86_64-unknown-linux-gnu.tar.gz
 ```
+
+After the tag, `main` received two commits: `1f15d25` (the scenario console filter described under Test results) and the commit adding this report; neither is part of the `v0.2.0` tree. Still on GitHub: the `release-v0.2.0` branch, used to run CI before `main` was moved; it points at the tagged commit and can be deleted.
 
 ## Next version
 
-- **Start sessions at their pane's size.** That avoids the redraw right after start, and, on Windows, the lost first key in MSYS2 programs.
-- **Real agents on Linux and macOS**, plus Linux and macOS performance numbers.
+- **Keep hyperlinks in snapshots**, by tracking OSC 8 links beside the terminal engine or with an engine that stores them.
+- **Real agents on Linux and macOS**, and Linux and macOS performance numbers.
 - **Gemini CLI** on a machine where it is installed.
-- **Signed Windows binaries and notarized macOS binaries**, and a Windows on Arm build.
-- **Write the trailing blanks of the bottom row** in snapshots only when they are visible, as for the other rows.
-- **Sessions that survive a daemon restart.** This needs a separate process holding the PTYs, which v0.1.0 deliberately doesn't attempt.
+- **Start sessions at their group's size**, which avoids the redraw after start and, on Windows, the lost first key in MSYS2 programs.
+- **A browser test for dragging tabs** between groups and onto edges.
+- **Signed Windows binaries, notarized macOS binaries**, and a Windows on Arm build.
+- **Sessions that survive a daemon restart**, which needs a separate process holding the terminals.
 - **Encrypted or OS-keychain storage** for profile environment variables.
+- **Safari** testing.
