@@ -108,7 +108,7 @@ export async function startServer() {
       }
       if (fault?.hold) {
         response.writeHead(200, { "content-length": data.length });
-        response.write(data.subarray(0, 1024));
+        response.write(data.subarray(0, Math.min(1024, Math.floor(data.length / 2))));
         state.held.push(response);
         return;
       }
