@@ -10,11 +10,15 @@ set -u
 REPO="OmegaMc1331/agent-bridge"
 USER_AGENT="agent-bridge-installer"
 PATH_MARKER="# Added by the Agent Bridge installer"
-SEMVER='^(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$'
+SEMVER='^(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})(-(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(\.(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*)?$'
 MIN_GLIBC_MINOR=35
+LOCK_NAME=.agent-bridge-install.lock
+JOURNAL_NAME=.agent-bridge-install.journal
+TRANSACTIONS_DOC="https://github.com/OmegaMc1331/agent-bridge/blob/main/docs/installer-transactions.md"
 nl='
 '
 
+program=installer
 github="https://github.com"
 api="https://api.github.com"
 protocol="=https"
@@ -34,16 +38,24 @@ tag=""
 version=""
 asset=""
 folder=""
-assets_known=0
 binary=""
+phys=""
+journal=""
 installed=""
 candidate=""
 sha_tool=""
 workdir=""
-lock=""
+dir_lock=""
+path_lock=""
+lock_problem=""
+owner=""
+transaction=0
+recovery_problem=""
+recovered=""
+previous_sha=""
+target_sha=""
 staged=""
 backup=""
-swapping=0
 line_open=0
 http_status=""
 fetch_status=0
@@ -60,7 +72,7 @@ Usage:
   sh install.sh [options]
 
 Options:
-  --version <version>   Install this release, for example v0.2.1 (default: the latest stable release)
+  --version <version>   Install this release, for example v0.2.2 (default: the latest stable release)
   --install-dir <dir>   Install into this absolute directory (default: ~/.local/bin)
   --no-modify-path      Do not add the directory to PATH in shell startup files
   --allow-downgrade     Allow replacing a newer installed version with an older one
@@ -120,12 +132,12 @@ usage_error() {
 
 matches() {
 	case "$1" in *"$nl"*) return 1 ;; esac
-	printf '%s\n' "$1" | grep -Eq "$2"
+	printf '%s\n' "$1" | LC_ALL=C grep -Eq "$2"
 }
 
 pretty() {
 	case "$1" in
-	"$HOME"/*) printf '%s/%s' '~' "${1#"$HOME"/}" ;;
+	"${HOME:-/}"/*) printf '%s/%s' '~' "${1#"$HOME"/}" ;;
 	*) printf '%s' "$1" ;;
 	esac
 }
@@ -190,7 +202,7 @@ parse_args() {
 	*)
 		version=${requested#v}
 		if [ "${#version}" -gt 64 ] || ! matches "$version" "$SEMVER"; then
-			usage_error "'$requested' is not a version such as v0.2.1"
+			usage_error "'$requested' is not a version such as v0.2.2"
 		fi
 		tag="v$version"
 		explicit=1
@@ -213,7 +225,6 @@ parse_args() {
 	while [ "$install_dir" != / ] && [ "${install_dir%/}" != "$install_dir" ]; do
 		install_dir=${install_dir%/}
 	done
-	binary="$install_dir/agent-bridge"
 
 	if [ -n "${AGENT_BRIDGE_INSTALL_TEST_SERVER:-}" ]; then
 		if ! matches "$AGENT_BRIDGE_INSTALL_TEST_SERVER" '^http://(127\.0\.0\.1|localhost):[0-9]{1,5}$'; then
@@ -315,9 +326,13 @@ detect_macos() {
 }
 
 require_tools() {
-	for tool in curl tar gzip mktemp grep sed awk tr head tail cp mv rm mkdir chmod; do
+	for tool in curl tar gzip mktemp grep sed awk tr head tail cat cp mv rm mkdir rmdir chmod; do
 		command -v "$tool" >/dev/null 2>&1 || die "the installer needs '$tool', which is not on PATH."
 	done
+	find_sha_tool || die "the installer needs sha256sum or shasum to verify the download."
+}
+
+find_sha_tool() {
 	if [ "$os" = Darwin ] && command -v shasum >/dev/null 2>&1; then
 		sha_tool=shasum
 	elif command -v sha256sum >/dev/null 2>&1; then
@@ -325,20 +340,357 @@ require_tools() {
 	elif command -v shasum >/dev/null 2>&1; then
 		sha_tool=shasum
 	else
-		die "the installer needs sha256sum or shasum to verify the download."
+		return 1
 	fi
 }
 
+sha256_of() {
+	if [ "$sha_tool" = shasum ]; then
+		shasum -a 256 "$1"
+	else
+		sha256sum "$1"
+	fi 2>/dev/null | awk '{ print $1 }'
+}
+
+machine_name() {
+	printf '%s %s' "$(uname -n 2>/dev/null)" "$(readlink /proc/self/ns/pid 2>/dev/null)"
+}
+
+boot_id() {
+	if [ -r /proc/sys/kernel/random/boot_id ]; then
+		cat /proc/sys/kernel/random/boot_id
+	else
+		sysctl -n kern.boottime 2>/dev/null | sed -n 's/^{ sec = \([0-9]*\),.*/\1/p'
+	fi
+}
+
+process_start() {
+	if [ -r /proc/self/stat ]; then
+		if process_stat=$(cat "/proc/$1/stat" 2>/dev/null); then
+			printf '%s\n' "${process_stat##*")"}" | awk '{ print $20 }'
+		elif [ -e "/proc/$1" ] || kill -0 "$1" 2>/dev/null || ! (LC_ALL=C kill -0 "$1" 2>&1 | grep -q 'No such process'); then
+			return 2
+		fi
+	elif command -v ps >/dev/null 2>&1; then
+		ps -o lstart= -p "$1" 2>/dev/null | sed -e 's/^ *//' -e 's/ *$//' -e 's/  */_/g'
+	else
+		return 2
+	fi
+}
+
+owner_record() {
+	printf 'pid=%s\nhost=%s\nboot=%s\nstart=%s\n' "$$" "$(machine_name)" "$(boot_id)" "$(process_start $$)"
+}
+
+record_value() {
+	printf '%s\n' "$owner" | sed -n "s/^$1=//p" | head -n 1
+}
+
+owner_state() {
+	if ! owner=$(cat "$1/owner" 2>/dev/null); then
+		owner_pid=$(cat "$1/pid" 2>/dev/null) || return 2
+		case "$owner_pid" in "" | *[!0-9]*) return 2 ;; esac
+		kill -0 "$owner_pid" 2>/dev/null && return 0
+		return 2
+	fi
+	owner_pid=$(record_value pid)
+	case "$owner_pid" in "" | *[!0-9]*) return 2 ;; esac
+	[ "$(record_value host)" = "$(machine_name)" ] || return 2
+	[ "$(record_value boot)" = "$(boot_id)" ] || return 2
+	started=$(process_start "$owner_pid") || return 2
+	[ -n "$started" ] || return 1
+	recorded=$(record_value start)
+	if [ -n "$recorded" ] && [ "$started" != "$recorded" ]; then
+		return 1
+	fi
+	return 0
+}
+
+create_lock() {
+	mkdir "$1" 2>/dev/null || return 1
+	if owner_record >"$1/owner.$$" 2>/dev/null && mv -f "$1/owner.$$" "$1/owner" 2>/dev/null; then
+		return 0
+	fi
+	rm -f "$1/owner.$$" "$1/owner"
+	rmdir "$1" 2>/dev/null
+	return 1
+}
+
+break_lock() {
+	mkdir "$1/breaking" 2>/dev/null || return 1
+	if [ "$(cat "$1/owner" 2>/dev/null)" = "$owner" ] && rm -f "$1/owner"; then
+		rmdir "$1/breaking" && rmdir "$1" 2>/dev/null
+		return
+	fi
+	rmdir "$1/breaking"
+	return 1
+}
+
+take_lock() {
+	lock_tries=0
+	while ! create_lock "$1"; do
+		lock_problem=unknown
+		if [ -L "$1" ] || { [ -e "$1" ] && [ ! -d "$1" ]; }; then
+			return 1
+		elif [ ! -e "$1" ]; then
+			lock_problem=unwritable
+		else
+			owner_state "$1"
+			case $? in
+			0)
+				lock_problem=busy
+				return 1
+				;;
+			1)
+				lock_problem=busy
+				if break_lock "$1" && create_lock "$1"; then
+					detail "took over $1, left by process $owner_pid, which no longer runs"
+					return 0
+				fi
+				;;
+			esac
+		fi
+		lock_tries=$((lock_tries + 1))
+		[ "$lock_tries" -lt 5 ] || return 1
+		sleep 1
+	done
+}
+
+drop_lock() {
+	rm -f "$1/owner"
+	rmdir "$1" 2>/dev/null
+}
+
+lock_install_dir() {
+	if take_lock "$phys/$LOCK_NAME"; then
+		dir_lock="$phys/$LOCK_NAME"
+		return
+	fi
+	case "$lock_problem" in
+	busy) die "another installer or uninstaller is working on $(pretty "$install_dir")." "Wait for it to finish, then try again." ;;
+	unwritable) die "$(pretty "$install_dir") is not writable." "Choose a directory you can write to with --install-dir; the $program does not use sudo." ;;
+	*)
+		die "$phys/$LOCK_NAME was left by an installer or uninstaller that cannot be identified." \
+			"If none is running, remove it with: rm -r $(quote_sh "$phys/$LOCK_NAME")" "Then try again."
+		;;
+	esac
+}
+
+lock_path_files() {
+	attempts=0
+	while ! take_lock "$HOME/.agent-bridge-path.lock"; do
+		if [ "$lock_problem" != busy ] || [ "$attempts" -ge 30 ]; then
+			return 1
+		fi
+		attempts=$((attempts + 1))
+		sleep 1
+	done
+	path_lock="$HOME/.agent-bridge-path.lock"
+}
+
+unlock_path_files() {
+	if [ -n "$path_lock" ]; then
+		drop_lock "$path_lock"
+		path_lock=""
+	fi
+}
+
+path_lock_note() {
+	case "$lock_problem" in
+	busy) say "Another installer or uninstaller kept the shell startup files busy; they were not changed." ;;
+	unwritable) say "$(pretty "$HOME") is not writable, so the shell startup files were not changed." ;;
+	*)
+		say "$HOME/.agent-bridge-path.lock was left by an installer or uninstaller that cannot be identified, so the shell startup files were not changed."
+		say "If none is running, remove it with: rm -r $(quote_sh "$HOME/.agent-bridge-path.lock")"
+		;;
+	esac
+}
+
+create_file() {
+	(set -C && : >"$1") 2>/dev/null
+}
+
+journal_value() {
+	sed -n "s/^$1=//p" "$journal" | head -n 1
+}
+
+read_journal() {
+	[ -f "$journal" ] && [ ! -L "$journal" ] || return 1
+	[ "$(journal_value agent-bridge-install-journal)" = 1 ] || return 1
+	j_phase=$(journal_value phase)
+	j_previous=$(journal_value previous)
+	j_previous_sha=$(journal_value previous_sha256)
+	j_target_sha=$(journal_value target_sha256)
+	j_staged=$(journal_value staged)
+	j_backup=$(journal_value backup)
+	case "$j_phase" in prepared | committed) ;; *) return 1 ;; esac
+	matches "$j_target_sha" '^[0-9a-f]{64}$' || return 1
+	matches "$j_staged" '^\.agent-bridge\.new\.[0-9]+$' || return 1
+	if [ "$j_previous" = none ]; then
+		[ -z "$j_previous_sha$j_backup" ]
+	else
+		matches "$j_previous_sha" '^[0-9a-f]{64}$' && matches "$j_backup" '^\.agent-bridge\.old\.[0-9]+$'
+	fi
+}
+
+recover_legacy() {
+	legacy="$phys/.agent-bridge.old"
+	if [ ! -e "$binary" ] && [ ! -L "$binary" ] && [ -f "$legacy" ] && [ ! -L "$legacy" ]; then
+		reported=$("$legacy" --version 2>/dev/null) || return 0
+		case "$reported" in
+		"agent-bridge "*)
+			if mv "$legacy" "$binary"; then
+				recovered=${reported#agent-bridge }
+			fi
+			;;
+		esac
+	fi
+}
+
+close_journal() {
+	close_kept=""
+	for close_file in "$@"; do
+		[ -n "$close_file" ] || continue
+		if ! rm -f "$close_file" 2>/dev/null || [ -e "$close_file" ] || [ -L "$close_file" ]; then
+			say "Note: $close_file could not be removed and was kept."
+			close_kept=1
+		fi
+	done
+	[ -n "$close_kept" ] || rm -f "$journal"
+}
+
+recover() {
+	recovery_problem=""
+	recovered=""
+	rm -f "$journal.tmp"
+	if [ ! -e "$journal" ] && [ ! -L "$journal" ]; then
+		recover_legacy
+		return 0
+	fi
+	if ! read_journal; then
+		recovery_problem="$journal is damaged."
+		return 1
+	fi
+	current=""
+	if [ -L "$binary" ] || { [ -e "$binary" ] && [ ! -f "$binary" ]; }; then
+		current=unknown
+	elif [ -f "$binary" ]; then
+		current=$(sha256_of "$binary")
+	fi
+	if [ "$j_phase" = committed ]; then
+		if [ "$current" != "$j_target_sha" ]; then
+			recovery_problem="$binary is not the version that was being installed."
+			return 1
+		fi
+	elif [ "$j_previous" = none ]; then
+		if [ "$current" = "$j_target_sha" ]; then
+			rm -f "$binary" || {
+				recovery_problem="could not remove the unfinished $binary."
+				return 1
+			}
+		elif [ -n "$current" ]; then
+			recovery_problem="$binary is not the version that was being installed."
+			return 1
+		fi
+	elif [ "$current" != "$j_previous_sha" ]; then
+		if [ "$(sha256_of "$phys/$j_backup")" != "$j_previous_sha" ] ||
+			{ [ -n "$current" ] && [ "$current" != "$j_target_sha" ]; }; then
+			recovery_problem="neither $binary nor $phys/$j_backup is the version installed before ($j_previous)."
+			return 1
+		fi
+		mv -f "$phys/$j_backup" "$binary" 2>/dev/null || {
+			recovery_problem="could not move $phys/$j_backup back to $binary."
+			return 1
+		}
+		recovered=$j_previous
+	fi
+	close_journal "$phys/$j_staged" "${j_backup:+$phys/$j_backup}"
+}
+
+recover_or_die() {
+	recover || die "an earlier operation in $(pretty "$install_dir") was interrupted and cannot be finished automatically: $recovery_problem" \
+		"Nothing was changed. See $TRANSACTIONS_DOC#manual-recovery"
+	if [ -n "$recovered" ]; then
+		say "Restored Agent Bridge $recovered, left by an interrupted installation."
+	fi
+}
+
+running_pid() {
+	case "$os" in
+	Linux)
+		for link in /proc/[0-9]*/exe; do
+			if [ "$link" -ef "$binary" ]; then
+				link=${link%/exe}
+				printf '%s\n' "${link#/proc/}"
+				return
+			fi
+		done
+		;;
+	Darwin)
+		lsof_tool=$(command -v lsof 2>/dev/null || printf '/usr/sbin/lsof')
+		if [ -x "$lsof_tool" ]; then
+			"$lsof_tool" -t "$binary" 2>/dev/null | head -n 1
+		fi
+		;;
+	esac
+}
+
+stop_command() {
+	case ":${PATH:-}:" in
+	*":$install_dir:"*) printf 'agent-bridge stop' ;;
+	*) printf '"%s" stop' "$binary" ;;
+	esac
+}
+
+ensure_not_running() {
+	[ -f "$binary" ] || return 0
+	state=$("$binary" status --json 2>/dev/null || true)
+	case "$state" in
+	*'"running":true'*)
+		die "Agent Bridge is currently running." "" \
+			"Stop your active sessions and run:" "" "  $(stop_command)" "" "Then run the $program again."
+		;;
+	*'"running":false'*) ;;
+	*)
+		die "could not tell whether Agent Bridge is running: '$binary status' failed." \
+			"If it is running, stop it with '$(stop_command)', then run the $program again."
+		;;
+	esac
+	pid=$(running_pid)
+	if [ -n "$pid" ]; then
+		die "Agent Bridge is currently running from $binary (process $pid)." "" \
+			"Stop your active sessions and run '$(stop_command)' with the AGENT_BRIDGE_HOME it was" \
+			"started with, then run the $program again."
+	fi
+}
+
+open_install_dir() {
+	if [ ! -d "$install_dir" ]; then
+		mkdir -p "$install_dir" 2>/dev/null ||
+			die "could not create $install_dir." "Choose a directory you can write to with --install-dir; the installer does not use sudo."
+	fi
+	phys=$(cd "$install_dir" 2>/dev/null && pwd -P) || die "could not open $install_dir."
+	if [ "$phys" != "$install_dir" ]; then
+		say "Install directory: $(pretty "$install_dir"), which is $phys"
+	fi
+	if [ ! -w "$phys" ]; then
+		die "$install_dir is not writable." "Choose a directory you can write to with --install-dir; the installer does not use sudo."
+	fi
+	binary="$phys/agent-bridge"
+	journal="$phys/$JOURNAL_NAME"
+}
+
 cleanup() {
-	if [ "$swapping" = 1 ]; then
-		restore_previous
+	if [ "$transaction" = 1 ]; then
+		transaction=0
+		if ! recover; then
+			printf 'error: the interrupted installation could not be undone: %s\n' "$recovery_problem" >&2
+			printf 'Run the installer again to finish it. See %s#manual-recovery\n' "$TRANSACTIONS_DOC" >&2
+		fi
 	fi
-	if [ -n "$staged" ]; then rm -f "$staged"; fi
 	if [ -n "$workdir" ] && [ -d "$workdir" ]; then rm -rf "$workdir"; fi
-	if [ -n "$lock" ]; then
-		rm -f "$lock/pid"
-		rmdir "$lock" 2>/dev/null
-	fi
+	unlock_path_files
+	if [ -n "$dir_lock" ]; then drop_lock "$dir_lock"; fi
 }
 
 curl_get() {
@@ -377,20 +729,30 @@ rate_limited() {
 		grep -iq 'rate limit' "$workdir/api.json"
 }
 
-json_value() {
-	grep -o "\"$1\"[[:space:]]*:[[:space:]]*[^,}]*" "$workdir/release.json" | head -n 1 |
-		sed -e 's/^[^:]*:[[:space:]]*//' -e 's/^"\(.*\)"[[:space:]]*$/\1/' -e 's/[[:space:]]*$//'
+json_field() {
+	[ "$(grep -o "\"$1\"[[:space:]]*:" "$workdir/release.json" | awk 'END { print NR }')" = 1 ] || return 0
+	grep -o "\"$1\"[[:space:]]*:[[:space:]]*[^,}]*" "$workdir/release.json" |
+		sed -e 's/^[^:]*:[[:space:]]*//' -e 's/[[:space:]]*$//'
 }
 
 read_release() {
 	tr -d '\r\n' <"$workdir/api.json" >"$workdir/release.json"
-	found=$(json_value tag_name)
-	draft=$(json_value draft)
-	prerelease=$(json_value prerelease)
-	[ -n "$found" ] || die "GitHub sent an unexpected answer for the release."
-	if [ "$draft" != false ]; then
-		die "GitHub returned a draft release."
-	fi
+	grep -q '^[[:space:]]*{.*}[[:space:]]*$' "$workdir/release.json" || die "GitHub sent an unexpected answer for the release."
+	found=$(json_field tag_name)
+	draft=$(json_field draft)
+	prerelease=$(json_field prerelease)
+	case "$found" in
+	'"v'*'"')
+		found=${found#\"}
+		found=${found%\"}
+		;;
+	*) die "GitHub sent an unexpected answer for the release." ;;
+	esac
+	case "$draft$prerelease" in
+	falsefalse | falsetrue) ;;
+	truefalse | truetrue) die "GitHub returned a draft release." ;;
+	*) die "GitHub sent an unexpected answer for the release." ;;
+	esac
 	if [ "$explicit" = 1 ]; then
 		[ "$found" = "$tag" ] || die "GitHub returned release '$found' when asked for $tag."
 		if [ "$prerelease" = true ]; then
@@ -400,9 +762,6 @@ read_release() {
 		[ "$prerelease" = false ] || die "the latest release on GitHub is marked as a pre-release."
 		tag=$found
 	fi
-	grep -o '"name"[[:space:]]*:[[:space:]]*"[^"]*"' "$workdir/release.json" |
-		sed 's/^.*"\([^"]*\)"$/\1/' >"$workdir/assets"
-	assets_known=1
 }
 
 latest_tag_from_web() {
@@ -444,10 +803,6 @@ resolve_release() {
 	fi
 	folder="agent-bridge-$tag-$target"
 	asset="$folder.tar.gz"
-	if [ "$assets_known" = 1 ]; then
-		grep -Fxq "$asset" "$workdir/assets" || die "release $tag has no archive for $platform ($asset)."
-		grep -Fxq SHA256SUMS "$workdir/assets" || die "release $tag has no SHA256SUMS file; refusing to install without a checksum."
-	fi
 }
 
 read_installed() {
@@ -457,7 +812,7 @@ read_installed() {
 	fi
 	[ -e "$binary" ] || return 0
 	[ -f "$binary" ] || die "$binary exists and is not a file."
-	reported=$("$binary" --version 2>/dev/null || true)
+	reported=$("$binary" --version 2>/dev/null) || reported=""
 	case "$reported" in
 	"agent-bridge "*) installed=${reported#agent-bridge } ;;
 	esac
@@ -561,83 +916,6 @@ confirm_downgrade() {
 		"Run the installer again with --allow-downgrade to do it anyway."
 }
 
-running_pid() {
-	resolved="$(cd "$install_dir" 2>/dev/null && pwd -P)/agent-bridge"
-	case "$os" in
-	Linux)
-		for link in /proc/[0-9]*/exe; do
-			if [ "$(readlink "$link" 2>/dev/null || true)" = "$resolved" ]; then
-				link=${link%/exe}
-				printf '%s\n' "${link#/proc/}"
-				return
-			fi
-		done
-		;;
-	Darwin)
-		lsof_tool=$(command -v lsof 2>/dev/null || printf '/usr/sbin/lsof')
-		if [ -x "$lsof_tool" ]; then
-			"$lsof_tool" -t "$resolved" 2>/dev/null | head -n 1
-		fi
-		;;
-	esac
-}
-
-stop_command() {
-	case ":${PATH:-}:" in
-	*":$install_dir:"*) printf 'agent-bridge stop' ;;
-	*) printf '"%s" stop' "$binary" ;;
-	esac
-}
-
-ensure_not_running() {
-	[ -f "$binary" ] || return 0
-	state=$("$binary" status --json 2>/dev/null || true)
-	case "$state" in
-	*'"running":true'*)
-		die "Agent Bridge is currently running." "" \
-			"Stop your active sessions and run:" "" "  $(stop_command)" "" "Then run the installer again."
-		;;
-	*'"running":false'*) ;;
-	*)
-		die "could not tell whether Agent Bridge is running: '$binary status' failed." \
-			"If it is running, stop it with '$(stop_command)', then run the installer again."
-		;;
-	esac
-	pid=$(running_pid)
-	if [ -n "$pid" ]; then
-		die "Agent Bridge is currently running from $binary (process $pid)." "" \
-			"Stop your active sessions and run '$(stop_command)' with the AGENT_BRIDGE_HOME it was" \
-			"started with, then run the installer again."
-	fi
-}
-
-take_lock() {
-	if [ ! -d "$install_dir" ]; then
-		mkdir -p "$install_dir" 2>/dev/null ||
-			die "could not create $install_dir." "Choose a directory you can write to with --install-dir; the installer does not use sudo."
-	fi
-	if [ ! -w "$install_dir" ]; then
-		die "$install_dir is not writable." "Choose a directory you can write to with --install-dir; the installer does not use sudo."
-	fi
-	candidate_lock="$install_dir/.agent-bridge-install.lock"
-	if ! mkdir "$candidate_lock" 2>/dev/null; then
-		owner=$(cat "$candidate_lock/pid" 2>/dev/null || true)
-		case "$owner" in
-		"" | *[!0-9]*) owner="" ;;
-		esac
-		if [ -n "$owner" ] && ! kill -0 "$owner" 2>/dev/null; then
-			rm -f "$candidate_lock/pid"
-			rmdir "$candidate_lock" 2>/dev/null
-		fi
-		mkdir "$candidate_lock" 2>/dev/null ||
-			die "another installation into $install_dir is in progress." \
-				"If none is running, remove $candidate_lock and try again."
-	fi
-	lock=$candidate_lock
-	printf '%s\n' "$$" >"$lock/pid"
-	rm -f "$install_dir/.agent-bridge.new" "$install_dir/.agent-bridge.old"
-}
-
 download() {
 	fetch "$github/$REPO/releases/download/$tag/$1" "$workdir/$1"
 	if [ "$fetch_status" != 0 ]; then
@@ -649,17 +927,9 @@ download() {
 	fi
 	case "$http_status" in
 	200) ;;
-	404) die "$1 was not found in release $tag." ;;
+	404) die "$2" ;;
 	*) die "GitHub answered HTTP $http_status for $1." ;;
 	esac
-}
-
-sha256_of() {
-	if [ "$sha_tool" = shasum ]; then
-		shasum -a 256 "$1"
-	else
-		sha256sum "$1"
-	fi | awk '{ print $1 }'
 }
 
 verify_checksum() {
@@ -677,6 +947,10 @@ verify_checksum() {
 		die "the SHA-256 checksum of $asset does not match SHA256SUMS; refusing to install." \
 			"The download may be damaged or altered. Nothing was changed."
 	fi
+}
+
+reports_version() {
+	reported=$("$1" --version 2>/dev/null) && [ "$reported" = "agent-bridge $version" ]
 }
 
 extract_binary() {
@@ -702,54 +976,104 @@ extract_binary() {
 		die "$asset does not contain a regular agent-bridge file."
 	fi
 	chmod 755 "$candidate"
-	reported=$("$candidate" --version 2>/dev/null || true)
-	if [ "$reported" != "agent-bridge $version" ]; then
+	if ! reports_version "$candidate"; then
 		die "the downloaded agent-bridge does not run on this system (it reported '${reported:-nothing}')." \
 			"Linux needs glibc 2.$MIN_GLIBC_MINOR or newer; macOS needs version 11 or later."
 	fi
 }
 
-restore_previous() {
-	swapping=0
-	if [ -n "$backup" ] && [ -f "$backup" ]; then
-		if mv -f "$backup" "$binary"; then
-			backup=""
-		else
-			printf 'error: could not restore %s; the previous binary is kept in %s\n' "$binary" "$backup" >&2
-		fi
-	elif [ -z "$installed" ]; then
-		rm -f "$binary"
+write_journal() {
+	rm -f "$journal.tmp"
+	{
+		printf 'agent-bridge-install-journal=1\n'
+		printf 'phase=%s\n' "$1"
+		printf 'previous=%s\n' "${installed:-none}"
+		printf 'previous_sha256=%s\n' "$previous_sha"
+		printf 'target=%s\n' "$version"
+		printf 'target_sha256=%s\n' "$target_sha"
+		printf 'staged=%s\n' "${staged##*/}"
+		printf 'backup=%s\n' "${backup##*/}"
+	} >"$journal.tmp" 2>/dev/null && mv -f "$journal.tmp" "$journal" 2>/dev/null
+}
+
+rollback() {
+	transaction=0
+	if ! recover; then
+		die "$1, and the previous state could not be put back: $recovery_problem" \
+			"Run the installer again to finish restoring it. See $TRANSACTIONS_DOC#manual-recovery"
 	fi
 }
 
-replace_binary() {
-	staged="$install_dir/.agent-bridge.new"
-	if ! { cp "$candidate" "$staged" && chmod 755 "$staged"; } 2>/dev/null; then
-		die "could not write to $install_dir."
-	fi
+abort_transaction() {
+	rollback "$1"
+	die "$1; nothing was changed."
+}
+
+prepare_files() {
+	staged="$phys/.agent-bridge.new.$$"
+	backup=""
+	previous_sha=""
 	if [ -n "$installed" ]; then
-		backup="$install_dir/.agent-bridge.old"
-		cp -p "$binary" "$backup" 2>/dev/null || die "could not back up $binary; nothing was changed."
+		backup="$phys/.agent-bridge.old.$$"
+		previous_sha=$(sha256_of "$binary")
 	fi
-	swapping=1
+	target_sha=$(sha256_of "$candidate")
+	if ! write_journal prepared; then
+		rm -f "$journal.tmp"
+		die "could not write to $install_dir; nothing was changed."
+	fi
+	transaction=1
+	if ! create_file "$staged"; then
+		transaction=0
+		rm -f "$journal"
+		die "could not create $staged; nothing was changed."
+	fi
+	if [ -n "$backup" ] && ! create_file "$backup"; then
+		transaction=0
+		rm -f "$staged" "$journal"
+		die "could not create $backup; nothing was changed."
+	fi
+}
+
+install_binary() {
+	prepare_files
+	if ! cp "$candidate" "$staged" 2>/dev/null || ! chmod 755 "$staged" 2>/dev/null ||
+		[ "$(sha256_of "$staged")" != "$target_sha" ]; then
+		abort_transaction "could not write the new agent-bridge to $install_dir"
+	fi
+	if [ -n "$backup" ] && { ! cp -p "$binary" "$backup" 2>/dev/null || [ "$(sha256_of "$backup")" != "$previous_sha" ]; }; then
+		abort_transaction "could not back up $binary"
+	fi
+	if ! reports_version "$staged"; then
+		abort_transaction "the new agent-bridge does not run from $install_dir (it reported '${reported:-nothing}')"
+	fi
+	ensure_not_running
 	if ! mv -f "$staged" "$binary" 2>/dev/null; then
-		restore_previous
-		die "could not replace $binary; the previous version is unchanged."
+		abort_transaction "could not replace $binary"
 	fi
-	staged=""
-	reported=$("$binary" --version 2>/dev/null || true)
-	if [ "$reported" != "agent-bridge $version" ]; then
-		restore_previous
+	if ! reports_version "$binary" || [ "$(sha256_of "$binary")" != "$target_sha" ]; then
+		rollback "the installed agent-bridge did not start"
 		if [ -n "$installed" ]; then
 			die "the installed agent-bridge did not start; Agent Bridge $installed was restored."
 		fi
 		die "the installed agent-bridge did not start; it was removed."
 	fi
-	swapping=0
-	if [ -n "$backup" ]; then
-		rm -f "$backup"
-		backup=""
+	if ! write_journal committed; then
+		abort_transaction "could not record the new agent-bridge in $install_dir"
 	fi
+	transaction=0
+	close_journal "$backup"
+}
+
+started_meanwhile() {
+	state=$("$binary" status --json 2>/dev/null || true)
+	case "$state" in
+	*'"running":true'*) ;;
+	*) return 1 ;;
+	esac
+	case "$state" in
+	*"\"version\":\"$version\""*) return 1 ;;
+	esac
 }
 
 quote_sh() {
@@ -765,7 +1089,7 @@ append_line() {
 		path_files="$path_files$nl  Already set in $(pretty "$1")"
 		return 0
 	fi
-	if [ -s "$1" ] && [ -n "$(tail -c 1 "$1")" ]; then
+	if [ -f "$1" ] && [ -s "$1" ] && [ -n "$(tail -c 1 "$1")" ]; then
 		printf '\n' >>"$1" 2>/dev/null
 	fi
 	if printf '%s\n' "$2" >>"$1" 2>/dev/null; then
@@ -775,21 +1099,9 @@ append_line() {
 	fi
 }
 
-configure_path() {
-	case ":${PATH:-}:" in
-	*":$install_dir:"*)
-		path_state=active
-		return
-		;;
-	esac
-	if [ "$modify_path" = 0 ]; then
-		path_state=manual
-		return
-	fi
-	path_state=configured
+update_startup_files() {
 	quoted=$(quote_sh "$install_dir")
 	sh_line="case \":\${PATH}:\" in *:$quoted:*) ;; *) PATH=$quoted:\"\${PATH}\"; export PATH ;; esac $PATH_MARKER"
-	begin "Updating PATH"
 	case "${SHELL:-}" in
 	*/bash | bash)
 		append_line "$HOME/.bashrc" "$sh_line"
@@ -812,6 +1124,34 @@ configure_path() {
 		append_line "$HOME/.profile" "$sh_line"
 		;;
 	esac
+}
+
+configure_path() {
+	case "${HOME:-}" in
+	/*) ;;
+	*)
+		path_state=manual
+		return
+		;;
+	esac
+	case ":${PATH:-}:" in
+	*":$install_dir:"*)
+		path_state=active
+		return
+		;;
+	esac
+	if [ "$modify_path" = 0 ]; then
+		path_state=manual
+		return
+	fi
+	path_state=configured
+	begin "Updating PATH"
+	if lock_path_files; then
+		update_startup_files
+		unlock_path_files
+	else
+		path_failed="$nl$(path_lock_note | sed 's/^/  /')"
+	fi
 	if [ -z "$path_files" ]; then
 		finish "failed"
 		path_state=manual
@@ -831,6 +1171,15 @@ print_path_help() {
 }
 
 print_next_steps() {
+	other=$(command -v agent-bridge 2>/dev/null || true)
+	case "$other" in
+	/*)
+		if [ "$path_state" != configured ] && ! [ "$other" -ef "$binary" ]; then
+			say ""
+			say "Note: $other comes before $binary on PATH, so 'agent-bridge' runs that one."
+		fi
+		;;
+	esac
 	say ""
 	case "$path_state" in
 	active)
@@ -868,6 +1217,9 @@ main() {
 	say "Version: $version"
 	say ""
 
+	open_install_dir
+	lock_install_dir
+	recover_or_die
 	read_installed
 	action=install
 	if [ -n "$installed" ]; then
@@ -895,11 +1247,10 @@ main() {
 	fi
 
 	ensure_not_running
-	take_lock
 
 	begin "Downloading $asset"
-	download "$asset"
-	download SHA256SUMS
+	download SHA256SUMS "release $tag has no SHA256SUMS file; refusing to install without a checksum."
+	download "$asset" "release $tag has no archive for $platform ($asset)."
 	finish
 
 	begin "Verifying SHA-256 checksum"
@@ -908,8 +1259,7 @@ main() {
 
 	begin "Installing to $(pretty "$install_dir")"
 	extract_binary
-	ensure_not_running
-	replace_binary
+	install_binary
 	finish
 
 	configure_path
@@ -920,6 +1270,11 @@ main() {
 	downgrade) say "Agent Bridge $version installed in place of $installed." ;;
 	*) say "Agent Bridge $version installed successfully." ;;
 	esac
+	if [ -n "$installed" ] && started_meanwhile; then
+		say ""
+		say "Note: Agent Bridge was started while it was being updated, and still runs $installed."
+		say "Run '$(stop_command)' when your sessions allow it, then start it again to use $version."
+	fi
 	print_next_steps
 }
 

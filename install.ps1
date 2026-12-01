@@ -24,8 +24,10 @@ try {
         $ProgressPreference = 'SilentlyContinue'
 
         $Repository = 'OmegaMc1331/agent-bridge'
-        $SemVer = '\A(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?\z'
+        $TransactionsDoc = 'https://github.com/OmegaMc1331/agent-bridge/blob/main/docs/installer-transactions.md'
+        $SemVer = '\A(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})(-(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(\.(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*)?\z'
         $State = @{
+            Program = 'installer'
             GitHub = 'https://github.com'
             Api = 'https://api.github.com'
             Scheme = 'https'
@@ -43,10 +45,14 @@ try {
             Asset = $null
             Dir = $null
             Binary = $null
+            Journal = $null
             Installed = $null
-            Backup = $null
             Staged = $null
-            Swapping = $false
+            Backup = $null
+            PreviousSha = ''
+            TargetSha = ''
+            Transaction = $false
+            Recovered = $null
             Lock = $null
             CreatedDir = $false
             WorkDir = $null
@@ -66,7 +72,7 @@ Usage:
   powershell -ExecutionPolicy Bypass -File install.ps1 [options]
 
 Options:
-  -Version <version>   Install this release, for example v0.2.1 (default: the latest stable release)
+  -Version <version>   Install this release, for example v0.2.2 (default: the latest stable release)
   -InstallDir <dir>    Install into this absolute directory (default: %LOCALAPPDATA%\AgentBridge\bin)
   -NoModifyPath        Do not add the directory to the user PATH
   -AllowDowngrade      Allow replacing a newer installed version with an older one
@@ -75,7 +81,7 @@ Options:
   -Help                Show this help
 
 With irm | iex, set options in the environment first, for example:
-  $env:AGENT_BRIDGE_INSTALL_VERSION = 'v0.2.1'; irm https://raw.githubusercontent.com/OmegaMc1331/agent-bridge/main/install.ps1 | iex
+  $env:AGENT_BRIDGE_INSTALL_VERSION = 'v0.2.2'; irm https://raw.githubusercontent.com/OmegaMc1331/agent-bridge/main/install.ps1 | iex
 Variables: AGENT_BRIDGE_INSTALL_VERSION, AGENT_BRIDGE_INSTALL_DIR, AGENT_BRIDGE_INSTALL_NO_MODIFY_PATH=1,
 AGENT_BRIDGE_INSTALL_ALLOW_DOWNGRADE=1, AGENT_BRIDGE_INSTALL_NON_INTERACTIVE=1, AGENT_BRIDGE_INSTALL_VERBOSE=1.
 '@
@@ -95,7 +101,7 @@ AGENT_BRIDGE_INSTALL_ALLOW_DOWNGRADE=1, AGENT_BRIDGE_INSTALL_NON_INTERACTIVE=1, 
             $State.LineOpen = $false
         }
 
-        function Exit-Installer([string]$Message, [string[]]$Hint = @(), [int]$Code = 1) {
+        function Exit-WithError([string]$Message, [string[]]$Hint = @(), [int]$Code = 1) {
             $exception = New-Object System.Exception $Message
             $exception.Data['AgentBridgeInstaller'] = $true
             $exception.Data['Hint'] = $Hint
@@ -122,7 +128,7 @@ AGENT_BRIDGE_INSTALL_ALLOW_DOWNGRADE=1, AGENT_BRIDGE_INSTALL_NON_INTERACTIVE=1, 
             if ($value -eq '1' -or $value -eq 'true') {
                 return $true
             }
-            Exit-Installer "$Name must be 1 or 0, not '$value'" -Code 2
+            Exit-WithError "$Name must be 1 or 0, not '$value'" -Code 2
         }
 
         function Test-PathEntry([string]$List, [string]$Dir) {
@@ -146,7 +152,7 @@ AGENT_BRIDGE_INSTALL_ALLOW_DOWNGRADE=1, AGENT_BRIDGE_INSTALL_NON_INTERACTIVE=1, 
             if ($requested -and $requested -ne 'latest') {
                 $plain = $requested -replace '\Av', ''
                 if ($plain.Length -gt 64 -or $plain -cnotmatch $SemVer) {
-                    Exit-Installer "'$requested' is not a version such as v0.2.1" -Code 2
+                    Exit-WithError "'$requested' is not a version such as v0.2.2" -Code 2
                 }
                 $State.Explicit = $true
                 $State.Tag = "v$plain"
@@ -155,29 +161,29 @@ AGENT_BRIDGE_INSTALL_ALLOW_DOWNGRADE=1, AGENT_BRIDGE_INSTALL_NON_INTERACTIVE=1, 
             $dir = $State.RequestedDir
             if (-not $dir) {
                 if (-not $env:LOCALAPPDATA) {
-                    Exit-Installer 'LOCALAPPDATA is not set; choose a directory with -InstallDir.' -Code 2
+                    Exit-WithError 'LOCALAPPDATA is not set; choose a directory with -InstallDir.' -Code 2
                 }
                 $dir = Join-Path $env:LOCALAPPDATA 'AgentBridge\bin'
             }
-            if ($dir -notmatch '\A([A-Za-z]:\\|\\\\[^\\]+\\[^\\]+)' -or $dir.Contains(';') -or $dir.Contains('"')) {
-                Exit-Installer "-InstallDir must be an absolute path such as C:\Tools\AgentBridge, without ';' or quotes, not '$dir'" -Code 2
+            if ($dir -notmatch '\A([A-Za-z]:[\\/]|[\\/]{2}[^\\/]+[\\/][^\\/]+)' -or $dir.Contains(';') -or $dir.Contains('"')) {
+                Exit-WithError "-InstallDir must be an absolute path such as C:\Tools\AgentBridge, without ';' or quotes, not '$dir'" -Code 2
             }
             try {
                 $dir = [IO.Path]::GetFullPath($dir)
             } catch {
-                Exit-Installer "-InstallDir '$dir' is not a valid path: $(Get-ErrorMessage $_.Exception)" -Code 2
+                Exit-WithError "-InstallDir '$dir' is not a valid path: $(Get-ErrorMessage $_.Exception)" -Code 2
             }
             if ($dir.Length -gt 3) {
                 $dir = $dir.TrimEnd('\')
             }
             $State.Dir = $dir
             $State.Binary = Join-Path $dir 'agent-bridge.exe'
-            $State.Staged = Join-Path $dir 'agent-bridge.exe.new'
+            $State.Journal = Join-Path $dir '.agent-bridge-install.journal'
 
             $server = $env:AGENT_BRIDGE_INSTALL_TEST_SERVER
             if ($server) {
                 if ($server -cnotmatch '\Ahttp://(127\.0\.0\.1|localhost):[0-9]{1,5}\z') {
-                    Exit-Installer 'AGENT_BRIDGE_INSTALL_TEST_SERVER must be http://127.0.0.1:<port>' -Code 2
+                    Exit-WithError 'AGENT_BRIDGE_INSTALL_TEST_SERVER must be http://127.0.0.1:<port>' -Code 2
                 }
                 $State.GitHub = $server
                 $State.Api = "$server/api"
@@ -187,13 +193,13 @@ AGENT_BRIDGE_INSTALL_ALLOW_DOWNGRADE=1, AGENT_BRIDGE_INSTALL_NON_INTERACTIVE=1, 
 
         function Get-Target {
             if ([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT) {
-                Exit-Installer 'install.ps1 installs Agent Bridge on Windows.' @(
+                Exit-WithError 'install.ps1 installs Agent Bridge on Windows.' @(
                     'On Linux and macOS, run this instead:',
                     "  curl -fsSL https://raw.githubusercontent.com/$Repository/main/install.sh | sh")
             }
             $build = [Environment]::OSVersion.Version.Build
             if ($build -lt 17763) {
-                Exit-Installer "Agent Bridge needs Windows 10 version 1809 (build 17763) or later; this is build $build."
+                Exit-WithError "Agent Bridge needs Windows 10 version 1809 (build 17763) or later; this is build $build."
             }
             $arch = $env:PROCESSOR_ARCHITEW6432
             if (-not $arch) {
@@ -206,11 +212,11 @@ AGENT_BRIDGE_INSTALL_ALLOW_DOWNGRADE=1, AGENT_BRIDGE_INSTALL_NON_INTERACTIVE=1, 
             switch ($arch) {
                 'AMD64' { return @{ Target = 'x86_64-pc-windows-msvc'; Label = 'Windows x64' } }
                 'ARM64' {
-                    Exit-Installer 'Agent Bridge has no release for Windows on ARM64 yet.' @(
+                    Exit-WithError 'Agent Bridge has no release for Windows on ARM64 yet.' @(
                         'Releases exist for Windows x64, Linux x64 and ARM64, and macOS.')
                 }
                 default {
-                    Exit-Installer "Agent Bridge has no release for Windows on $arch." @(
+                    Exit-WithError "Agent Bridge has no release for Windows on $arch." @(
                         'Releases exist for Windows x64, Linux x64 and ARM64, and macOS.')
                 }
             }
@@ -265,11 +271,11 @@ AGENT_BRIDGE_INSTALL_ALLOW_DOWNGRADE=1, AGENT_BRIDGE_INSTALL_NON_INTERACTIVE=1, 
                 Start-Sleep -Seconds 1
             }
             if (-not $response) {
-                Exit-Installer "could not reach ${hostName}: $failure"
+                Exit-WithError "could not reach ${hostName}: $failure"
             }
             if ($response.RequestMessage.RequestUri.Scheme -ne $State.Scheme) {
                 $response.Dispose()
-                Exit-Installer "the request to $hostName was redirected to an address that is not HTTPS; refusing to continue."
+                Exit-WithError "the request to $hostName was redirected to an address that is not HTTPS; refusing to continue."
             }
             $response
         }
@@ -286,7 +292,7 @@ AGENT_BRIDGE_INSTALL_ALLOW_DOWNGRADE=1, AGENT_BRIDGE_INSTALL_NON_INTERACTIVE=1, 
             try {
                 Wait-Task ($Response.Content.ReadAsStringAsync())
             } catch {
-                Exit-Installer "could not read the answer from GitHub: $(Get-ErrorMessage $_.Exception)"
+                Exit-WithError "could not read the answer from GitHub: $(Get-ErrorMessage $_.Exception)"
             }
         }
 
@@ -301,19 +307,19 @@ AGENT_BRIDGE_INSTALL_ALLOW_DOWNGRADE=1, AGENT_BRIDGE_INSTALL_NON_INTERACTIVE=1, 
                 $deadline = [DateTime]::UtcNow.AddMinutes(10)
                 while (-not $copy.Wait(200)) {
                     if ([DateTime]::UtcNow -gt $deadline) {
-                        Exit-Installer "the download of $Name timed out."
+                        Exit-WithError "the download of $Name timed out."
                     }
                 }
             } catch {
                 if (Test-InstallerError $_) { throw }
-                Exit-Installer "the download of $Name was interrupted: $(Get-ErrorMessage $_.Exception)"
+                Exit-WithError "the download of $Name was interrupted: $(Get-ErrorMessage $_.Exception)"
             } finally {
                 if ($file) { $file.Dispose() }
                 if ($source) { $source.Dispose() }
                 $Response.Dispose()
             }
             if ($null -ne $expected -and (Get-Item -LiteralPath $Path).Length -ne $expected) {
-                Exit-Installer "the download of $Name was interrupted."
+                Exit-WithError "the download of $Name was interrupted."
             }
         }
 
@@ -333,9 +339,22 @@ AGENT_BRIDGE_INSTALL_ALLOW_DOWNGRADE=1, AGENT_BRIDGE_INSTALL_NON_INTERACTIVE=1, 
             }
             $prefix = "$($State.GitHub)/$Repository/releases/tag/"
             if (-not $location -or -not $location.IsAbsoluteUri -or -not $location.AbsoluteUri.StartsWith($prefix, [StringComparison]::Ordinal)) {
-                Exit-Installer 'could not find the latest release of Agent Bridge on GitHub.'
+                Exit-WithError 'could not find the latest release of Agent Bridge on GitHub.'
             }
             $location.AbsoluteUri.Substring($prefix.Length)
+        }
+
+        function Read-ReleaseJson([string]$Body) {
+            foreach ($key in @('tag_name', 'draft', 'prerelease')) {
+                if ([regex]::Matches($Body, "`"$key`"\s*:").Count -ne 1) {
+                    throw "the answer does not hold exactly one $key"
+                }
+            }
+            $release = $Body | ConvertFrom-Json
+            if (-not ($release.tag_name -is [string]) -or -not ($release.draft -is [bool]) -or -not ($release.prerelease -is [bool])) {
+                throw 'the answer has fields of the wrong type'
+            }
+            $release
         }
 
         function Resolve-Release($Platform) {
@@ -351,59 +370,59 @@ AGENT_BRIDGE_INSTALL_ALLOW_DOWNGRADE=1, AGENT_BRIDGE_INSTALL_NON_INTERACTIVE=1, 
                 $body = Read-Body $response
                 if ($status -eq 200) {
                     try {
-                        $release = $body | ConvertFrom-Json
-                        $found = [string]$release.tag_name
-                        $draft = [bool]$release.draft
-                        $prerelease = [bool]$release.prerelease
+                        $release = Read-ReleaseJson $body
+                        $found = $release.tag_name
+                        $draft = $release.draft
+                        $prerelease = $release.prerelease
                         $assets = @($release.assets | ForEach-Object { [string]$_.name })
                     } catch {
-                        Exit-Installer 'GitHub sent an unexpected answer for the release.'
+                        Exit-WithError 'GitHub sent an unexpected answer for the release.'
                     }
                     if ($draft) {
-                        Exit-Installer 'GitHub returned a draft release.'
+                        Exit-WithError 'GitHub returned a draft release.'
                     }
                     if ($State.Explicit) {
                         if ($found -cne $State.Tag) {
-                            Exit-Installer "GitHub returned release '$found' when asked for $($State.Tag)."
+                            Exit-WithError "GitHub returned release '$found' when asked for $($State.Tag)."
                         }
                         if ($prerelease) {
                             Write-Line "Note: $($State.Tag) is a pre-release."
                         }
                     } else {
                         if ($prerelease) {
-                            Exit-Installer 'the latest release on GitHub is marked as a pre-release.'
+                            Exit-WithError 'the latest release on GitHub is marked as a pre-release.'
                         }
                         $State.Tag = $found
                     }
                 } elseif ($status -eq 404) {
                     if ($State.Explicit) {
-                        Exit-Installer "release $($State.Tag) was not found." @("See https://github.com/$Repository/releases for the available versions.")
+                        Exit-WithError "release $($State.Tag) was not found." @("See https://github.com/$Repository/releases for the available versions.")
                     }
-                    Exit-Installer 'no stable release of Agent Bridge was found.'
+                    Exit-WithError 'no stable release of Agent Bridge was found.'
                 } elseif (Test-RateLimited -Response $response -Status $status -Body $body) {
                     Write-Line 'The GitHub API rate limit is reached; reading the release from github.com instead.'
                     if (-not $State.Explicit) {
                         $State.Tag = Get-LatestTagFromWeb
                     }
                 } else {
-                    Exit-Installer "GitHub answered HTTP $status when asked for the release."
+                    Exit-WithError "GitHub answered HTTP $status when asked for the release."
                 }
             } finally {
                 $response.Dispose()
             }
             $plain = ([string]$State.Tag) -replace '\Av', ''
             if (-not ([string]$State.Tag).StartsWith('v') -or $plain.Length -gt 64 -or $plain -cnotmatch $SemVer) {
-                Exit-Installer 'GitHub returned an unexpected release tag.'
+                Exit-WithError 'GitHub returned an unexpected release tag.'
             }
             $State.Version = $plain
             $State.Folder = "agent-bridge-$($State.Tag)-$($Platform.Target)"
             $State.Asset = "$($State.Folder).zip"
             if ($null -ne $assets) {
                 if ($assets -cnotcontains $State.Asset) {
-                    Exit-Installer "release $($State.Tag) has no archive for $($Platform.Label) ($($State.Asset))."
+                    Exit-WithError "release $($State.Tag) has no archive for $($Platform.Label) ($($State.Asset))."
                 }
                 if ($assets -cnotcontains 'SHA256SUMS') {
-                    Exit-Installer "release $($State.Tag) has no SHA256SUMS file; refusing to install without a checksum."
+                    Exit-WithError "release $($State.Tag) has no SHA256SUMS file; refusing to install without a checksum."
                 }
             }
         }
@@ -423,11 +442,195 @@ AGENT_BRIDGE_INSTALL_ALLOW_DOWNGRADE=1, AGENT_BRIDGE_INSTALL_NON_INTERACTIVE=1, 
             }
             $stdout = $process.StandardOutput.ReadToEndAsync()
             $stderr = $process.StandardError.ReadToEndAsync()
-            if (-not $process.WaitForExit(60000)) {
-                return [pscustomobject]@{ Code = -1; Output = ''; Error = 'it did not finish within 60 seconds' }
+            $deadline = [DateTime]::UtcNow.AddSeconds(60)
+            while (-not $process.WaitForExit(200)) {
+                if ([DateTime]::UtcNow -ge $deadline) {
+                    return [pscustomobject]@{ Code = -1; Output = ''; Error = 'it did not finish within 60 seconds' }
+                }
             }
             $process.WaitForExit()
             [pscustomobject]@{ Code = $process.ExitCode; Output = $stdout.Result.Trim(); Error = $stderr.Result.Trim() }
+        }
+
+        function Get-FileSha256([string]$Path) {
+            if (-not $Path -or -not (Test-Path -LiteralPath $Path -PathType Leaf)) {
+                return ''
+            }
+            try {
+                (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant()
+            } catch {
+                ''
+            }
+        }
+
+        function Test-Link([string]$Path) {
+            $item = Get-Item -LiteralPath $Path -Force
+            $item.PSIsContainer -or [bool]($item.Attributes -band [IO.FileAttributes]::ReparsePoint)
+        }
+
+        function Invoke-WithRetry([scriptblock]$Action) {
+            for ($attempt = 1; ; $attempt++) {
+                try {
+                    & $Action
+                    return
+                } catch {
+                    if ($attempt -ge 10) {
+                        throw
+                    }
+                    Start-Sleep -Milliseconds 200
+                }
+            }
+        }
+
+        function Lock-InstallDir {
+            $path = Join-Path $State.Dir '.agent-bridge-install.lock'
+            if ((Test-Path -LiteralPath $path) -and (Test-Link $path)) {
+                Exit-WithError "$path is not a file; remove it and try again."
+            }
+            for ($attempt = 1; ; $attempt++) {
+                try {
+                    $State.Lock = New-Object IO.FileStream -ArgumentList $path, ([IO.FileMode]::OpenOrCreate), ([IO.FileAccess]::ReadWrite), ([IO.FileShare]::None), 1, ([IO.FileOptions]::DeleteOnClose)
+                    return
+                } catch {
+                    $inner = $_.Exception
+                    while ($inner.InnerException) { $inner = $inner.InnerException }
+                    if ($inner -is [UnauthorizedAccessException] -and $attempt -lt 5) {
+                        Start-Sleep -Milliseconds 200
+                        continue
+                    }
+                    if ($inner -is [UnauthorizedAccessException]) {
+                        Exit-WithError "$($State.Dir) is not writable." @(
+                            "Choose a directory you can write to with -InstallDir; the $($State.Program) does not need administrator rights.")
+                    }
+                    Exit-WithError "another installer or uninstaller is working on $($State.Dir)." @('Wait for it to finish, then try again.')
+                }
+            }
+        }
+
+        function Unlock-InstallDir {
+            if ($State.Lock) {
+                $State.Lock.Dispose()
+                $State.Lock = $null
+            }
+        }
+
+        function Read-Journal {
+            if (Test-Link $State.Journal) {
+                return $null
+            }
+            $values = @{}
+            foreach ($line in [IO.File]::ReadAllLines($State.Journal)) {
+                $at = $line.IndexOf('=')
+                if ($at -gt 0 -and -not $values.ContainsKey($line.Substring(0, $at))) {
+                    $values[$line.Substring(0, $at)] = $line.Substring($at + 1)
+                }
+            }
+            $hash = '\A[0-9a-f]{64}\z'
+            if ($values['agent-bridge-install-journal'] -cne '1' -or $values['phase'] -cnotmatch '\A(prepared|committed)\z' -or
+                $values['target_sha256'] -cnotmatch $hash -or $values['staged'] -cnotmatch '\Aagent-bridge\.exe\.new\.[0-9a-f]+\z') {
+                return $null
+            }
+            if ($values['previous'] -ceq 'none') {
+                if ($values['previous_sha256'] -or $values['backup']) {
+                    return $null
+                }
+            } elseif ($values['previous_sha256'] -cnotmatch $hash -or $values['backup'] -cnotmatch '\Aagent-bridge\.exe\.old\.[0-9a-f]+\z') {
+                return $null
+            }
+            $values
+        }
+
+        function Restore-LegacyBackup {
+            $legacy = Join-Path $State.Dir 'agent-bridge.exe.old'
+            if ((Test-Path -LiteralPath $State.Binary) -or -not (Test-Path -LiteralPath $legacy -PathType Leaf) -or (Test-Link $legacy)) {
+                return
+            }
+            $result = Invoke-Binary $legacy '--version'
+            if ($result.Code -eq 0 -and $result.Output -cmatch '\Aagent-bridge (\S+)\z') {
+                $reported = $Matches[1]
+                [IO.File]::Move($legacy, $State.Binary)
+                $State.Recovered = $reported
+            }
+        }
+
+        function Remove-Leftover([string]$Path) {
+            if ($Path -and (Test-Path -LiteralPath $Path)) {
+                try {
+                    Invoke-WithRetry { [IO.File]::Delete($Path) }
+                } catch {
+                    Write-Line "Note: $Path could not be removed and was kept: $(Get-ErrorMessage $_.Exception)"
+                }
+            }
+        }
+
+        function Close-Journal([string[]]$Paths) {
+            $kept = $false
+            foreach ($path in $Paths) {
+                Remove-Leftover $path
+                if ($path -and (Test-Path -LiteralPath $path)) {
+                    $kept = $true
+                }
+            }
+            if (-not $kept) {
+                Remove-Leftover $State.Journal
+            }
+        }
+
+        function Repair-Transaction {
+            $State.Recovered = $null
+            Remove-Leftover "$($State.Journal).tmp"
+            if (-not (Test-Path -LiteralPath $State.Journal)) {
+                Restore-LegacyBackup
+                return $null
+            }
+            $journal = Read-Journal
+            if (-not $journal) {
+                return "$($State.Journal) is damaged."
+            }
+            $binary = $State.Binary
+            $staged = Join-Path $State.Dir $journal['staged']
+            $backup = if ($journal['backup']) { Join-Path $State.Dir $journal['backup'] } else { $null }
+            $current = ''
+            if (Test-Path -LiteralPath $binary) {
+                $current = if (Test-Link $binary) { 'unknown' } else { Get-FileSha256 $binary }
+            }
+            try {
+                if ($journal['phase'] -ceq 'committed') {
+                    if ($current -cne $journal['target_sha256']) {
+                        return "$binary is not the version that was being installed."
+                    }
+                } elseif ($journal['previous'] -ceq 'none') {
+                    if ($current -ceq $journal['target_sha256']) {
+                        Invoke-WithRetry { [IO.File]::Delete($binary) }
+                    } elseif ($current) {
+                        return "$binary is not the version that was being installed."
+                    }
+                } elseif ($current -cne $journal['previous_sha256']) {
+                    if ((Get-FileSha256 $backup) -cne $journal['previous_sha256'] -or ($current -and $current -cne $journal['target_sha256'])) {
+                        return "neither $binary nor $backup is the version installed before ($($journal['previous']))."
+                    }
+                    if ($current) {
+                        Invoke-WithRetry { [IO.File]::Delete($binary) }
+                    }
+                    Invoke-WithRetry { [IO.File]::Move($backup, $binary) }
+                    $State.Recovered = $journal['previous']
+                }
+            } catch {
+                return "could not put $binary back: $(Get-ErrorMessage $_.Exception)"
+            }
+            Close-Journal @($staged, $backup)
+            $null
+        }
+
+        function Repair-InstallDir {
+            $problem = Repair-Transaction
+            if ($problem) {
+                Exit-WithError "an earlier operation in $($State.Dir) was interrupted and cannot be finished automatically: $problem" @(
+                    "Nothing was changed. See $TransactionsDoc#manual-recovery")
+            }
+            if ($State.Recovered) {
+                Write-Line "Restored Agent Bridge $($State.Recovered), left by an interrupted installation."
+            }
         }
 
         function Read-InstalledVersion {
@@ -437,20 +640,20 @@ AGENT_BRIDGE_INSTALL_ALLOW_DOWNGRADE=1, AGENT_BRIDGE_INSTALL_NON_INTERACTIVE=1, 
             }
             $item = Get-Item -LiteralPath $binary -Force
             if ($item.PSIsContainer) {
-                Exit-Installer "$binary exists and is not a file."
+                Exit-WithError "$binary exists and is not a file."
             }
             if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) {
-                Exit-Installer "$binary is a link." @('Remove it, or choose another directory with -InstallDir.')
+                Exit-WithError "$binary is a link." @('Remove it, or choose another directory with -InstallDir.')
             }
             $result = Invoke-Binary $binary '--version'
-            if ($result.Output -cmatch '\Aagent-bridge (\S+)\z') {
+            if ($result.Code -eq 0 -and $result.Output -cmatch '\Aagent-bridge (\S+)\z') {
                 $reported = $Matches[1]
                 if ($reported -cmatch $SemVer) {
                     $State.Installed = $reported
                     return
                 }
             }
-            Exit-Installer "$binary exists but does not report an Agent Bridge version." @(
+            Exit-WithError "$binary exists but does not report an Agent Bridge version." @(
                 'Remove it, or choose another directory with -InstallDir.')
         }
 
@@ -507,9 +710,9 @@ AGENT_BRIDGE_INSTALL_ALLOW_DOWNGRADE=1, AGENT_BRIDGE_INSTALL_NON_INTERACTIVE=1, 
                     return
                 }
                 Write-Line 'Nothing was changed.'
-                Exit-Installer ''
+                Exit-WithError ''
             }
-            Exit-Installer "refusing to replace $($State.Installed) with the older $($State.Version) without confirmation." @(
+            Exit-WithError "refusing to replace $($State.Installed) with the older $($State.Version) without confirmation." @(
                 'Run the installer again with -AllowDowngrade to do it anyway.')
         }
 
@@ -520,6 +723,24 @@ AGENT_BRIDGE_INSTALL_ALLOW_DOWNGRADE=1, AGENT_BRIDGE_INSTALL_NON_INTERACTIVE=1, 
             "& '$($State.Binary)' stop"
         }
 
+        function Test-InUse([string]$Path) {
+            for ($attempt = 1; $attempt -le 5; $attempt++) {
+                try {
+                    $stream = [IO.File]::Open($Path, [IO.FileMode]::Open, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
+                    $stream.Dispose()
+                    return $false
+                } catch {
+                    $inner = $_.Exception
+                    while ($inner.InnerException) { $inner = $inner.InnerException }
+                    if ($inner -is [IO.FileNotFoundException] -or -not ($inner -is [IO.IOException])) {
+                        return $false
+                    }
+                    Start-Sleep -Milliseconds 200
+                }
+            }
+            $true
+        }
+
         function Assert-NotRunning {
             $binary = $State.Binary
             if (-not (Test-Path -LiteralPath $binary -PathType Leaf)) {
@@ -528,57 +749,81 @@ AGENT_BRIDGE_INSTALL_ALLOW_DOWNGRADE=1, AGENT_BRIDGE_INSTALL_NON_INTERACTIVE=1, 
             $stop = Get-StopCommand
             $status = Invoke-Binary $binary 'status --json'
             if ($status.Output -match '"running"\s*:\s*true') {
-                Exit-Installer 'Agent Bridge is currently running.' @(
-                    '', 'Stop your active sessions and run:', '', "  $stop", '', 'Then run the installer again.')
+                Exit-WithError 'Agent Bridge is currently running.' @(
+                    '', 'Stop your active sessions and run:', '', "  $stop", '', "Then run the $($State.Program) again.")
             }
             if ($status.Output -notmatch '"running"\s*:\s*false') {
-                Exit-Installer "could not tell whether Agent Bridge is running: '$binary status' failed." @(
-                    "If it is running, stop it with '$stop', then run the installer again.")
+                Exit-WithError "could not tell whether Agent Bridge is running: '$binary status' failed." @(
+                    "If it is running, stop it with '$stop', then run the $($State.Program) again.")
             }
             $full = [IO.Path]::GetFullPath($binary)
             $process = Get-Process -Name 'agent-bridge' -ErrorAction SilentlyContinue |
                 Where-Object { $_.Path -and [string]::Equals([IO.Path]::GetFullPath($_.Path), $full, [StringComparison]::OrdinalIgnoreCase) } |
                 Select-Object -First 1
             if ($process) {
-                Exit-Installer "Agent Bridge is currently running from $binary (process $($process.Id))." @(
+                Exit-WithError "Agent Bridge is currently running from $binary (process $($process.Id))." @(
                     '', "Stop your active sessions and run '$stop' with the AGENT_BRIDGE_HOME it was",
-                    'started with, then run the installer again.')
+                    "started with, then run the $($State.Program) again.")
+            }
+            if (Test-InUse $binary) {
+                Exit-WithError "$binary is in use by another program." @(
+                    "If Agent Bridge is running, stop your active sessions and run '$stop'.",
+                    "Otherwise close the program that uses it, then run the $($State.Program) again.")
             }
         }
 
-        function Lock-InstallDir {
+        function Enter-PathLock {
+            $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+            $mutex = New-Object Threading.Mutex -ArgumentList $false, "Global\AgentBridgeInstaller-Path-$sid"
+            try {
+                if (-not $mutex.WaitOne(30000)) {
+                    $mutex.Dispose()
+                    return $null
+                }
+            } catch {
+                $inner = $_.Exception
+                while ($inner.InnerException) { $inner = $inner.InnerException }
+                if (-not ($inner -is [Threading.AbandonedMutexException])) {
+                    $mutex.Dispose()
+                    return $null
+                }
+            }
+            $mutex
+        }
+
+        function Exit-PathLock($Mutex) {
+            $Mutex.ReleaseMutex()
+            $Mutex.Dispose()
+        }
+
+        function Send-EnvironmentChange {
+            try {
+                if (-not ('AgentBridgeInstaller.Native' -as [type])) {
+                    Add-Type -Namespace AgentBridgeInstaller -Name Native -MemberDefinition '[DllImport("user32.dll", SetLastError = true, CharSet = CharSet.Unicode)] public static extern IntPtr SendMessageTimeout(IntPtr hWnd, uint Msg, UIntPtr wParam, string lParam, uint fuFlags, uint uTimeout, out UIntPtr lpdwResult);'
+                }
+                $native = 'AgentBridgeInstaller.Native' -as [type]
+                $result = [UIntPtr]::Zero
+                [void]$native::SendMessageTimeout([IntPtr]0xffff, 0x1A, [UIntPtr]::Zero, 'Environment', 2, 5000, [ref]$result)
+            } catch {
+                Write-Verbose "could not announce the PATH change: $($_.Exception.Message)"
+            }
+        }
+
+        function Open-InstallDir {
             $dir = $State.Dir
             if (-not (Test-Path -LiteralPath $dir -PathType Container)) {
                 try {
                     [void][IO.Directory]::CreateDirectory($dir)
                     $State.CreatedDir = $true
                 } catch {
-                    Exit-Installer "could not create ${dir}: $(Get-ErrorMessage $_.Exception)" @(
+                    Exit-WithError "could not create ${dir}: $(Get-ErrorMessage $_.Exception)" @(
                         'Choose a directory you can write to with -InstallDir; the installer does not need administrator rights.')
                 }
             }
-            $path = Join-Path $dir '.agent-bridge-install.lock'
-            try {
-                $State.Lock = New-Object IO.FileStream -ArgumentList $path, ([IO.FileMode]::OpenOrCreate), ([IO.FileAccess]::ReadWrite), ([IO.FileShare]::None), 1, ([IO.FileOptions]::DeleteOnClose)
-            } catch {
-                $inner = $_.Exception
-                while ($inner.InnerException) { $inner = $inner.InnerException }
-                if ($inner -is [UnauthorizedAccessException]) {
-                    Exit-Installer "$dir is not writable." @(
-                        'Choose a directory you can write to with -InstallDir; the installer does not need administrator rights.')
-                }
-                Exit-Installer "another installation into $dir is in progress." @(
-                    "If none is running, delete $path and try again.")
-            }
-            $backup = Join-Path $dir 'agent-bridge.exe.old'
-            if (-not (Test-Path -LiteralPath $State.Binary) -and (Test-Path -LiteralPath $backup)) {
-                [IO.File]::Move($backup, $State.Binary)
-                Write-Line 'Restored agent-bridge.exe left by an interrupted installation.'
-            }
-            foreach ($leftover in @($State.Staged, $backup)) {
-                if (Test-Path -LiteralPath $leftover) {
-                    Remove-Item -LiteralPath $leftover -Force -ErrorAction SilentlyContinue
-                }
+            $item = Get-Item -LiteralPath $dir -Force
+            if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) {
+                $linked = @($item.Target) -join ', '
+                Write-Line "Install directory: $dir, which links to $linked"
             }
         }
 
@@ -589,9 +834,9 @@ AGENT_BRIDGE_INSTALL_ALLOW_DOWNGRADE=1, AGENT_BRIDGE_INSTALL_NON_INTERACTIVE=1, 
             if ($status -ne 200) {
                 $response.Dispose()
                 if ($status -eq 404) {
-                    Exit-Installer "$Name was not found in release $($State.Tag)."
+                    Exit-WithError "$Name was not found in release $($State.Tag)."
                 }
-                Exit-Installer "GitHub answered HTTP $status for $Name."
+                Exit-WithError "GitHub answered HTTP $status for $Name."
             }
             Save-Response -Response $response -Path $path -Name $Name
             $path
@@ -606,22 +851,33 @@ AGENT_BRIDGE_INSTALL_ALLOW_DOWNGRADE=1, AGENT_BRIDGE_INSTALL_NON_INTERACTIVE=1, 
                     }
                 })
             if ($found.Count -eq 0) {
-                Exit-Installer "SHA256SUMS has no entry for $asset; refusing to install."
+                Exit-WithError "SHA256SUMS has no entry for $asset; refusing to install."
             }
             if ($found.Count -gt 1) {
-                Exit-Installer "SHA256SUMS lists $asset more than once; refusing to install."
+                Exit-WithError "SHA256SUMS lists $asset more than once; refusing to install."
             }
             $expected = $found[0].ToLowerInvariant()
             if ($expected -cnotmatch '\A[0-9a-f]{64}\z') {
-                Exit-Installer "the checksum for $asset in SHA256SUMS is malformed; refusing to install."
+                Exit-WithError "the checksum for $asset in SHA256SUMS is malformed; refusing to install."
             }
             $actual = (Get-FileHash -LiteralPath $Archive -Algorithm SHA256).Hash.ToLowerInvariant()
             Write-Verbose "expected $expected"
             Write-Verbose "actual   $actual"
             if ($actual -cne $expected) {
-                Exit-Installer "the SHA-256 checksum of $asset does not match SHA256SUMS; refusing to install." @(
+                Exit-WithError "the SHA-256 checksum of $asset does not match SHA256SUMS; refusing to install." @(
                     'The download may be damaged or altered. Nothing was changed.')
             }
+        }
+
+        function Test-Reported($Result) {
+            $Result.Code -eq 0 -and $Result.Output -ceq "agent-bridge $($State.Version)"
+        }
+
+        function Get-Reported($Result) {
+            if ($Result.Output) { return $Result.Output }
+            if ($Result.Error) { return $Result.Error }
+            if ($Result.Code -ne 0) { return "exit code $($Result.Code)" }
+            'nothing'
         }
 
         function Expand-Binary([string]$Archive) {
@@ -638,7 +894,7 @@ AGENT_BRIDGE_INSTALL_ALLOW_DOWNGRADE=1, AGENT_BRIDGE_INSTALL_NON_INTERACTIVE=1, 
             try {
                 $zip = [IO.Compression.ZipFile]::OpenRead($Archive)
             } catch {
-                Exit-Installer "$asset is damaged and cannot be read."
+                Exit-WithError "$asset is damaged and cannot be read."
             }
             try {
                 $entry = $null
@@ -646,106 +902,134 @@ AGENT_BRIDGE_INSTALL_ALLOW_DOWNGRADE=1, AGENT_BRIDGE_INSTALL_NON_INTERACTIVE=1, 
                     $name = $item.FullName.Replace('\', '/')
                     $inside = $name -ceq "$($State.Folder)/" -or $name.StartsWith("$($State.Folder)/", [StringComparison]::Ordinal)
                     if (-not $inside -or $name.Contains(':') -or $name -match '(\A|/)\.\.(/|\z)') {
-                        Exit-Installer "$asset contains paths outside its folder; refusing to extract it."
+                        Exit-WithError "$asset contains paths outside its folder; refusing to extract it."
                     }
                     if ($item.PSObject.Properties['ExternalAttributes'] -and ((($item.ExternalAttributes -shr 16) -band 0xF000) -eq 0xA000)) {
-                        Exit-Installer "$asset contains links; refusing to extract it."
+                        Exit-WithError "$asset contains links; refusing to extract it."
                     }
                     if ($name -ceq $wanted) {
                         if ($entry) {
-                            Exit-Installer "$asset contains $wanted more than once; refusing to extract it."
+                            Exit-WithError "$asset contains $wanted more than once; refusing to extract it."
                         }
                         $entry = $item
                     }
                 }
                 if (-not $entry) {
-                    Exit-Installer "$asset does not contain $wanted."
+                    Exit-WithError "$asset does not contain $wanted."
                 }
                 try {
                     [IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $destination, $false)
                 } catch {
-                    Exit-Installer "$asset is damaged and cannot be extracted."
+                    Exit-WithError "$asset is damaged and cannot be extracted."
                 }
             } finally {
                 $zip.Dispose()
             }
             $result = Invoke-Binary $destination '--version'
-            if ($result.Output -cne "agent-bridge $($State.Version)") {
-                $reported = if ($result.Output) { $result.Output } elseif ($result.Error) { $result.Error } else { 'nothing' }
-                Exit-Installer "the downloaded agent-bridge.exe does not run on this system (it reported '$reported')."
+            if (-not (Test-Reported $result)) {
+                Exit-WithError "the downloaded agent-bridge.exe does not run on this system (it reported '$(Get-Reported $result)')."
             }
             $destination
         }
 
-        function Restore-PreviousBinary {
-            $State.Swapping = $false
-            $binary = $State.Binary
-            if ($State.Backup -and (Test-Path -LiteralPath $State.Backup)) {
+        function Write-Journal([string]$Phase) {
+            $previous = if ($State.Installed) { $State.Installed } else { 'none' }
+            $backupName = if ($State.Backup) { Split-Path -Leaf $State.Backup } else { '' }
+            $text = "agent-bridge-install-journal=1`nphase=$Phase`nprevious=$previous`nprevious_sha256=$($State.PreviousSha)`n" +
+                "target=$($State.Version)`ntarget_sha256=$($State.TargetSha)`nstaged=$(Split-Path -Leaf $State.Staged)`nbackup=$backupName`n"
+            $temp = "$($State.Journal).tmp"
+            [IO.File]::WriteAllText($temp, $text)
+            if (Test-Path -LiteralPath $State.Journal) {
+                [IO.File]::Replace($temp, $State.Journal, [NullString]::Value)
+            } else {
+                [IO.File]::Move($temp, $State.Journal)
+            }
+        }
+
+        function Undo-Transaction([string]$Message, [string]$Outcome = 'nothing was changed.') {
+            $State.Transaction = $false
+            $problem = Repair-Transaction
+            if ($problem) {
+                Exit-WithError "$Message, and the previous state could not be put back: $problem" @(
+                    "Run the installer again to finish restoring it. See $TransactionsDoc#manual-recovery")
+            }
+            Exit-WithError "$Message; $Outcome"
+        }
+
+        function Copy-NewFile([string]$Source, [string]$Destination) {
+            $reader = [IO.File]::OpenRead($Source)
+            try {
+                $writer = New-Object IO.FileStream -ArgumentList $Destination, ([IO.FileMode]::CreateNew), ([IO.FileAccess]::Write), ([IO.FileShare]::None)
                 try {
-                    if (Test-Path -LiteralPath $binary) {
-                        Remove-Item -LiteralPath $binary -Force
-                    }
-                    [IO.File]::Move($State.Backup, $binary)
-                    $State.Backup = $null
-                } catch {
-                    Write-Host "error: could not restore $binary; the previous binary is kept in $($State.Backup)" -ForegroundColor Red
+                    $reader.CopyTo($writer)
+                } finally {
+                    $writer.Dispose()
                 }
-            } elseif (-not $State.Installed -and (Test-Path -LiteralPath $binary)) {
-                Remove-Item -LiteralPath $binary -Force -ErrorAction SilentlyContinue
+            } finally {
+                $reader.Dispose()
             }
         }
 
         function Install-Binary([string]$Candidate) {
             $binary = $State.Binary
-            try {
-                [IO.File]::Copy($Candidate, $State.Staged, $true)
-            } catch {
-                Exit-Installer "could not write to $($State.Dir): $(Get-ErrorMessage $_.Exception)"
-            }
+            $suffix = [Guid]::NewGuid().ToString('N').Substring(0, 12)
+            $State.Staged = Join-Path $State.Dir "agent-bridge.exe.new.$suffix"
             if ($State.Installed) {
-                $backup = Join-Path $State.Dir 'agent-bridge.exe.old'
-                try {
-                    [IO.File]::Move($binary, $backup)
-                } catch {
-                    Exit-Installer "could not move $binary aside, it may be in use: $(Get-ErrorMessage $_.Exception)" @(
-                        'Nothing was changed.')
-                }
-                $State.Backup = $backup
+                $State.Backup = Join-Path $State.Dir "agent-bridge.exe.old.$suffix"
+                $State.PreviousSha = Get-FileSha256 $binary
             }
-            $State.Swapping = $true
+            $State.TargetSha = Get-FileSha256 $Candidate
             try {
-                [IO.File]::Move($State.Staged, $binary)
+                Write-Journal 'prepared'
             } catch {
-                Restore-PreviousBinary
-                Exit-Installer "could not replace ${binary}: $(Get-ErrorMessage $_.Exception)" @(
-                    'The previous version is unchanged.')
+                Remove-Leftover "$($State.Journal).tmp"
+                Exit-WithError "could not write to $($State.Dir); nothing was changed: $(Get-ErrorMessage $_.Exception)"
+            }
+            $State.Transaction = $true
+            try {
+                Copy-NewFile $Candidate $State.Staged
+            } catch {
+                Undo-Transaction "could not write the new agent-bridge.exe to $($State.Dir): $(Get-ErrorMessage $_.Exception)"
+            }
+            if ((Get-FileSha256 $State.Staged) -cne $State.TargetSha) {
+                Undo-Transaction "could not write the new agent-bridge.exe to $($State.Dir)"
+            }
+            $staged = Invoke-Binary $State.Staged '--version'
+            if (-not (Test-Reported $staged)) {
+                Undo-Transaction "the new agent-bridge.exe does not run from $($State.Dir) (it reported '$(Get-Reported $staged)')"
+            }
+            Assert-NotRunning
+            if ($State.Installed) {
+                try {
+                    Invoke-WithRetry { [IO.File]::Move($binary, $State.Backup) }
+                } catch {
+                    Undo-Transaction "could not move $binary aside, it may be in use: $(Get-ErrorMessage $_.Exception)"
+                }
+            }
+            try {
+                Invoke-WithRetry { [IO.File]::Move($State.Staged, $binary) }
+            } catch {
+                Undo-Transaction "could not replace ${binary}: $(Get-ErrorMessage $_.Exception)"
             }
             $result = Invoke-Binary $binary '--version'
-            if ($result.Output -cne "agent-bridge $($State.Version)") {
-                Restore-PreviousBinary
+            if (-not (Test-Reported $result) -or (Get-FileSha256 $binary) -cne $State.TargetSha) {
                 if ($State.Installed) {
-                    Exit-Installer "the installed agent-bridge.exe did not start; Agent Bridge $($State.Installed) was restored."
+                    Undo-Transaction 'the installed agent-bridge.exe did not start' "Agent Bridge $($State.Installed) was restored."
                 }
-                Exit-Installer 'the installed agent-bridge.exe did not start; it was removed.'
+                Undo-Transaction 'the installed agent-bridge.exe did not start' 'it was removed.'
             }
-            $State.Swapping = $false
-            if ($State.Backup) {
-                Remove-Item -LiteralPath $State.Backup -Force -ErrorAction SilentlyContinue
-                $State.Backup = $null
+            try {
+                Write-Journal 'committed'
+            } catch {
+                Undo-Transaction "could not record the new agent-bridge.exe in $($State.Dir)"
             }
+            $State.Transaction = $false
+            Close-Journal @($State.Backup)
         }
 
-        function Send-EnvironmentChange {
-            try {
-                if (-not ('AgentBridgeInstaller.Native' -as [type])) {
-                    Add-Type -Namespace AgentBridgeInstaller -Name Native -MemberDefinition '[DllImport("user32.dll", SetLastError = true, CharSet = CharSet.Unicode)] public static extern IntPtr SendMessageTimeout(IntPtr hWnd, uint Msg, UIntPtr wParam, string lParam, uint fuFlags, uint uTimeout, out UIntPtr lpdwResult);'
-                }
-                $native = 'AgentBridgeInstaller.Native' -as [type]
-                $result = [UIntPtr]::Zero
-                [void]$native::SendMessageTimeout([IntPtr]0xffff, 0x1A, [UIntPtr]::Zero, 'Environment', 2, 5000, [ref]$result)
-            } catch {
-                Write-Verbose "could not announce the PATH change: $($_.Exception.Message)"
-            }
+        function Test-StartedMeanwhile {
+            $status = Invoke-Binary $State.Binary 'status --json'
+            $status.Output -match '"running"\s*:\s*true' -and $status.Output -notmatch ('"version"\s*:\s*"' + [regex]::Escape($State.Version) + '"')
         }
 
         function Add-InstallDirToPath {
@@ -804,14 +1088,34 @@ AGENT_BRIDGE_INSTALL_ALLOW_DOWNGRADE=1, AGENT_BRIDGE_INSTALL_NON_INTERACTIVE=1, 
                     $env:Path = $State.Dir
                 }
             }
+        }
+
+        function Write-PathShadow {
             $found = Get-Command 'agent-bridge' -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
-            if ($found -and -not [string]::Equals($found.Path, $State.Binary, [StringComparison]::OrdinalIgnoreCase)) {
-                Write-Line "Note: $($found.Path) comes before $($State.Binary) on PATH."
+            if ($found -and -not [string]::Equals([IO.Path]::GetFullPath($found.Path), $State.Binary, [StringComparison]::OrdinalIgnoreCase)) {
+                Write-Line "Note: 'agent-bridge' runs $($found.Path), not $($State.Binary), because it comes first on PATH."
             }
         }
 
         function Invoke-PathConfiguration {
-            $pathState = Add-InstallDirToPath
+            $mutex = $null
+            if (-not $State.NoModifyPath) {
+                $mutex = Enter-PathLock
+                if (-not $mutex) {
+                    Write-Line 'Note: another installer or uninstaller kept the user PATH busy; it was not changed.'
+                    $State.NoModifyPath = $true
+                }
+            }
+            try {
+                $pathState = Add-InstallDirToPath
+            } catch {
+                Write-Line "Note: the user PATH could not be updated: $(Get-ErrorMessage $_.Exception)"
+                $pathState = 'manual'
+            } finally {
+                if ($mutex) {
+                    Exit-PathLock $mutex
+                }
+            }
             switch ($pathState) {
                 'added' {
                     Write-Step 'Updating PATH'
@@ -821,6 +1125,7 @@ AGENT_BRIDGE_INSTALL_ALLOW_DOWNGRADE=1, AGENT_BRIDGE_INSTALL_NON_INTERACTIVE=1, 
                 }
                 'present' { Sync-SessionPath }
             }
+            Write-PathShadow
             $pathState
         }
 
@@ -842,21 +1147,28 @@ AGENT_BRIDGE_INSTALL_ALLOW_DOWNGRADE=1, AGENT_BRIDGE_INSTALL_NON_INTERACTIVE=1, 
         }
 
         function Close-Installer {
-            if ($State.Swapping) {
-                Restore-PreviousBinary
-            }
-            if ($State.Staged -and (Test-Path -LiteralPath $State.Staged)) {
-                Remove-Item -LiteralPath $State.Staged -Force -ErrorAction SilentlyContinue
+            if ($State.Transaction) {
+                $State.Transaction = $false
+                $problem = Repair-Transaction
+                if ($problem) {
+                    Write-Host "error: the interrupted installation could not be undone: $problem" -ForegroundColor Red
+                    Write-Host "Run the installer again to finish it. See $TransactionsDoc#manual-recovery"
+                }
             }
             if ($State.WorkDir -and (Test-Path -LiteralPath $State.WorkDir)) {
-                Remove-Item -LiteralPath $State.WorkDir -Recurse -Force -ErrorAction SilentlyContinue
+                try {
+                    Invoke-WithRetry { Remove-Item -LiteralPath $State.WorkDir -Recurse -Force -ErrorAction Stop }
+                } catch {
+                    Write-Line "Note: $($State.WorkDir) could not be removed: $(Get-ErrorMessage $_.Exception)"
+                }
             }
-            if ($State.Lock) {
-                $State.Lock.Dispose()
-                $State.Lock = $null
-            }
-            if ($State.CreatedDir -and (Test-Path -LiteralPath $State.Dir) -and -not (Get-ChildItem -LiteralPath $State.Dir -Force)) {
-                Remove-Item -LiteralPath $State.Dir -Force -ErrorAction SilentlyContinue
+            Unlock-InstallDir
+            if ($State.CreatedDir) {
+                try {
+                    [IO.Directory]::Delete($State.Dir, $false)
+                } catch {
+                    Write-Verbose "kept $($State.Dir): $($_.Exception.Message)"
+                }
             }
             foreach ($client in @($State.Client, $State.RedirectClient)) {
                 if ($client) { $client.Dispose() }
@@ -879,13 +1191,15 @@ AGENT_BRIDGE_INSTALL_ALLOW_DOWNGRADE=1, AGENT_BRIDGE_INSTALL_NON_INTERACTIVE=1, 
             Write-Line ''
             $platform = Get-Target
             Initialize-Http
-            Lock-InstallDir
-            Read-InstalledVersion
             Resolve-Release $platform
             Write-Line "Platform: $($platform.Label) ($($platform.Target))"
             Write-Line "Version: $($State.Version)"
             Write-Line ''
 
+            Open-InstallDir
+            Lock-InstallDir
+            Repair-InstallDir
+            Read-InstalledVersion
             $action = 'install'
             if ($State.Installed) {
                 $order = Compare-SemVer $State.Installed $State.Version
@@ -925,7 +1239,6 @@ AGENT_BRIDGE_INSTALL_ALLOW_DOWNGRADE=1, AGENT_BRIDGE_INSTALL_NON_INTERACTIVE=1, 
 
             Write-Step "Installing to $($State.Dir)"
             $candidate = Expand-Binary $archive
-            Assert-NotRunning
             Install-Binary $candidate
             Complete-Step
 
@@ -936,13 +1249,21 @@ AGENT_BRIDGE_INSTALL_ALLOW_DOWNGRADE=1, AGENT_BRIDGE_INSTALL_NON_INTERACTIVE=1, 
                 'downgrade' { Write-Line "Agent Bridge $($State.Version) installed in place of $($State.Installed)." }
                 default { Write-Line "Agent Bridge $($State.Version) installed successfully." }
             }
+            if ($State.Installed -and (Test-StartedMeanwhile)) {
+                Write-Line ''
+                Write-Line "Note: Agent Bridge was started while it was being updated, and still runs $($State.Installed)."
+                Write-Line "Run '$(Get-StopCommand)' when your sessions allow it, then start it again to use $($State.Version)."
+            }
             Write-NextStep $pathState
         }
 
         $code = 0
+        $settled = $false
         try {
             Install-AgentBridge
+            $settled = $true
         } catch {
+            $settled = $true
             if ($State.LineOpen) {
                 Write-Host 'failed'
                 $State.LineOpen = $false
@@ -960,7 +1281,19 @@ AGENT_BRIDGE_INSTALL_ALLOW_DOWNGRADE=1, AGENT_BRIDGE_INSTALL_NON_INTERACTIVE=1, 
                 $code = 1
             }
         } finally {
-            Close-Installer
+            if (-not $settled) {
+                if ($State.LineOpen) {
+                    Write-Host 'interrupted'
+                    $State.LineOpen = $false
+                }
+                Close-Installer
+                $global:LASTEXITCODE = 130
+                if ($PSCommandPath) {
+                    $script:AgentBridgeInterrupted = $true
+                }
+            } else {
+                Close-Installer
+            }
         }
         if ($PSCommandPath) {
             exit $code
@@ -974,4 +1307,8 @@ AGENT_BRIDGE_INSTALL_ALLOW_DOWNGRADE=1, AGENT_BRIDGE_INSTALL_NON_INTERACTIVE=1, 
         exit 2
     }
     $global:LASTEXITCODE = 2
+} finally {
+    if ($PSCommandPath -and $script:AgentBridgeInterrupted) {
+        exit 130
+    }
 }
