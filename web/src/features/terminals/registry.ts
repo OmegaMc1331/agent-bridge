@@ -1,4 +1,3 @@
-import { FitAddon } from "@xterm/addon-fit";
 import { type ISearchOptions, SearchAddon } from "@xterm/addon-search";
 import { Unicode11Addon } from "@xterm/addon-unicode11";
 import { WebglAddon } from "@xterm/addon-webgl";
@@ -7,6 +6,7 @@ import { type ITerminalOptions, Terminal } from "@xterm/xterm";
 import type { TerminalPreferences } from "../../api/types";
 import { DEFAULT_TERMINAL_PREFERENCES } from "../../api/types";
 import { type ConnectionState, TerminalConnection } from "./connection";
+import { proposeSize } from "./fit";
 import { SEARCH_HIGHLIGHT_LIMIT, type SearchFlags } from "./search";
 import { terminalSink } from "./sink";
 import { TERMINAL_FONT, themeFor } from "./theme";
@@ -56,7 +56,6 @@ export class TerminalHandle {
   readonly sessionId: string;
   readonly element: HTMLDivElement;
   private term: Terminal | null = null;
-  private fitAddon: FitAddon | null = null;
   private searchAddon: SearchAddon | null = null;
   private searchMode = "";
   private readonly searchListeners = new Set<(results: SearchResults) => void>();
@@ -115,12 +114,11 @@ export class TerminalHandle {
 
   fit(): void {
     const term = this.term;
-    const fit = this.fitAddon;
     const connection = this.connection;
-    if (!term || !fit || !connection || !this.mounted) return;
+    if (!term || !connection || !this.mounted) return;
     if (this.element.clientWidth === 0 || this.element.clientHeight === 0) return;
     if (!connection.snapshot.controller) return;
-    const dimensions = fit.proposeDimensions();
+    const dimensions = proposeSize(term);
     if (!dimensions || !Number.isFinite(dimensions.cols) || !Number.isFinite(dimensions.rows)) return;
     connection.requestResize(Math.max(MIN_COLS, dimensions.cols), Math.max(MIN_ROWS, dimensions.rows));
   }
@@ -198,7 +196,6 @@ export class TerminalHandle {
     this.connection = null;
     this.term?.dispose();
     this.term = null;
-    this.fitAddon = null;
     this.searchAddon = null;
     this.searchListeners.clear();
     this.element.remove();
@@ -227,8 +224,6 @@ export class TerminalHandle {
       allowTransparency: false,
       scrollOnUserInput: true,
     });
-    const fit = new FitAddon();
-    term.loadAddon(fit);
     term.loadAddon(new Unicode11Addon());
     term.unicode.activeVersion = "11";
     term.open(this.element);
@@ -263,7 +258,6 @@ export class TerminalHandle {
     term.onData((input) => connection.sendInput(input));
     term.onBinary((input) => connection.sendBinary(input));
     this.term = term;
-    this.fitAddon = fit;
     this.connection = connection;
     connection.start();
   }

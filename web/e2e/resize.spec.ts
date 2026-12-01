@@ -121,11 +121,7 @@ test("switching tabs never resizes a terminal", async () => {
   const tabs = page.getByTestId("group").nth(0).getByRole("tab");
   await expect(tabs).toHaveCount(2);
   await settle();
-  const opened = counts();
-  expect(opened[first.id]).toBeGreaterThanOrEqual(1);
-  expect(opened[second.id]).toBeGreaterThanOrEqual(1);
-  await settle();
-  expect(counts()).toEqual(opened);
+  expect(counts()).toEqual({ [first.id]: 1, [second.id]: 1 });
   resizes.length = 0;
 
   for (let round = 0; round < 10; round += 1) {
