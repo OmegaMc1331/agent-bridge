@@ -229,6 +229,10 @@ owner_state() {
 
 create_lock() {
 	mkdir "$1" 2>/dev/null || return 1
+	if ! (set -C && : >"$1/owner") 2>/dev/null; then
+		[ -e "$1/owner" ] || rmdir "$1" 2>/dev/null
+		return 1
+	fi
 	if owner_record >"$1/owner.$$" 2>/dev/null && mv -f "$1/owner.$$" "$1/owner" 2>/dev/null; then
 		return 0
 	fi
@@ -238,12 +242,12 @@ create_lock() {
 }
 
 break_lock() {
-	mkdir "$1/breaking" 2>/dev/null || return 1
-	if [ "$(cat "$1/owner" 2>/dev/null)" = "$owner" ] && rm -f "$1/owner"; then
-		rmdir "$1/breaking" && rmdir "$1" 2>/dev/null
-		return
+	(set -C && : >"$1/breaking") 2>/dev/null || return 1
+	if [ "$(cat "$1/owner" 2>/dev/null)" = "$owner" ] && owner_record >"$1/owner.$$" 2>/dev/null && mv -f "$1/owner.$$" "$1/owner" 2>/dev/null; then
+		rm -f "$1/breaking"
+		return 0
 	fi
-	rmdir "$1/breaking"
+	rm -f "$1/owner.$$" "$1/breaking"
 	return 1
 }
 
@@ -263,8 +267,7 @@ take_lock() {
 				return 1
 				;;
 			1)
-				lock_problem=busy
-				if break_lock "$1" && create_lock "$1"; then
+				if break_lock "$1"; then
 					detail "took over $1, left by process $owner_pid, which no longer runs"
 					return 0
 				fi
