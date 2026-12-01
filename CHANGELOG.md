@@ -34,6 +34,7 @@ Installer Hardening. The installers and uninstallers no longer get in each other
 - On Linux and macOS, a lock whose process number had been reused by another program blocked installations while that program ran, and a lock whose process belonged to another user was taken over as if it had ended. v0.2.1 has this fault.
 - Two installers adding their directory to the user `PATH` or to a startup file at the same time could lose one of the changes. v0.2.1 has this fault.
 - A binary that printed the expected version but exited with an error was accepted as installed. v0.2.1 has this fault.
+- On Ubuntu 25.10 and later, two installers started at the same moment could both take the lock and change the same files, because the lock relied on `mkdir`, and the `mkdir` of uutils coreutils can report success to both. The lock is now held by whoever creates its owner file, an exclusive creation made by the shell. v0.2.1 has this fault.
 - On Windows, a user `PATH` that could not be changed made the installer end with an error although Agent Bridge had been installed. It now says so in a note and tells you what to add. v0.2.1 has this fault.
 
 ## [0.2.1] - 2026-12-01

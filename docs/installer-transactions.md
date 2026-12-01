@@ -43,7 +43,7 @@ The tests in `tests/installers/concurrency.test.mjs` hold the first operation at
 
 ### Linux and macOS
 
-The lock is a directory, `.agent-bridge-install.lock`, created with `mkdir`, which either creates it or fails, even when two processes try at the same instant. Its `owner` file records:
+The lock is a directory, `.agent-bridge-install.lock`, and whoever creates its `owner` file holds it. The file is created by the shell with `set -C` (no-clobber), which fails when the file exists, even when two processes try at the same instant. Creating the directory is not enough: the `mkdir` of uutils coreutils, the default on Ubuntu from 25.10, can report success to two processes that create the same directory at once. The `owner` file records:
 
 ```text
 pid=12345
@@ -52,7 +52,7 @@ boot=<boot ID>
 start=<start time of process 12345>
 ```
 
-The owner file is written under a temporary name and renamed, so it is either complete or absent.
+The record is written under a temporary name and renamed over the empty file just created, so the file is empty for a moment, then complete. An empty record counts as an owner that cannot be identified yet: the next installer tries again a second later, and finds it complete.
 
 ### Windows
 
@@ -64,9 +64,9 @@ The lock is inside the install directory, not in a list of paths. Every spelling
 
 ### Stale locks
 
-On Linux and macOS, an installer killed by `SIGKILL` or a power failure leaves its lock behind. The next installer takes it over only when it can prove that its owner no longer runs: the record is complete, names this machine, this PID namespace and the current boot, and process `pid` either does not exist or started at another time than recorded (its number was reused). To take it over, it creates `breaking` inside the lock (which only one process can do), checks that the owner file has not changed, removes the lock and creates its own, so two installers cannot take over the same lock.
+On Linux and macOS, an installer killed by `SIGKILL` or a power failure leaves its lock behind. The next installer takes it over only when it can prove that its owner no longer runs: the record is complete, names this machine, this PID namespace and the current boot, and process `pid` either does not exist or started at another time than recorded (its number was reused). To take it over, it creates the file `breaking` inside the lock with `set -C` (which only one process can do), checks that the owner file has not changed, and renames its own record over it, so the lock never stands without an owner and two installers cannot take over the same lock.
 
-A process number alone never proves anything: a lock whose process exists and started at the recorded time is held, and a lock whose record is damaged, missing, from another machine (a shared or network directory), from another PID namespace (a container) or from before the last restart is **never removed**. The installer tries five times, one second apart, then stops:
+A process number alone never proves anything: a lock whose process exists and started at the recorded time is held, and a lock whose record is damaged, missing, from another machine (a shared or network directory), from another PID namespace (a container) or from before the last restart is **never removed**. The installer tries five times, one second apart, then stops (it does the same when an ended owner's lock still holds a `breaking` file, left by an installer killed while taking it over):
 
 ```text
 error: ~/.local/bin/.agent-bridge-install.lock was left by an installer or uninstaller that cannot be identified.
