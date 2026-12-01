@@ -223,6 +223,8 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     steps:
       - uses: actions/checkout@v5
       - name: Read the tag message
@@ -242,6 +244,12 @@ jobs:
         run: |
           sha256sum agent-bridge-* > SHA256SUMS
           cat SHA256SUMS
+      - name: Attest where the archives were built
+        uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: |
+            dist/agent-bridge-*
+            dist/SHA256SUMS
       - name: Release notes
         run: |
           set -euo pipefail
@@ -265,6 +273,8 @@ jobs:
             echo '```'
             echo
             echo "Verify a download with \`sha256sum -c SHA256SUMS --ignore-missing\` (Linux), \`shasum -a 256 -c SHA256SUMS --ignore-missing\` (macOS) or \`Get-FileHash <file> -Algorithm SHA256\` (Windows)."
+            echo
+            echo "Each archive and SHA256SUMS also carry a GitHub build provenance attestation. With the GitHub CLI, \`gh attestation verify <file> --repo ${GITHUB_REPOSITORY}\` checks that the file was built by this repository's release workflow. It is not a code signature."
           } >> notes.md
       - name: Create the release
         env:
@@ -276,6 +286,28 @@ jobs:
             --title "${TITLE}" \
             --notes-file notes.md \
             dist/agent-bridge-* dist/SHA256SUMS
+
+  provenance:
+    name: Verify the published archives and their provenance
+    needs: publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      attestations: read
+    steps:
+      - name: Checksums and attestations
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release download "${GITHUB_REF_NAME}" --repo "${GITHUB_REPOSITORY}" --dir assets
+          cd assets
+          ls -l
+          test "$(ls agent-bridge-* | wc -l)" -eq 5
+          sha256sum -c SHA256SUMS
+          for file in agent-bridge-* SHA256SUMS; do
+            gh attestation verify "$file" --repo "${GITHUB_REPOSITORY}"
+          done
 
   published:
     name: Install the published release on ${{ matrix.os }}
