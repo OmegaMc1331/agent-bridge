@@ -7,7 +7,7 @@
     "cores": 16,
     "memoryGiB": 15.6,
     "node": "v24.22.1",
-    "commit": "02f4183"
+    "commit": "2d6b7c4"
   },
   "parameters": {
     "SESSIONS": 10,
@@ -18,54 +18,54 @@
   },
   "startupMs": {
     "count": 3,
-    "p50": 103.6,
-    "p95": 130.1,
-    "p99": 130.1,
-    "max": 130.1
+    "p50": 101.4,
+    "p95": 503.3,
+    "p99": 503.3,
+    "max": 503.3
   },
-  "version": "0.1.0",
+  "version": "0.2.0",
   "idle": {
-    "rssMiB": 16.2,
-    "privateMiB": 6.3,
+    "rssMiB": 15.4,
+    "privateMiB": 6.2,
     "cpuPercent": 0
   },
   "withSessions": {
     "sessions": 10,
     "viewers": 10,
-    "rssMiB": 25.2,
-    "privateMiB": 14.5,
+    "rssMiB": 23.9,
+    "privateMiB": 13.8,
     "cpuPercent": 0
   },
   "inputEchoMs": {
     "count": 200,
-    "p50": 0.21,
-    "p95": 15.22,
-    "p99": 15.96,
-    "max": 22.94
+    "p50": 0.37,
+    "p95": 15.26,
+    "p99": 15.91,
+    "max": 20.42
   },
   "throughput": {
     "bytesWritten": 33554432,
     "bytesDelivered": 33554641,
-    "seconds": 2.25,
-    "mibPerSecond": 14.2,
-    "rssAfterMiB": 32.2
+    "seconds": 2.67,
+    "mibPerSecond": 12,
+    "rssAfterMiB": 29.2
   },
   "createStopDelete": {
     "cycles": 50,
     "cycleMs": {
       "count": 50,
-      "p50": 233.24,
-      "p95": 264.24,
-      "p99": 275.14,
-      "max": 275.14
+      "p50": 235.53,
+      "p95": 248.63,
+      "p99": 280.47,
+      "max": 280.47
     },
-    "rssBeforeMiB": 26.6,
-    "rssAfterMiB": 26.9,
+    "rssBeforeMiB": 25.2,
+    "rssAfterMiB": 25.7,
     "leftoverProcesses": 0
   },
   "shutdown": {
     "sessions": 10,
-    "ms": 126.2,
+    "ms": 123.2,
     "leftoverProcesses": 0
   }
 }

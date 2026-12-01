@@ -1,0 +1,128 @@
+{
+  "machine": {
+    "os": "Windows_NT 10.0.26200",
+    "arch": "x64",
+    "cpu": "12th Gen Intel(R) Core(TM) i5-12500H",
+    "cores": 16,
+    "memoryGiB": 15.6,
+    "node": "v24.22.1",
+    "commit": "2d6b7c4"
+  },
+  "options": {
+    "SWITCHES": 300,
+    "LAYOUT_CYCLES": 60,
+    "GROUP_CYCLES": 60,
+    "HISTORY_LINES": 30000
+  },
+  "version": "0.1.0",
+  "daemonIdle": {
+    "rssMiB": 15.5,
+    "privateMiB": 6.6,
+    "cpuPercent": 0
+  },
+  "daemonWithSessions": {
+    "1": {
+      "rssMiB": 19.4,
+      "privateMiB": 8.5
+    },
+    "4": {
+      "rssMiB": 22.1,
+      "privateMiB": 11.8
+    },
+    "10": {
+      "rssMiB": 27.4,
+      "privateMiB": 18.2
+    }
+  },
+  "browser": "msedge 158.0.4370.45",
+  "firstLoadMs": 297.4,
+  "renderer": "dom",
+  "frontendAfterLoad": {
+    "heapMiB": 4.4,
+    "nodes": 581,
+    "listeners": 234
+  },
+  "firstOpenMs": {
+    "count": 9,
+    "p50": 26.5,
+    "p95": 32.7,
+    "max": 32.7
+  },
+  "switchMs": {
+    "count": 300,
+    "p50": 26.6,
+    "p95": 26.9,
+    "max": 27.3
+  },
+  "frontendAfterSwitches": {
+    "heapMiB": 6.3,
+    "nodes": 581,
+    "listeners": 234
+  },
+  "terminalsInDom": 1,
+  "attachedSockets": 1,
+  "daemonAfterSwitches": {
+    "rssMiB": 30.6,
+    "privateMiB": 20.4
+  },
+  "layoutChangeMs": {
+    "split": {
+      "count": 60,
+      "p50": 19.7,
+      "p95": 20,
+      "max": 20.1
+    },
+    "quad": {
+      "count": 60,
+      "p50": 19.7,
+      "p95": 20,
+      "max": 20.1
+    },
+    "single": {
+      "count": 60,
+      "p50": 19.7,
+      "p95": 20,
+      "max": 20.1
+    }
+  },
+  "frontendAfterLayouts": {
+    "heapMiB": 6.3,
+    "nodes": 594,
+    "listeners": 234
+  },
+  "reloadRestoreMs": {
+    "count": 5,
+    "p50": 136.4,
+    "p95": 198.2,
+    "max": 198.2
+  },
+  "idleWithBrowser": {
+    "daemonCpuPercent": 0,
+    "rssMiB": 31.3,
+    "privateMiB": 20.8
+  },
+  "scrollback": [
+    {
+      "lines": "v0.1.0 fixed",
+      "sessions": 4,
+      "daemonBefore": {
+        "rssMiB": 22.1,
+        "privateMiB": 9.8
+      },
+      "daemonAfter": {
+        "rssMiB": 45.8,
+        "privateMiB": 34.1
+      },
+      "perSessionMiB": 6.1,
+      "snapshotBytes": 172529,
+      "snapshotMs": 2.6,
+      "openInBrowserMs": 36,
+      "frontend": {
+        "heapMiB": 5.1,
+        "nodes": 498,
+        "listeners": 222
+      }
+    }
+  ],
+  "pageErrors": []
+}

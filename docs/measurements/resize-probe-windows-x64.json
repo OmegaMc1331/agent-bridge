@@ -1,8 +1,8 @@
 {
-  "note": "Debug build of agent-bridge; the losses happen inside the MSYS2 runtime, after ConPTY has applied the resize.",
+  "note": "Release build of agent-bridge 0.2.0; the losses happen inside the MSYS2 runtime, after ConPTY has applied the resize.",
   "reports": [
     {
-      "version": "0.1.0",
+      "version": "0.2.0",
       "platform": "win32-x64",
       "os": "Windows_NT 10.0.26200",
       "runs": 20,
@@ -17,7 +17,7 @@
           },
           "afterResize": {
             "runs": 20,
-            "lost": 7
+            "lost": 5
           }
         },
         {
@@ -47,7 +47,7 @@
       ]
     },
     {
-      "version": "0.1.0",
+      "version": "0.2.0",
       "platform": "win32-x64",
       "os": "Windows_NT 10.0.26200",
       "runs": 20,
@@ -62,7 +62,7 @@
           },
           "afterResize": {
             "runs": 20,
-            "lost": 5
+            "lost": 6
           }
         },
         {

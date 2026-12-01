@@ -1,0 +1,204 @@
+{
+  "machine": {
+    "os": "Windows_NT 10.0.26200",
+    "arch": "x64",
+    "cpu": "12th Gen Intel(R) Core(TM) i5-12500H",
+    "cores": 16,
+    "memoryGiB": 15.6,
+    "node": "v24.22.1",
+    "commit": "2d6b7c4"
+  },
+  "options": {
+    "SWITCHES": 300,
+    "LAYOUT_CYCLES": 60,
+    "GROUP_CYCLES": 60,
+    "HISTORY_LINES": 30000
+  },
+  "version": "0.2.0",
+  "daemonIdle": {
+    "rssMiB": 15.8,
+    "privateMiB": 6.6,
+    "cpuPercent": 0
+  },
+  "daemonWithSessions": {
+    "1": {
+      "rssMiB": 19.9,
+      "privateMiB": 8.7
+    },
+    "4": {
+      "rssMiB": 22.4,
+      "privateMiB": 11.7
+    },
+    "10": {
+      "rssMiB": 27.8,
+      "privateMiB": 18.1
+    }
+  },
+  "browser": "msedge 158.0.4370.45",
+  "firstLoadMs": 346.3,
+  "renderer": "dom",
+  "frontendAfterLoad": {
+    "heapMiB": 4.8,
+    "nodes": 664,
+    "listeners": 244
+  },
+  "firstOpenMs": {
+    "count": 9,
+    "p50": 32.8,
+    "p95": 37.1,
+    "max": 37.1
+  },
+  "switchMs": {
+    "count": 300,
+    "p50": 26.6,
+    "p95": 34.4,
+    "max": 47.3
+  },
+  "frontendAfterSwitches": {
+    "heapMiB": 8.1,
+    "nodes": 2594,
+    "listeners": 482
+  },
+  "terminalsInDom": 1,
+  "attachedSockets": 7,
+  "daemonAfterSwitches": {
+    "rssMiB": 32.6,
+    "privateMiB": 21.5
+  },
+  "layoutChangeMs": {
+    "split": {
+      "count": 60,
+      "p50": 19.1,
+      "p95": 20,
+      "max": 23.1
+    },
+    "quad": {
+      "count": 60,
+      "p50": 19.4,
+      "p95": 20.1,
+      "max": 31.7
+    },
+    "single": {
+      "count": 60,
+      "p50": 19.2,
+      "p95": 20.1,
+      "max": 34.2
+    }
+  },
+  "frontendAfterLayouts": {
+    "heapMiB": 7.9,
+    "nodes": 2300,
+    "listeners": 446
+  },
+  "groupCycleMs": {
+    "count": 60,
+    "p50": 19.5,
+    "p95": 26.9,
+    "max": 35.5
+  },
+  "frontendAfterGroupCycles": {
+    "heapMiB": 8.1,
+    "nodes": 2300,
+    "listeners": 446
+  },
+  "reloadRestoreMs": {
+    "count": 5,
+    "p50": 187.8,
+    "p95": 272.3,
+    "max": 272.3
+  },
+  "idleWithBrowser": {
+    "daemonCpuPercent": 0,
+    "rssMiB": 32.3,
+    "privateMiB": 21.3
+  },
+  "scrollback": [
+    {
+      "lines": 2000,
+      "sessions": 4,
+      "daemonBefore": {
+        "rssMiB": 22.9,
+        "privateMiB": 10.8
+      },
+      "daemonAfter": {
+        "rssMiB": 36.7,
+        "privateMiB": 24.3
+      },
+      "perSessionMiB": 3.4,
+      "snapshotBytes": 172529,
+      "snapshotMs": 2.8,
+      "openInBrowserMs": 50.5,
+      "frontend": {
+        "heapMiB": 5.5,
+        "nodes": 560,
+        "listeners": 232
+      }
+    },
+    {
+      "lines": 5000,
+      "sessions": 4,
+      "daemonBefore": {
+        "rssMiB": 25,
+        "privateMiB": 12.4
+      },
+      "daemonAfter": {
+        "rssMiB": 40.6,
+        "privateMiB": 28.3
+      },
+      "perSessionMiB": 4,
+      "snapshotBytes": 427529,
+      "snapshotMs": 2.1,
+      "openInBrowserMs": 66.4,
+      "frontend": {
+        "heapMiB": 6.2,
+        "nodes": 560,
+        "listeners": 232
+      }
+    },
+    {
+      "lines": 10000,
+      "sessions": 4,
+      "daemonBefore": {
+        "rssMiB": 25.5,
+        "privateMiB": 13
+      },
+      "daemonAfter": {
+        "rssMiB": 42.5,
+        "privateMiB": 30.1
+      },
+      "perSessionMiB": 4.3,
+      "snapshotBytes": 852529,
+      "snapshotMs": 3.4,
+      "openInBrowserMs": 117.3,
+      "frontend": {
+        "heapMiB": 7.4,
+        "nodes": 921,
+        "listeners": 232
+      }
+    },
+    {
+      "lines": 25000,
+      "sessions": 4,
+      "daemonBefore": {
+        "rssMiB": 25.8,
+        "privateMiB": 13.3
+      },
+      "daemonAfter": {
+        "rssMiB": 51,
+        "privateMiB": 39.2
+      },
+      "perSessionMiB": 6.5,
+      "snapshotBytes": 2127529,
+      "snapshotMs": 7.6,
+      "openInBrowserMs": 220.4,
+      "frontend": {
+        "heapMiB": 10.4,
+        "nodes": 921,
+        "listeners": 232
+      }
+    }
+  ],
+  "pageErrors": [
+    "Failed to load resource: the server responded with a status of 500 (Internal Server Error)"
+  ]
+}

@@ -1,0 +1,71 @@
+{
+  "machine": {
+    "os": "Windows_NT 10.0.26200",
+    "platform": "win32",
+    "arch": "x64",
+    "cpu": "12th Gen Intel(R) Core(TM) i5-12500H",
+    "cores": 16,
+    "memoryGiB": 15.6,
+    "node": "v24.22.1",
+    "commit": "2d6b7c4"
+  },
+  "parameters": {
+    "SESSIONS": 10,
+    "CYCLES": 50,
+    "SAMPLES": 200,
+    "FLOOD_BYTES": 33554432,
+    "IDLE_MS": 10000
+  },
+  "startupMs": {
+    "count": 3,
+    "p50": 102.3,
+    "p95": 590.9,
+    "p99": 590.9,
+    "max": 590.9
+  },
+  "version": "0.1.0",
+  "idle": {
+    "rssMiB": 15.2,
+    "privateMiB": 6.3,
+    "cpuPercent": 0
+  },
+  "withSessions": {
+    "sessions": 10,
+    "viewers": 10,
+    "rssMiB": 24.1,
+    "privateMiB": 14.8,
+    "cpuPercent": 0
+  },
+  "inputEchoMs": {
+    "count": 200,
+    "p50": 0.27,
+    "p95": 15.06,
+    "p99": 15.99,
+    "max": 16.65
+  },
+  "throughput": {
+    "bytesWritten": 33554432,
+    "bytesDelivered": 33554641,
+    "seconds": 2.85,
+    "mibPerSecond": 11.2,
+    "rssAfterMiB": 31.4
+  },
+  "createStopDelete": {
+    "cycles": 50,
+    "cycleMs": {
+      "count": 50,
+      "p50": 233.35,
+      "p95": 265.62,
+      "p99": 279.54,
+      "max": 279.54
+    },
+    "rssBeforeMiB": 25.8,
+    "rssAfterMiB": 26.2,
+    "leftoverProcesses": 0
+  },
+  "shutdown": {
+    "sessions": 10,
+    "ms": 123,
+    "leftoverProcesses": 0
+  }
+}

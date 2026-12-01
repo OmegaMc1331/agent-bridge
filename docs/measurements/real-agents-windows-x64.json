@@ -3,7 +3,8 @@
     "os": "Windows_NT 10.0.26200",
     "arch": "x64"
   },
-  "version": "0.1.0",
+  "version": "0.2.0",
+  "daemonIdleMiB": 18.3,
   "results": [
     {
       "agent": "codex",
@@ -11,17 +12,70 @@
       "resolved": "~\\AppData\\Local\\Programs\\OpenAI\\Codex\\bin\\codex.exe",
       "available": true,
       "status": "running",
-      "runningAfterSettle": true,
-      "firstOutputMs": 36,
-      "outputBytes": 5026,
+      "processTree": 1,
+      "memoryMiB": {
+        "agentProcesses": 50.5,
+        "agentBridgeDaemon": 19.5
+      },
+      "arrowKey": {
+        "quietBefore": true,
+        "applicationCursorKeys": false,
+        "screenChanged": true
+      },
+      "resizeAcknowledged": "100x30",
+      "rebuiltAfterShrink": {
+        "size": "100x30",
+        "sameSize": true,
+        "sameBuffer": true,
+        "sameCursor": true,
+        "sameModes": true,
+        "differentRows": 2,
+        "differentCells": 84,
+        "differentCellsExceptLinks": 0,
+        "differentFields": {
+          "text": 0,
+          "foreground": 0,
+          "background": 0,
+          "attributes": 0,
+          "link": 84
+        },
+        "same": false,
+        "sameExceptLinks": true,
+        "quiet": true,
+        "attempts": 1
+      },
+      "growAcknowledged": "120x36",
+      "rebuiltAfterGrow": {
+        "size": "120x36",
+        "sameSize": true,
+        "sameBuffer": true,
+        "sameCursor": true,
+        "sameModes": true,
+        "differentRows": 3,
+        "differentCells": 84,
+        "differentCellsExceptLinks": 0,
+        "differentFields": {
+          "text": 0,
+          "foreground": 0,
+          "background": 0,
+          "attributes": 0,
+          "link": 84
+        },
+        "same": false,
+        "sameExceptLinks": true,
+        "quiet": true,
+        "attempts": 1
+      },
+      "runningAfterChecks": true,
+      "sameProcess": true,
+      "firstOutputMs": 32,
+      "outputBytes": 8186,
       "alternateScreen": true,
       "controller": true,
-      "resizeAcknowledged": "100x30",
-      "processTree": 1,
-      "stopMs": 14,
+      "stopMs": 16,
       "finalStatus": "exited",
       "leftoverProcesses": 0,
-      "outcome": "ok"
+      "outcome": "ok except hyperlinks"
     },
     {
       "agent": "claude-code",
@@ -29,17 +83,70 @@
       "resolved": "~\\.local\\bin\\claude.exe",
       "available": true,
       "status": "running",
-      "runningAfterSettle": true,
-      "firstOutputMs": 43,
-      "outputBytes": 3675,
+      "processTree": 1,
+      "memoryMiB": {
+        "agentProcesses": 176.5,
+        "agentBridgeDaemon": 19.7
+      },
+      "arrowKey": {
+        "quietBefore": true,
+        "applicationCursorKeys": false,
+        "screenChanged": true
+      },
+      "resizeAcknowledged": "100x30",
+      "rebuiltAfterShrink": {
+        "size": "100x30",
+        "sameSize": true,
+        "sameBuffer": true,
+        "sameCursor": true,
+        "sameModes": true,
+        "differentRows": 1,
+        "differentCells": 14,
+        "differentCellsExceptLinks": 0,
+        "differentFields": {
+          "text": 0,
+          "foreground": 0,
+          "background": 0,
+          "attributes": 0,
+          "link": 14
+        },
+        "same": false,
+        "sameExceptLinks": true,
+        "quiet": true,
+        "attempts": 1
+      },
+      "growAcknowledged": "120x36",
+      "rebuiltAfterGrow": {
+        "size": "120x36",
+        "sameSize": true,
+        "sameBuffer": true,
+        "sameCursor": true,
+        "sameModes": true,
+        "differentRows": 1,
+        "differentCells": 14,
+        "differentCellsExceptLinks": 0,
+        "differentFields": {
+          "text": 0,
+          "foreground": 0,
+          "background": 0,
+          "attributes": 0,
+          "link": 14
+        },
+        "same": false,
+        "sameExceptLinks": true,
+        "quiet": true,
+        "attempts": 1
+      },
+      "runningAfterChecks": true,
+      "sameProcess": true,
+      "firstOutputMs": 44,
+      "outputBytes": 6229,
       "alternateScreen": false,
       "controller": true,
-      "resizeAcknowledged": "100x30",
-      "processTree": 1,
-      "stopMs": 493,
+      "stopMs": 525,
       "finalStatus": "exited",
       "leftoverProcesses": 0,
-      "outcome": "ok"
+      "outcome": "ok except hyperlinks"
     },
     {
       "agent": "opencode",
@@ -47,14 +154,71 @@
       "resolved": "~\\scoop\\shims\\opencode.exe",
       "available": true,
       "status": "running",
-      "runningAfterSettle": true,
-      "firstOutputMs": 31,
-      "outputBytes": 25292,
+      "processTree": 2,
+      "memoryMiB": {
+        "agentProcesses": 575.6,
+        "agentBridgeDaemon": 19.8
+      },
+      "arrowKey": {
+        "quietBefore": true,
+        "applicationCursorKeys": false,
+        "screenChanged": false
+      },
+      "typedCharacter": {
+        "screenChanged": true,
+        "restoredByBackspace": false
+      },
+      "resizeAcknowledged": "100x30",
+      "rebuiltAfterShrink": {
+        "size": "100x30",
+        "sameSize": true,
+        "sameBuffer": true,
+        "sameCursor": true,
+        "sameModes": true,
+        "differentRows": 0,
+        "differentCells": 0,
+        "differentCellsExceptLinks": 0,
+        "differentFields": {
+          "text": 0,
+          "foreground": 0,
+          "background": 0,
+          "attributes": 0,
+          "link": 0
+        },
+        "same": true,
+        "sameExceptLinks": true,
+        "quiet": true,
+        "attempts": 1
+      },
+      "growAcknowledged": "120x36",
+      "rebuiltAfterGrow": {
+        "size": "120x36",
+        "sameSize": true,
+        "sameBuffer": true,
+        "sameCursor": true,
+        "sameModes": true,
+        "differentRows": 0,
+        "differentCells": 0,
+        "differentCellsExceptLinks": 0,
+        "differentFields": {
+          "text": 0,
+          "foreground": 0,
+          "background": 0,
+          "attributes": 0,
+          "link": 0
+        },
+        "same": true,
+        "sameExceptLinks": true,
+        "quiet": true,
+        "attempts": 1
+      },
+      "runningAfterChecks": true,
+      "sameProcess": true,
+      "firstOutputMs": 34,
+      "outputBytes": 36983,
       "alternateScreen": true,
       "controller": true,
-      "resizeAcknowledged": "100x30",
-      "processTree": 2,
-      "stopMs": 78,
+      "stopMs": 52,
       "finalStatus": "exited",
       "leftoverProcesses": 0,
       "outcome": "ok"

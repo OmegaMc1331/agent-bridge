@@ -1,0 +1,202 @@
+{
+  "machine": {
+    "os": "Windows_NT 10.0.26200",
+    "arch": "x64",
+    "cpu": "12th Gen Intel(R) Core(TM) i5-12500H",
+    "cores": 16,
+    "memoryGiB": 15.6,
+    "node": "v24.22.1",
+    "commit": "2d6b7c4"
+  },
+  "options": {
+    "SWITCHES": 6000,
+    "LAYOUT_CYCLES": 1,
+    "GROUP_CYCLES": 1,
+    "HISTORY_LINES": 30000
+  },
+  "version": "0.2.0",
+  "daemonIdle": {
+    "rssMiB": 15.8,
+    "privateMiB": 6.6,
+    "cpuPercent": 0
+  },
+  "daemonWithSessions": {
+    "1": {
+      "rssMiB": 19.9,
+      "privateMiB": 8.9
+    },
+    "4": {
+      "rssMiB": 22.5,
+      "privateMiB": 12
+    },
+    "10": {
+      "rssMiB": 27.7,
+      "privateMiB": 18
+    }
+  },
+  "browser": "msedge 158.0.4370.45",
+  "firstLoadMs": 310.7,
+  "renderer": "dom",
+  "frontendAfterLoad": {
+    "heapMiB": 4.8,
+    "nodes": 664,
+    "listeners": 244
+  },
+  "firstOpenMs": {
+    "count": 9,
+    "p50": 33.1,
+    "p95": 33.6,
+    "max": 33.6
+  },
+  "switchMs": {
+    "count": 6000,
+    "p50": 26.7,
+    "p95": 27.7,
+    "max": 34.2
+  },
+  "frontendAfterSwitches": {
+    "heapMiB": 9,
+    "nodes": 2594,
+    "listeners": 482
+  },
+  "terminalsInDom": 1,
+  "attachedSockets": 7,
+  "daemonAfterSwitches": {
+    "rssMiB": 32,
+    "privateMiB": 21.3
+  },
+  "layoutChangeMs": {
+    "split": {
+      "count": 1,
+      "p50": 17.5,
+      "p95": 17.5,
+      "max": 17.5
+    },
+    "quad": {
+      "count": 1,
+      "p50": 19.4,
+      "p95": 19.4,
+      "max": 19.4
+    },
+    "single": {
+      "count": 1,
+      "p50": 19.6,
+      "p95": 19.6,
+      "max": 19.6
+    }
+  },
+  "frontendAfterLayouts": {
+    "heapMiB": 8.6,
+    "nodes": 2300,
+    "listeners": 446
+  },
+  "groupCycleMs": {
+    "count": 1,
+    "p50": 16.8,
+    "p95": 16.8,
+    "max": 16.8
+  },
+  "frontendAfterGroupCycles": {
+    "heapMiB": 8.5,
+    "nodes": 2300,
+    "listeners": 446
+  },
+  "reloadRestoreMs": {
+    "count": 5,
+    "p50": 132.3,
+    "p95": 210.2,
+    "max": 210.2
+  },
+  "idleWithBrowser": {
+    "daemonCpuPercent": 0,
+    "rssMiB": 31.1,
+    "privateMiB": 20.4
+  },
+  "scrollback": [
+    {
+      "lines": 2000,
+      "sessions": 4,
+      "daemonBefore": {
+        "rssMiB": 22.9,
+        "privateMiB": 10.7
+      },
+      "daemonAfter": {
+        "rssMiB": 36.8,
+        "privateMiB": 24.3
+      },
+      "perSessionMiB": 3.4,
+      "snapshotBytes": 172529,
+      "snapshotMs": 2.9,
+      "openInBrowserMs": 35.8,
+      "frontend": {
+        "heapMiB": 5.5,
+        "nodes": 560,
+        "listeners": 232
+      }
+    },
+    {
+      "lines": 5000,
+      "sessions": 4,
+      "daemonBefore": {
+        "rssMiB": 24.5,
+        "privateMiB": 11.7
+      },
+      "daemonAfter": {
+        "rssMiB": 40.8,
+        "privateMiB": 28.5
+      },
+      "perSessionMiB": 4.2,
+      "snapshotBytes": 427529,
+      "snapshotMs": 1.8,
+      "openInBrowserMs": 56.2,
+      "frontend": {
+        "heapMiB": 6.2,
+        "nodes": 560,
+        "listeners": 232
+      }
+    },
+    {
+      "lines": 10000,
+      "sessions": 4,
+      "daemonBefore": {
+        "rssMiB": 25.2,
+        "privateMiB": 12.6
+      },
+      "daemonAfter": {
+        "rssMiB": 43.2,
+        "privateMiB": 31.1
+      },
+      "perSessionMiB": 4.6,
+      "snapshotBytes": 852529,
+      "snapshotMs": 2.6,
+      "openInBrowserMs": 105.7,
+      "frontend": {
+        "heapMiB": 7.3,
+        "nodes": 560,
+        "listeners": 232
+      }
+    },
+    {
+      "lines": 25000,
+      "sessions": 4,
+      "daemonBefore": {
+        "rssMiB": 25.2,
+        "privateMiB": 12.6
+      },
+      "daemonAfter": {
+        "rssMiB": 51.4,
+        "privateMiB": 39.8
+      },
+      "perSessionMiB": 6.8,
+      "snapshotBytes": 2127529,
+      "snapshotMs": 4,
+      "openInBrowserMs": 147.3,
+      "frontend": {
+        "heapMiB": 10.5,
+        "nodes": 560,
+        "listeners": 232
+      }
+    }
+  ],
+  "pageErrors": []
+}
