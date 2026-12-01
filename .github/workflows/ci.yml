@@ -102,7 +102,7 @@ jobs:
           suffix=""
           if [ "${{ runner.os }}" = "Windows" ]; then suffix=".exe"; fi
           ls -l "target/release/agent-bridge${suffix}"
-          bash scripts/smoke-test.sh "target/release/agent-bridge${suffix}" 47432
+          bash scripts/smoke-test.sh "target/release/agent-bridge${suffix}" 47432 "" web/dist/index.html
 
   e2e:
     name: End-to-end (${{ matrix.os }})

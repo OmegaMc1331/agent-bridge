@@ -2,12 +2,13 @@
 set -euo pipefail
 
 if [ $# -lt 1 ]; then
-  echo "usage: $0 <agent-bridge binary> [port] [expected version]" >&2
+  echo "usage: $0 <agent-bridge binary> [port] [expected version] [expected index.html]" >&2
   exit 2
 fi
 binary="$1"
 port="${2:-47432}"
 expected_version="${3:-}"
+expected_index="${4:-}"
 
 work="${RUNNER_TEMP:-$(mktemp -d)}/agent-bridge-smoke-$$"
 mkdir -p "$work"
@@ -61,6 +62,21 @@ curl -fsS "http://127.0.0.1:${port}/api/v1/health"
 echo
 curl -fsS "http://127.0.0.1:${port}/" | grep -q '<div id="root">'
 echo "The web interface is served."
+if [ -n "$expected_index" ]; then
+  curl -fsS "http://127.0.0.1:${port}/" -o "$work/index.html"
+  if ! cmp -s "$work/index.html" "$expected_index"; then
+    echo "The embedded interface is not the build in $expected_index" >&2
+    exit 1
+  fi
+  for asset in $(grep -Eo 'assets/[^"]+\.(js|css)' "$work/index.html"); do
+    curl -fsS "http://127.0.0.1:${port}/${asset}" -o "$work/asset"
+    if ! cmp -s "$work/asset" "$(dirname "$expected_index")/${asset}"; then
+      echo "The embedded $asset differs from the build" >&2
+      exit 1
+    fi
+  done
+  echo "The embedded interface is the build in $(dirname "$expected_index")."
+fi
 
 # `agent-bridge` without a command opens the browser through the system's opener. On Linux that
 # is `xdg-open` looked up on PATH, so a stand-in records what it was asked to open; with no

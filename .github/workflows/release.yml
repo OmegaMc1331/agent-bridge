@@ -85,7 +85,7 @@ jobs:
         run: |
           expected=""
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then expected="${GITHUB_REF_NAME#v}"; fi
-          bash scripts/smoke-test.sh "${{ steps.binary.outputs.path }}" 47432 "$expected"
+          bash scripts/smoke-test.sh "${{ steps.binary.outputs.path }}" 47432 "$expected" web/dist/index.html
       - name: Package
         id: package
         run: |
