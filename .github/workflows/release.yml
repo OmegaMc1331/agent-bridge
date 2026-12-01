@@ -155,13 +155,13 @@ jobs:
         if: runner.os != 'Windows'
         run: bash tests/installers/run.sh
       - name: install.ps1 on Windows PowerShell 5.1
-        if: runner.os == 'Windows'
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
         env:
           INSTALLER: powershell
           INSTALLER_TEST_USER_PATH: "1"
         run: node --test --test-reporter=spec tests/installers/installers.test.mjs
       - name: install.ps1 on PowerShell 7
-        if: runner.os == 'Windows'
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
         env:
           INSTALLER: pwsh
           INSTALLER_TEST_USER_PATH: "1"

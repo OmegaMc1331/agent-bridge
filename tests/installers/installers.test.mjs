@@ -466,10 +466,10 @@ test("refuses a directory it cannot write to, without asking for administrator r
   if (windows) {
     const user = execFileSync("whoami", { encoding: "utf8" }).trim();
     execFileSync("icacls", [dir, "/deny", `${user}:(OI)(CI)(W,D)`], { stdio: "pipe" });
-    t.after(() => execFileSync("icacls", [dir, "/remove:d", user], { stdio: "pipe" }));
+    box.defer(() => execFileSync("icacls", [dir, "/remove:d", user], { stdio: "pipe" }));
   } else {
     chmodSync(dir, 0o555);
-    t.after(() => chmodSync(dir, 0o755));
+    box.defer(() => chmodSync(dir, 0o755));
   }
   const result = await installWith(box, { installDir: dir });
   failed(result, /not writable/);
@@ -527,6 +527,7 @@ test("cleans up when the installer is interrupted", posixHost, async (t) => {
   server.state.assetFaults.set(archiveName("v0.2.1", target), { hold: true });
   let child;
   const pending = install(box, server, {
+    group: true,
     onSpawn: (spawned) => {
       child = spawned;
     },
@@ -535,10 +536,10 @@ test("cleans up when the installer is interrupted", posixHost, async (t) => {
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
   assert.equal(server.state.held.length, 1, "the download started");
-  child.kill("SIGINT");
-  execFileSync("pkill", ["-INT", "-P", String(child.pid)], { stdio: "ignore" });
+  process.kill(-child.pid, "SIGINT");
   const result = await pending;
-  assert.notEqual(result.code, 0);
+  assert.equal(result.code, 130, result.output);
+  assert.doesNotMatch(result.output, /installed successfully/);
   assertNothingInstalled(box);
 });
 

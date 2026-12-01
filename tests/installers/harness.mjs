@@ -1,5 +1,5 @@
 import { execFileSync, spawn } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -28,7 +28,7 @@ export function executableName() {
 }
 
 export function makeSandbox(t, label = "sandbox") {
-  const base = mkdtempSync(join(tmpdir(), "ab-installer-"));
+  const base = realpathSync.native(mkdtempSync(join(tmpdir(), "ab-installer-")));
   const top = join(base, label);
   const box = {
     root: top,
@@ -196,9 +196,9 @@ function command(script, args, mode, prelude = "") {
   return { exe: shell[0], args: [...shell.slice(1), "-s", "--", ...args], input: readFileSync(script) };
 }
 
-export function run(exe, args, { env, input, timeout = 180_000, onSpawn } = {}) {
+export function run(exe, args, { env, input, timeout = 180_000, onSpawn, group = false } = {}) {
   return new Promise((resolve, reject) => {
-    const child = spawn(exe, args, { env, stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
+    const child = spawn(exe, args, { env, stdio: ["pipe", "pipe", "pipe"], windowsHide: true, detached: group });
     onSpawn?.(child);
     let stdout = "";
     let stderr = "";
@@ -223,7 +223,7 @@ export function run(exe, args, { env, input, timeout = 180_000, onSpawn } = {}) 
 
 export function install(box, server, options = {}) {
   const { exe, args, input } = command(scripts.install, optionArgs(options), options.mode, options.prelude);
-  return run(exe, args, { env: baseEnv(box, server, options.env), input, onSpawn: options.onSpawn });
+  return run(exe, args, { env: baseEnv(box, server, options.env), input, onSpawn: options.onSpawn, group: options.group });
 }
 
 export function uninstall(box, options = {}) {
