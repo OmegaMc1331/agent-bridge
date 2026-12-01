@@ -96,6 +96,12 @@ export function TerminalView({ session, focused, visible, onFocus, onRestart, on
     scheduleFit();
   }, [terminalPreferences, scheduleFit]);
 
+  const resized = view?.resized;
+  const renderer = view?.renderer;
+  useEffect(() => {
+    scheduleFit();
+  }, [resized, renderer, scheduleFit]);
+
   useEffect(() => {
     if (focused && visible && handle && !handle.hasFocus()) handle.focus();
   }, [focused, visible, handle]);

@@ -34,6 +34,7 @@ export interface ViewState {
   connection: ConnectionState | null;
   hint: boolean;
   renderer: "webgl" | "dom";
+  resized: number;
 }
 
 let preferences: () => TerminalPreferences = () => DEFAULT_TERMINAL_PREFERENCES;
@@ -65,7 +66,7 @@ export class TerminalHandle {
   private hintTimer: ReturnType<typeof setTimeout> | null = null;
   private disposed = false;
   private visible = false;
-  private view: ViewState = { connection: null, hint: false, renderer: "webgl" };
+  private view: ViewState = { connection: null, hint: false, renderer: "webgl", resized: 0 };
   lastShown = 0;
 
   constructor(sessionId: string, size: { cols: number; rows: number }) {
@@ -258,6 +259,7 @@ export class TerminalHandle {
       if (live && !connection.snapshot.controller && !event.metaKey && event.key.length > 0) this.showHint();
       return true;
     });
+    term.onResize(() => this.emit({ resized: this.view.resized + 1 }));
     term.onData((input) => connection.sendInput(input));
     term.onBinary((input) => connection.sendBinary(input));
     this.term = term;
