@@ -49,6 +49,17 @@ function terminalOf(target: Page, session: Session) {
   return target.locator(`[data-testid="terminal"][data-session="${session.id}"]`);
 }
 
+async function reloadQuickly(target: Page) {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      await target.reload({ waitUntil: "commit" });
+      return;
+    } catch (error) {
+      if (attempt === 3 || !String(error).includes("Not attached to an active page")) throw error;
+    }
+  }
+}
+
 async function session(id: string): Promise<Session> {
   return api<Session>(token, "GET", `/api/v1/sessions/${id}`);
 }
@@ -169,7 +180,7 @@ test("quick reloads leave one live connection and input reaches the agent once",
   await sessionItem(page, "reconnect echo").click();
   const view = terminalOf(page, echo);
   await expect(view).toHaveAttribute("data-phase", "live");
-  for (let round = 0; round < 5; round += 1) await page.reload({ waitUntil: "commit" });
+  for (let round = 0; round < 5; round += 1) await reloadQuickly(page);
   await expect(view).toHaveAttribute("data-phase", "live");
   await expect(view).toHaveAttribute("data-controller", "true");
   await expect.poll(async () => (await session(echo.id)).live?.clients, { timeout: 10_000 }).toBe(1);
