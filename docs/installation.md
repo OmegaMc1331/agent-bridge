@@ -1,0 +1,285 @@
+# Installation
+
+Agent Bridge is one native binary with the web interface built in. Installing it needs no Rust, no Node.js and no clone of the repository: the installers download the release archive for your system from [GitHub Releases](https://github.com/OmegaMc1331/agent-bridge/releases), check it, and put `agent-bridge` in a directory on your `PATH`.
+
+- [Supported systems](#supported-systems)
+- [Quick install](#quick-install)
+- [Options](#options)
+- [Directories](#directories)
+- [PATH](#path)
+- [Updating](#updating)
+- [Uninstalling](#uninstalling)
+- [Manual installation](#manual-installation)
+- [Common errors](#common-errors)
+- [Trust model](#trust-model)
+- [Limitations](#limitations)
+
+## Supported systems
+
+| System | Archive | Requirements |
+|---|---|---|
+| Windows x64 | `x86_64-pc-windows-msvc.zip` | Windows 10 version 1809 (build 17763) or later, or Windows 11. Windows PowerShell 5.1 or PowerShell 7. |
+| Linux x64 | `x86_64-unknown-linux-gnu.tar.gz` | glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36, RHEL 10 and later). |
+| Linux ARM64 | `aarch64-unknown-linux-gnu.tar.gz` | glibc 2.35 or newer, 64-bit userland. |
+| macOS, Apple silicon | `aarch64-apple-darwin.tar.gz` | macOS 11 Big Sur or later. |
+| macOS, Intel | `x86_64-apple-darwin.tar.gz` | macOS 11 Big Sur or later. |
+
+The installers pick the archive from the system they run on and refuse anything else before downloading:
+
+- Windows on ARM64 and 32-bit Windows have no release yet.
+- Linux on other processors (32-bit ARM, RISC-V and so on), a 32-bit userland on a 64-bit processor, and distributions based on musl (Alpine) have no release. Building from source may work there; see [platform support](platform-support.md#building-from-source).
+- On a Mac with Apple silicon, an installer started under Rosetta still installs the Apple silicon build.
+
+`install.sh` needs `curl`, `tar`, `gzip` and `sha256sum` (Linux) or `shasum` (macOS), which most systems have. Projects also need [Git](https://git-scm.com/), and each agent is installed with its own installer.
+
+## Quick install
+
+**Windows** (PowerShell):
+
+```powershell
+irm https://raw.githubusercontent.com/OmegaMc1331/agent-bridge/main/install.ps1 | iex
+```
+
+**Linux and macOS**:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/OmegaMc1331/agent-bridge/main/install.sh | sh
+```
+
+Then open a new terminal and run:
+
+```sh
+agent-bridge
+```
+
+The installer prints what it does:
+
+```text
+Agent Bridge installer
+
+Platform: Windows x64 (x86_64-pc-windows-msvc)
+Version: 0.2.1
+
+Downloading agent-bridge-v0.2.1-x86_64-pc-windows-msvc.zip... OK
+Verifying SHA-256 checksum... OK
+Installing to C:\Users\you\AppData\Local\AgentBridge\bin... OK
+Updating PATH... OK
+  Added C:\Users\you\AppData\Local\AgentBridge\bin to your user PATH
+
+Agent Bridge 0.2.1 installed successfully.
+
+Run agent-bridge to get started.
+```
+
+It never starts Agent Bridge itself, never asks for administrator rights or `sudo`, and changes nothing outside the install directory, your user `PATH` (Windows) or your shell startup files (Linux and macOS).
+
+What the installer does, in order:
+
+1. Detects the system and processor and refuses an unsupported one.
+2. Asks the GitHub API for the latest stable release (drafts and pre-releases are skipped), or for the one you name, and checks that it has an archive for your system and a `SHA256SUMS` file.
+3. Stops if the same version is already installed, or a newer one (see [Updating](#updating)).
+4. Stops if Agent Bridge is running from the install directory (see [A running Agent Bridge](#a-running-agent-bridge)).
+5. Downloads the archive and `SHA256SUMS` of that exact release over HTTPS into a private temporary directory.
+6. Computes the SHA-256 of the archive and compares it with its line in `SHA256SUMS`.
+7. Lists the archive and refuses absolute paths, `..`, links, special files, or an archive without its `agent-bridge` binary; then extracts only the binary.
+8. Runs `agent-bridge --version` from the temporary directory and checks that it reports the expected version.
+9. Copies the new binary next to the old one, keeps a backup of the old one, swaps them, and runs `--version` on the installed binary. If that fails the previous binary is put back.
+10. Adds the directory to `PATH` if it is not there, removes the temporary files and prints how to start.
+
+## Options
+
+**Linux and macOS**: pass options after `sh -s --`:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/OmegaMc1331/agent-bridge/main/install.sh | sh -s -- --version v0.2.1
+curl -fsSL https://raw.githubusercontent.com/OmegaMc1331/agent-bridge/main/install.sh | sh -s -- --install-dir "$HOME/bin"
+```
+
+**Windows**: `irm | iex` cannot pass parameters, so either set environment variables first:
+
+```powershell
+$env:AGENT_BRIDGE_INSTALL_VERSION = 'v0.2.1'
+irm https://raw.githubusercontent.com/OmegaMc1331/agent-bridge/main/install.ps1 | iex
+```
+
+or run the downloaded script as a script block with parameters:
+
+```powershell
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/OmegaMc1331/agent-bridge/main/install.ps1))) -Version v0.2.1 -InstallDir 'D:\Tools\AgentBridge'
+```
+
+| `install.sh` | `install.ps1` | Environment variable | |
+|---|---|---|---|
+| `--version <version>` | `-Version <version>` | `AGENT_BRIDGE_INSTALL_VERSION` | Install this release, `v0.2.1` or `0.2.1`. Default: the latest stable release. |
+| `--install-dir <dir>` | `-InstallDir <dir>` | `AGENT_BRIDGE_INSTALL_DIR` | Install into this absolute directory. |
+| `--no-modify-path` | `-NoModifyPath` | `AGENT_BRIDGE_INSTALL_NO_MODIFY_PATH=1` | Leave `PATH` alone and print how to run Agent Bridge. |
+| `--allow-downgrade` | `-AllowDowngrade` | `AGENT_BRIDGE_INSTALL_ALLOW_DOWNGRADE=1` | Allow replacing a newer installed version with the older one you asked for. |
+| `--non-interactive` | `-NonInteractive` | `AGENT_BRIDGE_INSTALL_NON_INTERACTIVE=1` | Never ask a question; refuse instead. |
+| `--verbose` | `-Verbose` | `AGENT_BRIDGE_INSTALL_VERBOSE=1` | Print the requests and checks as they happen. |
+| `--help` | `-Help` | | Show the options. |
+
+Every option is checked before anything is downloaded: a version must be a SemVer version, a directory must be an absolute path (on Windows without `;` or `"`), and a flag variable must be `1`, `true`, `0`, `false` or empty. The installers only download from `github.com` and `api.github.com` for the `OmegaMc1331/agent-bridge` repository; no option sets another address.
+
+Exit codes: `0` installed, updated or nothing to do; `1` failed (nothing was changed, or the previous binary was put back); `2` invalid option. Under `irm | iex` the installer cannot exit without closing your PowerShell window, so it sets `$LASTEXITCODE` instead.
+
+## Directories
+
+| | Windows | Linux | macOS |
+|---|---|---|---|
+| Binary | `%LOCALAPPDATA%\AgentBridge\bin\agent-bridge.exe` | `~/.local/bin/agent-bridge` | `~/.local/bin/agent-bridge` |
+| Data | `%LOCALAPPDATA%\AgentBridge` | `$XDG_DATA_HOME/agent-bridge`, by default `~/.local/share/agent-bridge` | `~/Library/Application Support/AgentBridge` |
+
+The data directory, or `AGENT_BRIDGE_HOME` when it is set, holds the database (projects, profiles, sessions, their saved screens, the workspace, saved layouts and preferences), `daemon.json`, the logs and the database backups. The installers and uninstallers never write, move or delete anything in it, never read it, and never run a database upgrade: Agent Bridge upgrades its own database when the new version starts, after copying it (see [migration](migration-v0.2.0.md)).
+
+On Windows the binary lives in a `bin` folder inside the data folder; Agent Bridge only ever touches its own files there, so the two never mix.
+
+While it installs, the installer creates and then removes, in the install directory: `.agent-bridge-install.lock` (a lock against two installations at once), the new binary under a temporary name (`.agent-bridge.new`, `agent-bridge.exe.new`) and a backup of the old one (`.agent-bridge.old`, `agent-bridge.exe.old`).
+
+## PATH
+
+**Windows.** The installer adds the directory to your *user* `PATH` (`HKEY_CURRENT_USER\Environment`), once, keeping the other entries and the type of the value as they were, and tells running programs that the environment changed. It never touches the system `PATH`. The PowerShell window you installed from can use `agent-bridge` right away; other windows that were already open need to be reopened. It records that it added the entry under `HKEY_CURRENT_USER\Software\AgentBridge\Installer`, so the uninstaller removes only an entry it added.
+
+**Linux and macOS.** A script piped to `sh` runs in a separate process: it cannot change the `PATH` of the terminal you typed the command in. So when the directory is not on your `PATH`, the installer adds one line, marked `# Added by the Agent Bridge installer`, to the startup files of your shell (from `$SHELL`), and prints the command for the current terminal:
+
+| Shell | File | Line |
+|---|---|---|
+| bash | `~/.bashrc`, and `~/.bash_profile` if it exists or else `~/.profile` | `case ":${PATH}:" in *:'/home/you/.local/bin':*) ;; *) PATH='/home/you/.local/bin':"${PATH}"; export PATH ;; esac # Added by the Agent Bridge installer` |
+| zsh | `${ZDOTDIR:-~}/.zshrc` | the same line |
+| fish | `~/.config/fish/conf.d/agent-bridge.fish` | `if not contains -- '/home/you/.local/bin' $PATH; set -gx PATH '/home/you/.local/bin' $PATH; end # Added by the Agent Bridge installer` |
+| other | `~/.profile` | the same line as bash |
+
+The line is appended at the end of the file (a file that is a symbolic link is written through the link), never duplicated, and adds the directory only once even when the file is read several times. Nothing is written when the directory is already on `PATH`, or with `--no-modify-path`; in that case the installer prints the command that puts the directory on `PATH` in the current terminal, for you to add to your startup file if you want:
+
+```sh
+export PATH='/home/you/.local/bin':"$PATH"    # bash, zsh, sh
+set -gx PATH '/home/you/.local/bin' $PATH     # fish
+```
+
+## Updating
+
+Run the same command again. The installer compares versions by [SemVer](https://semver.org/):
+
+- **Same version installed**: nothing is downloaded or changed (`Agent Bridge 0.2.1 is already installed.`).
+- **Older version installed**: it is replaced (`Agent Bridge updated from 0.2.0 to 0.2.1.`).
+- **Newer version installed** than the latest release (a pre-release, for example): nothing is changed.
+- **You ask for an older version** with `--version`: the installer says that a newer version is installed and that an older one may not open data a newer one has upgraded, then asks for confirmation. Without a terminal to ask in, or with `--non-interactive`, it refuses unless you also pass `--allow-downgrade`. Your data is not restored to an older state; see [going back to v0.1.0](migration-v0.2.0.md#going-back-to-v010) for how that works.
+
+An update keeps everything in the data directory. Updating from v0.2.0 to v0.2.1 needs no database change.
+
+### A running Agent Bridge
+
+The installer does not replace a binary that is in use, and does not stop Agent Bridge for you: stopping it ends every session. When Agent Bridge is running from the install directory, it stops before downloading anything:
+
+```text
+error: Agent Bridge is currently running.
+
+Stop your active sessions and run:
+
+  agent-bridge stop
+
+Then run the installer again.
+```
+
+It finds a running Agent Bridge in two ways: it asks the installed binary (`agent-bridge status --json`, which reads `daemon.json` from your data directory or `AGENT_BRIDGE_HOME`, so another port is found too), and it looks for a process running the installed binary (`/proc` on Linux, `lsof` on macOS, the process list on Windows), which also finds one started with another `AGENT_BRIDGE_HOME`. If the status cannot be read, the installer refuses rather than guess. Both checks run again just before the binary is replaced. Updating a running Agent Bridge without stopping its sessions is not possible.
+
+### If something fails
+
+Until the swap, a failure changes nothing in the install directory. If the new binary does not start after the swap, the previous one is put back and the installer says so. Interrupting the installer (`Ctrl+C`) removes its temporary files; if it is interrupted during the swap, the previous binary is put back. A lock that an interrupted installer left behind is taken over when its process is gone (Linux and macOS) or released by Windows when the process ends.
+
+## Uninstalling
+
+**Windows**:
+
+```powershell
+irm https://raw.githubusercontent.com/OmegaMc1331/agent-bridge/main/uninstall.ps1 | iex
+```
+
+**Linux and macOS**:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/OmegaMc1331/agent-bridge/main/uninstall.sh | sh
+```
+
+If you installed into another directory, pass it: `| sh -s -- --install-dir "$HOME/bin"`, or `$env:AGENT_BRIDGE_INSTALL_DIR = 'D:\Tools\AgentBridge'` before the PowerShell command (or `-InstallDir` with the script block form).
+
+The uninstaller:
+
+- refuses while Agent Bridge is running from that directory, the same way the installer does;
+- removes the `agent-bridge` binary only if it reports an Agent Bridge version, and the installer's leftover temporary files;
+- removes the `PATH` line it added from your startup files (Linux and macOS), or the user `PATH` entry the installer recorded adding (Windows), and nothing else;
+- removes `%LOCALAPPDATA%\AgentBridge\bin` on Windows only when it is the default directory and is empty; it never deletes a directory recursively;
+- **keeps your data**: projects, sessions, saved screens, the workspace, layouts, preferences, logs and backups stay in the data directory, and installing again picks them up.
+
+To delete your data as well, stop Agent Bridge, uninstall it, and delete the data directory listed under [Directories](#directories) yourself. The Git repositories of your projects are never inside it and are never touched.
+
+## Manual installation
+
+1. Download the archive for your system and `SHA256SUMS` from the [release page](https://github.com/OmegaMc1331/agent-bridge/releases/latest).
+2. Check the archive:
+
+   ```sh
+   sha256sum -c SHA256SUMS --ignore-missing          # Linux
+   shasum -a 256 -c SHA256SUMS --ignore-missing      # macOS
+   ```
+
+   ```powershell
+   (Get-FileHash agent-bridge-v0.2.1-x86_64-pc-windows-msvc.zip -Algorithm SHA256).Hash   # Windows: compare with SHA256SUMS
+   ```
+
+3. Extract it and put `agent-bridge` (or `agent-bridge.exe`) in a directory on your `PATH`.
+
+The archives contain one folder, `agent-bridge-<version>-<target>`, with the binary, `README.md`, `LICENSE` and `CHANGELOG.md`.
+
+A browser marks downloaded files: Windows SmartScreen may ask for confirmation on the first run, and macOS quarantines the file (`xattr -d com.apple.quarantine agent-bridge` after checking the checksum). The installers download with `curl` and .NET, which do not add these marks; they do not change any Gatekeeper, SmartScreen or Windows Defender setting, and Defender still scans the file.
+
+## Common errors
+
+| Message | What to do |
+|---|---|
+| `Agent Bridge is currently running.` | Run `agent-bridge stop` (this ends your sessions), then the installer again. |
+| `... is currently running from ... (process N)` | Agent Bridge was started with another `AGENT_BRIDGE_HOME`. Stop it with that variable set, then try again. |
+| `could not reach GitHub` / `could not reach api.github.com` | Check your connection. `curl` follows `https_proxy`; PowerShell uses the system proxy settings. |
+| `The GitHub API rate limit is reached; reading the release from github.com instead.` | Not an error: the API allows 60 requests an hour per address without an account, and the installer then reads the latest release from github.com. With `--version` it goes straight to the download. |
+| `release vX.Y.Z was not found.` | Check the version on the [release page](https://github.com/OmegaMc1331/agent-bridge/releases). |
+| `the SHA-256 checksum of ... does not match SHA256SUMS; refusing to install.` | The download is damaged or was altered. Try again later; if it persists, report it. Nothing was installed. |
+| `... contains paths outside its folder` / `links or special files` | The archive is not one Agent Bridge publishes. Nothing was extracted. |
+| `Agent Bridge needs glibc 2.35 or newer` | Use a newer distribution, or build from source. |
+| `... is not writable` | Choose a directory you own with `--install-dir` / `-InstallDir`. The installers never use `sudo` or ask for administrator rights. |
+| `... exists but does not report an Agent Bridge version.` | Another program has that name in the install directory. Remove it yourself or choose another directory. |
+| `refusing to replace 0.2.1 with the older 0.2.0 without confirmation.` | Add `--allow-downgrade` / `-AllowDowngrade` if you really want the older version. |
+| `another installation into ... is in progress.` | Wait for it to finish. |
+| Windows: `running scripts is disabled on this system` | Only for `-File`: run `powershell -ExecutionPolicy Bypass -File install.ps1`, which changes the policy for that process only. `irm | iex` is not affected. |
+
+## Trust model
+
+The installers are short, readable scripts with no compiled parts. They download only from GitHub over HTTPS (TLS 1.2 or newer, certificates checked; there is no option to turn that off), refuse a redirect to a plain HTTP address, never run anything they download except the Agent Bridge binary's `--version` and `status --json`, and send nothing anywhere except the GitHub requests.
+
+**What the checksum proves.** `SHA256SUMS` is produced by the release workflow from the archives it built, and published in the same release. Comparing with it proves that the archive is complete and is the one that release lists for your system. It is not an independent signature: someone able to replace the archives of a release could replace `SHA256SUMS` too. The binaries are not code-signed (Windows) or notarized (macOS).
+
+To check before running anything:
+
+```sh
+curl -fsSL -o install.sh https://raw.githubusercontent.com/OmegaMc1331/agent-bridge/main/install.sh
+less install.sh
+sh install.sh
+```
+
+```powershell
+irm https://raw.githubusercontent.com/OmegaMc1331/agent-bridge/main/install.ps1 -OutFile install.ps1
+notepad install.ps1
+powershell -ExecutionPolicy Bypass -File install.ps1
+```
+
+To make sure the script cannot change between the time you read it and the time you run it, use the address of a specific commit instead of `main`:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/OmegaMc1331/agent-bridge/<commit>/install.sh | sh
+```
+
+## Limitations
+
+- No Windows on ARM64 build and no musl (Alpine) build.
+- Binaries are not signed or notarized, and checksums come from the same release as the archives.
+- Updating requires stopping Agent Bridge and its sessions first.
+- The installers do not update Agent Bridge automatically; run the command again to update.
+- On Linux and macOS, only one install directory is tracked: if you install into several, uninstall each with `--install-dir`.

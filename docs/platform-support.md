@@ -14,6 +14,20 @@ Agent Bridge is one native binary per platform. It needs a modern browser and, f
 
 A start-up test runs the binary's `--version`, `start`, `status`, a request for the health endpoint and the interface, and `stop`. It prints the binary's shared libraries, which are only system libraries. On Linux and macOS it runs with `PATH=/usr/bin:/bin` and an otherwise empty environment, where neither Rust nor Node.js is available. It also runs `agent-bridge` without a command. On Windows and macOS (in CI, or with `AGENT_BRIDGE_SMOKE_BROWSER=1`) the system opens the runner's default browser, and the test waits until that browser has loaded the interface and signed in with the one-time link. On Linux, where CI has no desktop, a stand-in `xdg-open` records what it was asked to open and the test checks that it received a sign-in link; with no opener on `PATH`, it checks that the link is printed instead.
 
+### Installers
+
+The one-command installers ([installation](installation.md)) choose the archive from the system they run on.
+
+| Platform | Installer | How it is tested |
+|---|---|---|
+| Windows x64 | `install.ps1` | Run on a developer machine (Windows 11, Windows PowerShell 5.1) and in CI on `windows-latest` with Windows PowerShell 5.1 and PowerShell 7, against stand-in releases and the real v0.2.0 and candidate binaries. |
+| Linux x64 | `install.sh` | In CI on `ubuntu-latest` with dash, bash, ksh, BusyBox `sh` and zsh in `sh` mode; before publication on `ubuntu-22.04` with the archives being released; after publication with the public command. |
+| Linux arm64 | `install.sh` | Before publication on an arm64 runner (`ubuntu-22.04-arm`) with the archives being released; after publication with the public command on `ubuntu-24.04-arm`. |
+| macOS, Apple silicon | `install.sh` | In CI on `macos-latest` with `/bin/sh`, bash, dash and zsh in `sh` mode; before and after publication as above. |
+| macOS, Intel | `install.sh` | Only the choice of the archive is tested, by simulating an Intel Mac (and Rosetta) on another machine. The Intel binary is never run. |
+
+Windows on ARM64, 32-bit systems, other Linux processors and musl-based distributions are refused by the installers before anything is downloaded.
+
 Real-agent runs (Codex, Claude Code, OpenCode) and the performance figures in [testing.md](testing.md) were measured on Windows only. Windows on Arm is not built yet; the x64 binary is expected to run under emulation, untested.
 
 ## Browsers
@@ -82,7 +96,7 @@ Mechanisms that would end these processes automatically were considered and not 
 - As on Linux, except that processes left in a terminal's session after its process groups were killed cannot be enumerated, so only the process groups are killed.
 - A crash of Agent Bridge hangs up the terminals as on Linux, with the same exceptions; see [after a crash](#after-a-crash-on-linux-and-macos).
 - The data directory is `~/Library/Application Support/AgentBridge`.
-- Release binaries are not signed or notarized. A binary downloaded with a browser is quarantined by Gatekeeper; remove the attribute after checking the checksum: `xattr -d com.apple.quarantine agent-bridge`.
+- Release binaries are not signed or notarized. A binary downloaded with a browser is quarantined by Gatekeeper; remove the attribute after checking the checksum: `xattr -d com.apple.quarantine agent-bridge`. `install.sh` downloads with `curl`, which does not quarantine files, and changes no Gatekeeper setting.
 
 ## Building from source
 

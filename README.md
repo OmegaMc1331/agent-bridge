@@ -23,26 +23,23 @@ Each agent runs exactly as it would in your own terminal: its own process, its o
 
 ## Installation
 
-Download the archive for your platform from the [latest release](https://github.com/OmegaMc1331/agent-bridge/releases/latest), check it against `SHA256SUMS`, extract it and put `agent-bridge` (or `agent-bridge.exe`) somewhere on your `PATH`. Nothing else is needed to run it: no Rust, no Node.js.
+### Windows
 
-| Platform | Archive |
-|---|---|
-| Windows x64 | `agent-bridge-v0.2.0-x86_64-pc-windows-msvc.zip` |
-| Linux x64 | `agent-bridge-v0.2.0-x86_64-unknown-linux-gnu.tar.gz` |
-| Linux arm64 | `agent-bridge-v0.2.0-aarch64-unknown-linux-gnu.tar.gz` |
-| macOS Apple silicon | `agent-bridge-v0.2.0-aarch64-apple-darwin.tar.gz` |
-| macOS Intel | `agent-bridge-v0.2.0-x86_64-apple-darwin.tar.gz` |
-
-```sh
-sha256sum -c SHA256SUMS --ignore-missing          # Linux
-shasum -a 256 -c SHA256SUMS --ignore-missing      # macOS
-```
+In PowerShell:
 
 ```powershell
-Get-FileHash agent-bridge-v0.2.0-x86_64-pc-windows-msvc.zip -Algorithm SHA256   # Windows
+irm https://raw.githubusercontent.com/OmegaMc1331/agent-bridge/main/install.ps1 | iex
 ```
 
-The binaries are not code-signed: Windows SmartScreen may warn on first run, and macOS quarantines downloaded files (`xattr -d com.apple.quarantine agent-bridge` after checking the checksum).
+### Linux and macOS
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/OmegaMc1331/agent-bridge/main/install.sh | sh
+```
+
+The installer downloads the latest release for your system from [GitHub Releases](https://github.com/OmegaMc1331/agent-bridge/releases), verifies its SHA-256 checksum, installs `agent-bridge` in `%LOCALAPPDATA%\AgentBridge\bin` (Windows) or `~/.local/bin` (Linux and macOS) and adds that directory to your `PATH`. It needs no administrator rights, no Rust and no Node.js, and does not start anything. Open a new terminal afterwards.
+
+Supported: Windows 10 1809+ and 11 on x64, Linux x64 and ARM64 with glibc 2.35+, macOS 11+ on Apple silicon and Intel. A specific version, another directory, leaving `PATH` alone, uninstalling, and how far to trust a script piped into a shell are covered in [installation](docs/installation.md). To read the script before running it, download it first and open it.
 
 You also need [Git](https://git-scm.com/) for projects, and the agents you want to use, each installed with its own installer.
 
@@ -82,9 +79,46 @@ Press `Ctrl+Shift+P` (`Cmd+Shift+P` on macOS) for every command. [Workspace](doc
 
 The workspace is at <http://localhost:7432>. Opening it needs the sign-in link that the command line opens for you; if a page says you are not signed in, run `agent-bridge open`. In a terminal, select text and press Ctrl+Shift+C (Cmd+C on macOS) to copy.
 
+## Update
+
+Run the installation command again. It replaces an older version, does nothing when the latest version is already installed, and never installs an older one unless you ask for it. Stop Agent Bridge first (`agent-bridge stop`): the installer does not replace a running Agent Bridge, and it does not stop your sessions for you. Projects, sessions, the workspace and your settings are kept. See [updating](docs/installation.md#updating).
+
+To remove Agent Bridge, keeping your data:
+
+```powershell
+irm https://raw.githubusercontent.com/OmegaMc1331/agent-bridge/main/uninstall.ps1 | iex   # Windows
+```
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/OmegaMc1331/agent-bridge/main/uninstall.sh | sh   # Linux and macOS
+```
+
 ### Upgrading from v0.1.0
 
-Replace the binary and start it. The first start makes a full copy of the database next to it (`agent-bridge.db.schema-1.<time>.backup`) and then upgrades it; projects, agents, sessions and your layout are kept. Stop v0.1.0 first (`agent-bridge stop`). See [migration](docs/migration-v0.2.0.md), including how to go back.
+Install v0.2.0 or later with the installer, or replace the binary yourself, and start it. The first start makes a full copy of the database next to it (`agent-bridge.db.schema-1.<time>.backup`) and then upgrades it; projects, agents, sessions and your layout are kept. Stop v0.1.0 first (`agent-bridge stop`). See [migration](docs/migration-v0.2.0.md), including how to go back.
+
+## Manual installation
+
+Download the archive for your platform and `SHA256SUMS` from the [latest release](https://github.com/OmegaMc1331/agent-bridge/releases/latest), check the archive, extract it and put `agent-bridge` (or `agent-bridge.exe`) somewhere on your `PATH`.
+
+| Platform | Archive |
+|---|---|
+| Windows x64 | `agent-bridge-v0.2.1-x86_64-pc-windows-msvc.zip` |
+| Linux x64 | `agent-bridge-v0.2.1-x86_64-unknown-linux-gnu.tar.gz` |
+| Linux arm64 | `agent-bridge-v0.2.1-aarch64-unknown-linux-gnu.tar.gz` |
+| macOS Apple silicon | `agent-bridge-v0.2.1-aarch64-apple-darwin.tar.gz` |
+| macOS Intel | `agent-bridge-v0.2.1-x86_64-apple-darwin.tar.gz` |
+
+```sh
+sha256sum -c SHA256SUMS --ignore-missing          # Linux
+shasum -a 256 -c SHA256SUMS --ignore-missing      # macOS
+```
+
+```powershell
+Get-FileHash agent-bridge-v0.2.1-x86_64-pc-windows-msvc.zip -Algorithm SHA256   # Windows
+```
+
+The binaries are not code-signed or notarized: Windows SmartScreen may warn on first run of a browser download, and macOS quarantines downloaded files (`xattr -d com.apple.quarantine agent-bridge` after checking the checksum).
 
 ## Supported agents
 
@@ -136,6 +170,7 @@ cargo build --release -p agent-bridge
 
 needs Rust 1.94+, Node.js 24+ and a C compiler. [CONTRIBUTING.md](CONTRIBUTING.md) covers the development workflow, the dev server and the checks to run. Reference documentation:
 
+- [Installation, update and uninstallation](docs/installation.md)
 - [Workspace: tabs, groups, palette, search, export, saved layouts](docs/workspace.md)
 - [Keyboard shortcuts](docs/keyboard-shortcuts.md)
 - [Terminal preferences and scrollback](docs/terminal-preferences.md)
@@ -164,7 +199,8 @@ needs Rust 1.94+, Node.js 24+ and a C compiler. [CONTRIBUTING.md](CONTRIBUTING.m
 - Firefox keeps `Ctrl+Shift+P` for a private window; use the palette button or another shortcut there.
 - One user on one machine: no remote access, no sharing, and the interface is in English only.
 - Profile environment variables are stored in plain text in the local database. The API returns their values only to the profile editor, but that is not encryption.
-- Binaries are not signed or notarized; there is no Windows on Arm build yet; Safari is untested.
+- Binaries are not signed or notarized, and the published checksums come from the same release as the archives; there is no Windows on Arm or musl build yet; Safari is untested.
+- Updating means stopping Agent Bridge and its sessions first, then running the installer again; there is no automatic update.
 
 ## Contributing
 

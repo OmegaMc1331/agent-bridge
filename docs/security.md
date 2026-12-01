@@ -13,6 +13,17 @@ Agent Bridge is designed for one person on their own computer. It defends agains
 
 It does not defend against software already running as your user account: such software can read the data directory, including the CLI token, just as it could read your shell history or your agents' own credentials.
 
+## Installers
+
+`install.ps1`, `install.sh` and the uninstallers are short scripts meant to be read; [installation](installation.md#trust-model) shows how to download, read and then run them, or pin them to a commit.
+
+- They download only over HTTPS (TLS 1.2 or newer, certificates checked) from `api.github.com` and `github.com` for this repository, and refuse a redirect to plain HTTP. No option changes the address or turns verification off. A test-only variable that points them at a local stand-in accepts nothing but `http://127.0.0.1:<port>` or `http://localhost:<port>`.
+- They install only an archive whose SHA-256 matches exactly one well-formed line of the `SHA256SUMS` file of the same release. That file is published by the release workflow next to the archives, so it detects damaged or mismatched downloads but is not an independent signature. The binaries are not signed or notarized.
+- Archives are listed before extraction; absolute paths, `..`, links and special files are refused, and only the binary is extracted, into a private temporary directory (`mktemp -d`, or a new folder under the user's temporary directory on Windows).
+- Options are validated (SemVer versions, absolute directories, flag values) and never evaluated; downloaded data is never evaluated either. The only programs they run are the system tools they need and the Agent Bridge binary itself (`--version`, `status --json`).
+- They need no administrator rights or `sudo`, change only the install directory, the user `PATH` (Windows, `HKEY_CURRENT_USER`) or marked lines in shell startup files, never the execution policy, SmartScreen, Defender or Gatekeeper, and never touch the data directory.
+- They send nothing except the GitHub requests (with the user agent `agent-bridge-installer`), print no secrets, and never stop a running Agent Bridge.
+
 ## Network exposure
 
 - The server listens on `127.0.0.1` and `[::1]` only, never on `0.0.0.0` or another interface. A test connects to the machine's non-loopback address and asserts that nothing answers.

@@ -1,6 +1,6 @@
 # Testing
 
-Every test in this repository runs real code against real processes: real pseudo-terminals, a real daemon on a real port, real SQLite files, real `git`, real browsers. Nothing is mocked except the browser APIs that the web unit tests replace with jsdom.
+Every test in this repository runs real code against real processes: real pseudo-terminals, a real daemon on a real port, real SQLite files, real `git`, real browsers. Nothing is mocked except the browser APIs that the web unit tests replace with jsdom, and, in the installer tests, GitHub (a local server stands in for it) and the binary in the failure cases (a small program that only answers `--version` and `status`); the installer tests also run the real binaries.
 
 | Suite | What | Where it runs |
 |---|---|---|
@@ -10,6 +10,7 @@ Every test in this repository runs real code against real processes: real pseudo
 | Terminal fidelity | 7 recordings of real terminal programs and 2 written by scripts | `npm run test:fidelity` in `web/` |
 | Interface check | a real shell, Vim and optionally a built-in agent started and used from the interface, including Ctrl+C | `node scripts/interface-check.mjs`, CI on Windows, Linux and macOS |
 | Clone check | a public GitHub repository cloned through the API and used by a session | `node scripts/clone-check.mjs`, CI on Windows, Linux and macOS |
+| Installers | 40 Node tests run against `install.sh` with several shells and against `install.ps1` with Windows PowerShell 5.1 and PowerShell 7 | `node --test tests/installers/installers.test.mjs`, CI on Windows, Linux and macOS, and the release workflow before publishing |
 | Real agents | Codex, Claude Code, OpenCode, Gemini CLI | `node scripts/real-agents.mjs`, on demand |
 | Performance | latency, throughput, memory, CPU, clean-up | `node scripts/measure.mjs`, on demand |
 | Workspace performance | tab switches, layout changes, group cycles, reload, frontend memory, scrollback cost | `node scripts/workspace-measure.mjs`, on demand |
@@ -134,6 +135,34 @@ CI runs it without `--agent` on Windows, Linux and macOS (Vim from Git for Windo
 ## Clone check
 
 `scripts/clone-check.mjs` clones a remote repository through `POST /api/v1/projects/clone` (by default this project's own GitHub repository, over HTTPS without credentials), checks that the clone is a working tree that records its remote, starts a session running `git log --oneline -n 3` in it, and checks that the session ran in the clone's folder, exited with code 0 and printed the clone's last three commits.
+
+## Installers
+
+`tests/installers/installers.test.mjs` runs the installers exactly as people do: `install.sh` is piped to `sh -s --` like `curl | sh`, and `install.ps1` runs through `-File`, `iex` and a script block. Each test gets its own home, temporary, install and data directories. A local server (`server.mjs`) answers like the GitHub API and release downloads, including the redirect to the download host; the installers reach it through `AGENT_BRIDGE_INSTALL_TEST_SERVER`, which only accepts a loopback address. Archives (`archives.mjs`) are written by the test itself so that broken ones can be built.
+
+What is covered, for both installers unless noted:
+
+- installing the latest release, a given version (with or without `v`), skipping drafts and pre-releases, an explicit pre-release;
+- the same version again (no download), an update, refusing an implicit downgrade, a downgrade refused without confirmation and allowed with `--allow-downgrade`;
+- a wrong, missing, duplicated or malformed checksum, a missing `SHA256SUMS`, a damaged archive, entries with `..`, absolute paths, entries outside the folder, symbolic and hard links, an archive without the binary, a binary that does not run;
+- HTTP 500, 502 and 404 answers, a release that does not exist, the API rate limit (403 and 429) with the fall-back through github.com, pretty-printed JSON, a download cut in the middle, an installer interrupted during the download (Linux and macOS);
+- directories with spaces, an apostrophe and non-ASCII characters, a custom directory shared with other programs, a directory that cannot be written, a file of another program in the way, a concurrent installation and a lock left by a dead one;
+- the new binary failing after the swap (the previous one is put back, or the new one removed on a first installation);
+- `PATH`: one line per startup file for bash, zsh, fish and `sh`, never duplicated, through a symbolic link, nothing when the directory is already on `PATH` or with `--no-modify-path`, and on Windows (CI only, `INSTALLER_TEST_USER_PATH=1`) one user `PATH` entry, an `REG_EXPAND_SZ` value kept as it was, and an entry the installer did not add left alone by the uninstaller;
+- the platform: every supported Linux and macOS archive, including an Intel Mac and Rosetta, chosen with `uname`, `sysctl`, `sw_vers`, `getconf` and `ldd` replaced by scripts; 32-bit, RISC-V, old glibc, musl, old macOS, FreeBSD and Windows shells refused; Windows ARM64 and x86 refused;
+- uninstalling, keeping the data directory byte for byte, and installing again.
+
+With `INSTALLER_CANDIDATE_DIR` (archives and `SHA256SUMS` of the build under test) and `INSTALLER_PREVIOUS_DIR` (the published v0.2.0), four more tests use the real binaries: the candidate installs, starts, answers and stops; v0.2.0 is installed, started, its preferences changed, stopped, updated to the candidate with every file of the data directory unchanged, and the candidate starts with the same preferences; a running Agent Bridge is neither replaced nor stopped by the installer or the uninstaller, also when it was started with another `AGENT_BRIDGE_HOME` and port.
+
+```sh
+node --test tests/installers/installers.test.mjs                 # install.sh with sh, or install.ps1 on Windows
+INSTALLER_SHELL=dash node --test tests/installers/installers.test.mjs
+INSTALLER=pwsh node --test tests/installers/installers.test.mjs   # PowerShell 7
+INSTALLER=sh INSTALLER_SHELL=bash node --test tests/installers/installers.test.mjs   # install.sh under Git Bash, Linux simulated
+bash tests/installers/run.sh                                      # every POSIX shell found
+```
+
+After a release is published, `tests/installers/public.sh` and `public.ps1` run the public one-line commands on fresh runners: install, the version, `PATH` in a new shell, start, a second installation that changes nothing, an uninstallation refused while running, stop, uninstall, and the database still there.
 
 ## Real agents
 
