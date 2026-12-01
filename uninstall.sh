@@ -28,6 +28,7 @@ owner=""
 recovery_problem=""
 recovered=""
 line_open=0
+interrupted=""
 removed=""
 
 usage() {
@@ -72,6 +73,9 @@ detail() {
 }
 
 die() {
+	if [ -n "$interrupted" ]; then
+		exit "$interrupted"
+	fi
 	if [ "$line_open" = 1 ]; then
 		printf 'failed\n'
 		line_open=0
@@ -82,6 +86,11 @@ die() {
 		printf '%s\n' "$hint" >&2
 	done
 	exit 1
+}
+
+on_signal() {
+	interrupted=$1
+	exit "$1"
 }
 
 usage_error() {
@@ -581,9 +590,9 @@ main() {
 	os=$(uname -s 2>/dev/null || true)
 	find_sha_tool || die "the uninstaller needs sha256sum or shasum."
 	trap cleanup EXIT
-	trap 'exit 130' INT
-	trap 'exit 143' TERM
-	trap 'exit 129' HUP
+	trap 'on_signal 130' INT
+	trap 'on_signal 143' TERM
+	trap 'on_signal 129' HUP
 	uninstalled=0
 
 	binary="$install_dir/agent-bridge"

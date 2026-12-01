@@ -11,6 +11,7 @@ const shellShared = [
   "begin",
   "detail",
   "die",
+  "on_signal",
   "matches",
   "pretty",
   "find_sha_tool",

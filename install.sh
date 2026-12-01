@@ -57,6 +57,7 @@ target_sha=""
 staged=""
 backup=""
 line_open=0
+interrupted=""
 http_status=""
 fetch_status=0
 path_state=""
@@ -112,6 +113,9 @@ detail() {
 }
 
 die() {
+	if [ -n "$interrupted" ]; then
+		exit "$interrupted"
+	fi
 	if [ "$line_open" = 1 ]; then
 		printf 'failed\n'
 		line_open=0
@@ -122,6 +126,15 @@ die() {
 		printf '%s\n' "$hint" >&2
 	done
 	exit 1
+}
+
+# Run by the INT, TERM and HUP traps. In zsh 5.8, exit in a trap that interrupts
+# a function takes effect only when that function returns, so the rest of the
+# function runs first; die then exits with the signal's status instead of
+# reporting an error caused by the interruption.
+on_signal() {
+	interrupted=$1
+	exit "$1"
 }
 
 usage_error() {
@@ -1214,9 +1227,9 @@ main() {
 	workdir=$(mktemp -d "${TMPDIR:-/tmp}/agent-bridge-install.XXXXXXXXXX") ||
 		die "could not create a temporary directory."
 	trap cleanup EXIT
-	trap 'exit 130' INT
-	trap 'exit 143' TERM
-	trap 'exit 129' HUP
+	trap 'on_signal 130' INT
+	trap 'on_signal 143' TERM
+	trap 'on_signal 129' HUP
 
 	resolve_release
 	say "Platform: $platform ($target)"
