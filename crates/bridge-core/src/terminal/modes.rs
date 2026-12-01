@@ -8,6 +8,7 @@ pub struct InputModes {
     pub focus_reporting: bool,
     pub cursor_style: Option<u16>,
     pub cursor_blink: Option<bool>,
+    pub synchronized_output: bool,
 }
 
 const MOUSE_TRACKING: [u16; 4] = [9, 1000, 1002, 1003];
@@ -35,12 +36,16 @@ impl InputModes {
             Some(false) => out.push_str("\x1b[?12l"),
             None => {}
         }
+        if self.synchronized_output {
+            out.push_str("\x1b[?2026h");
+        }
     }
 
     fn set_private(&mut self, mode: u16, enabled: bool) {
         match mode {
             66 => self.application_keypad = enabled,
             1004 => self.focus_reporting = enabled,
+            2026 => self.synchronized_output = enabled,
             12 => self.cursor_blink = Some(enabled),
             m if MOUSE_TRACKING.contains(&m) => {
                 if enabled {
@@ -228,6 +233,18 @@ mod tests {
     fn disabling_modes_clears_them() {
         let modes = track(b"\x1b[?1000;1006h\x1b[?1000;1006l\x1b=\x1b>\x1b[3 q\x1b[0 q");
         assert_eq!(modes, InputModes::default());
+    }
+
+    #[test]
+    fn an_unfinished_synchronized_update_is_restored() {
+        let mut tracker = ModeTracker::new();
+        tracker.advance(b"\x1b[?2026h\x1b[H");
+        assert!(tracker.modes().synchronized_output);
+        let mut out = String::new();
+        tracker.modes().write_restore(&mut out);
+        assert_eq!(out, "\x1b[?2026h");
+        tracker.advance(b"\x1b[?2026l");
+        assert_eq!(tracker.modes(), &InputModes::default());
     }
 
     #[test]

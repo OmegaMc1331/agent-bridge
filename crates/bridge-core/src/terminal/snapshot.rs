@@ -338,13 +338,46 @@ impl<'a> DumpRewriter<'a> {
                 out.push_str(&input[..consumed]);
             }
             "m" => {
-                self.blank_style.apply_sgr(params);
-                out.push_str(&input[..consumed]);
+                let params = xterm_sgr(params);
+                self.blank_style.apply_sgr(&params);
+                let _ = write!(out, "\x1b[{params}m");
             }
             _ => out.push_str(&input[..consumed]),
         }
         consumed
     }
+}
+
+fn xterm_sgr(params: &str) -> String {
+    let mut tokens = Vec::new();
+    for param in params.split(';') {
+        match param.split(':').collect::<Vec<_>>().as_slice() {
+            [base @ ("38" | "48"), "5", index] => tokens.extend([*base, "5", index]),
+            [base @ ("38" | "48"), "2", red, green, blue]
+            | [base @ ("38" | "48"), "2", _, red, green, blue] => {
+                tokens.extend([*base, "2", red, green, blue])
+            }
+            _ => tokens.push(param),
+        }
+    }
+    let mut out = Vec::with_capacity(tokens.len());
+    let mut index = 0;
+    while index < tokens.len() {
+        let token = tokens[index];
+        let span = match (token, tokens.get(index + 1)) {
+            ("38" | "48" | "58", Some(&"5")) => 3,
+            ("38" | "48" | "58", Some(&"2")) => 5,
+            ("1" | "2", _) => {
+                out.push("22");
+                1
+            }
+            _ => 1,
+        };
+        let span = span.min(tokens.len() - index);
+        out.extend_from_slice(&tokens[index..index + span]);
+        index += span;
+    }
+    out.join(";")
 }
 
 #[cfg(test)]
@@ -403,11 +436,48 @@ mod tests {
         assert_eq!(rewrite("\x1b[48;5;1m  \r\n"), "\x1b[48;5;1m  \r\n");
         assert_eq!(
             rewrite("\x1b[48:5:1m  \x1b[0m  \r\n"),
-            "\x1b[48:5:1m  \x1b[0m\r\n"
+            "\x1b[48;5;1m  \x1b[0m\r\n"
         );
         assert_eq!(
             rewrite("\x1b[7;31m  \x1b[27m \r\n"),
             "\x1b[7;31m  \x1b[27m\r\n"
+        );
+    }
+
+    #[test]
+    fn extended_colours_are_written_with_semicolons() {
+        let mut terminal = Terminal::new(10, 2).unwrap();
+        terminal.feed("\x1b[38;2;1;2;3;48;2;10;20;30mX\x1b[38;5;208;48:2::4:5:6mY");
+        let mut out = String::new();
+        DumpRewriter::new(&terminal).rewrite(&terminal.dump(), &mut out);
+        for expected in ["38;2;1;2;3", "48;2;10;20;30", "38;5;208", "48;2;4;5;6"] {
+            assert!(out.contains(expected), "{expected} in {out:?}");
+        }
+        assert!(!out.contains(':'), "{out:?}");
+    }
+
+    #[test]
+    fn colon_colours_do_not_hide_the_attributes_after_them() {
+        assert_eq!(xterm_sgr("38:2:1:2:3;48:5:7;4"), "38;2;1;2;3;48;5;7;4");
+        assert_eq!(xterm_sgr("38:2::1:2:3"), "38;2;1;2;3");
+        assert_eq!(xterm_sgr("4:3;31"), "4:3;31");
+        let mut style = BlankStyle::default();
+        style.apply_sgr(&xterm_sgr("48:2:1:2:3;4"));
+        assert!(style.background && style.underline);
+    }
+
+    #[test]
+    fn bold_and_faint_replace_each_other() {
+        assert_eq!(xterm_sgr("1;4;7"), "22;1;4;7");
+        assert_eq!(xterm_sgr("2"), "22;2");
+        assert_eq!(xterm_sgr("38;2;1;2;3;48;5;2"), "38;2;1;2;3;48;5;2");
+        let mut terminal = Terminal::new(10, 2).unwrap();
+        terminal.feed("\x1b[1mB\x1b[22m\x1b[2mD\x1b[22m\x1b[1mB");
+        let mut out = String::new();
+        DumpRewriter::new(&terminal).rewrite(&terminal.dump(), &mut out);
+        assert!(
+            out.starts_with("\x1b[22;1mB\x1b[22;2mD\x1b[22;1mB"),
+            "{out:?}"
         );
     }
 
