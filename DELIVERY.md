@@ -1,284 +1,260 @@
-# Agent Bridge v0.2.0 — Delivery report
+# Agent Bridge v0.2.1 — Delivery report
 
-Release: **Agent Bridge v0.2.0 — Workspace Experience**, built on v0.1.0 without replacing any of its components.
+Release: **Agent Bridge v0.2.1 — Installation & Distribution**, built on v0.2.0 without changing its daemon, terminal engine or interface.
 
-## Executive summary
+## Summary
 
-v0.2.0 replaces the fixed Single/Split/Quad panes of v0.1.0 with a workspace of tabs and nested, resizable groups, and adds a command palette, customizable shortcuts that leave terminal programs their keys, find in terminal, export, new-output indicators, saved layouts, sidebar search, favorites, recent sessions and ordering, and terminal preferences. The daemon now enforces the scrollback length chosen in the settings, keeps the workspace with a revision so that windows cannot overwrite each other, and keeps profile environment values out of API listings. A v0.1.0 database is upgraded by a new migration after a full backup.
+v0.2.1 makes Agent Bridge installable with one command and no build tools:
 
-Nothing in the workspace starts, stops or restarts a process: closing tabs and groups, changing or opening layouts, reloading and closing the browser only detach views. The release keeps every v0.1.0 feature, its security model and its data.
+```powershell
+irm https://raw.githubusercontent.com/OmegaMc1331/agent-bridge/main/install.ps1 | iex
+```
 
-All critical criteria pass: processes, migration (including a failed upgrade leaving the old database intact), security, and terminal fidelity (9/9 recordings; Codex, Claude Code and OpenCode rebuilt identically from snapshots apart from hyperlinks). Checking real agents found three snapshot faults (24-bit colours, bold next to faint, synchronized output), fixed before the release. The first full CI run of the release branch found two more problems, also handled before the tag: a terminal could be resized a second time at the first tab switch because its computed size depended on its previous size (seen in Firefox on Windows; fixed), and on Linux and macOS a full-screen program that does not redraw after a narrowing and widening is shown differently by the page and by a rebuilt page (documented as a limitation; real programs redraw). Performance matches v0.1.0 except for the memory spent on keeping up to six hidden terminals alive, which is bounded. 26 criteria pass and two are partial. AC-17: a workspace change whose save is still being sent when the page is reloaded or closed can be lost; v0.1.0 has the same fault, CI found it on `main` after the release, and it is fixed there for the next version. AC-28: commits published with v0.1.0 carry AI co-author trailers that cannot be removed without rewriting `main` and the `v0.1.0` tag.
+```sh
+curl -fsSL https://raw.githubusercontent.com/OmegaMc1331/agent-bridge/main/install.sh | sh
+```
 
-## Baseline
+The installers pick the archive for the system from the latest stable GitHub release (or a version you name), verify it against that release's `SHA256SUMS`, check its contents and run the new binary before installing it into a user directory, keep the previous binary until the new one has started, and add the directory to `PATH` once. They update by being run again, never downgrade without an explicit request, refuse to touch a running Agent Bridge, and never read or change user data. Two uninstallers remove only what the installers created.
 
-Measured before any change, on the code at `e82d84b` (v0.1.0 plus its delivery report) and the published v0.1.0 Windows binary, on Windows 11 build 26200, Intel Core i5-12500H, 16 GB:
+At the tag, the Rust crates are unchanged apart from the version number (a daemon test was fixed on `main` afterwards). The only interface change since v0.2.0 is the workspace save fix made on `main` after that release (see the changelog).
 
-| Suite | v0.1.0 result |
+**Result:** v0.2.1 is published at <https://github.com/OmegaMc1331/agent-bridge/releases/tag/v0.2.1> and the one-line commands install it. 19 criteria pass and 2 are partial, none of them critical: AC-03 (the macOS Intel archive and Rosetta were only selected, never run) and AC-15 (Ctrl+C cleanup is not tested on Windows). No integrity, binary replacement, data or running-daemon criterion failed. The first tag run stopped before publishing because of a fault in the new release workflow; with the user's approval the unpublished `v0.2.1` tag was moved to the fixed commit (see [Release](#release)).
+
+## Architecture
+
+| Piece | Role |
 |---|---|
-| Rust (`cargo test --workspace --locked`) | 128 passed, 0 failed |
-| Web unit, lint, type check, format, build | 30 passed; all clean |
-| Playwright (Edge 158 and Firefox) | 34 passed (17 × 2) with the published binary |
-| Terminal fidelity | 7/7 recordings at every cut |
-| Real agents | v0.1.0 evidence kept (`docs/measurements/real-agents-windows-x64.json` at tag v0.1.0) |
+| `install.sh` | POSIX `sh` installer for Linux and macOS (dash, bash, ksh, BusyBox, zsh in `sh` mode). Needs `curl`, `tar`, `gzip` and `sha256sum` or `shasum`. |
+| `install.ps1` | Windows installer for Windows PowerShell 5.1 and PowerShell 7, runnable through `irm \| iex`, as a script block with parameters, or as a file. Uses .NET `HttpClient` with the system proxy, and `System.IO.Compression` for the zip. |
+| `uninstall.sh`, `uninstall.ps1` | Remove the binary, leftovers of an interrupted installation and the `PATH` change the installer recorded; keep the data directory. |
+| `scripts/package-release.sh` | Builds a release archive (one folder with the binary, `README.md`, `CHANGELOG.md`, `LICENSE`). Used by the release workflow and by CI to package the candidate, so CI tests archives of the published layout. |
+| `scripts/fetch-release.sh` | Downloads and verifies a published release archive (CI uses v0.2.0 for the update tests). |
+| `tests/installers/` | A local GitHub stand-in (`server.mjs`), archive writers (`archives.mjs`), stub binaries and real-release loading (`fixtures.mjs`), the harness (`harness.mjs`), the 40 tests (`installers.test.mjs`), the multi-shell runner (`run.sh`) and the post-publication checks (`public.sh`, `public.ps1`). |
 
-Limitations found at that point are listed in [docs/v0.2.0-audit.md](docs/v0.2.0-audit.md), with their status in v0.2.0.
+Installation flow (both installers):
 
-## Implementation
+1. Validate every option (SemVer version, absolute directory, flag values) before any network access.
+2. Detect the system and processor: `uname`, `sysctl` (Rosetta), `sw_vers`, glibc through `getconf`/`ldd`; on Windows `PROCESSOR_ARCHITEW6432`, the registry, then `PROCESSOR_ARCHITECTURE`. Refuse Windows on ARM64 and 32-bit Windows, musl, glibc older than 2.35, macOS older than 11 and other systems, before downloading anything.
+3. Read `releases/latest` (or `releases/tags/<tag>`) from `api.github.com`. Drafts and pre-releases are never chosen as latest. On a rate limit (403 with `x-ratelimit-remaining: 0`, or 429) fall back to the `github.com/.../releases/latest` redirect. The tag is checked against SemVer; the archive name is built from the tag and the target, never taken from the response.
+4. Compare with the installed version (`agent-bridge --version`) by SemVer precedence: same version → nothing to do; newer installed → refuse unless `--allow-downgrade` is given or the user answers yes at the prompt (never without a terminal).
+5. Refuse while Agent Bridge runs (`agent-bridge status --json` with the user's `AGENT_BRIDGE_HOME`, plus a process check for the installed binary).
+6. Take a lock file in the install directory (a stale lock whose process no longer exists is taken over).
+7. Download `SHA256SUMS` and the archive from `github.com/OmegaMc1331/agent-bridge/releases/download/<tag>/` over HTTPS (TLS 1.2+, `--proto =https`, no redirect to HTTP) into a private temporary directory.
+8. Require exactly one well-formed line for the archive in `SHA256SUMS`, and a matching SHA-256.
+9. List the archive; refuse absolute paths, `..`, links, special files, entries outside the expected folder, or a missing binary; extract only the binary.
+10. Run the extracted binary's `--version` and require the expected version.
+11. Copy it next to the installed binary under a temporary name, move the old binary to a backup, move the new one in place, run `--version` on it; on failure put the backup back. Remove the backup and the lock.
+12. Add the directory to `PATH` if needed (Windows: user `PATH` in `HKCU\Environment`, value kind kept, `WM_SETTINGCHANGE` broadcast, entry recorded under `HKCU\Software\AgentBridge\Installer`; Unix: one marked line in the startup file of the user's shell), print how to start, and exit.
 
-| Area | What was built |
-|---|---|
-| Tabs and groups | A layout tree of splits (horizontal or vertical, ratio 0.1–0.9) whose leaves are groups of tabs; up to 8 groups and 32 tabs per group; one tab per session; split right/down, resize by dragging (one resize at the end of the drag), maximize and restore, Single/Split/Quad presets that never close a tab, focus movement between groups. |
-| Moving tabs | Drag and drop within and between tab bars, onto a terminal, or near an edge to split; from the sidebar; tab context menu and keyboard. |
-| Hidden terminals | A registry keeps one xterm.js instance per open tab, attached to the page when shown and detached (still connected) when hidden; at most 6 hidden per window, older ones released and rebuilt from a snapshot. |
-| Command palette | One command registry for the palette, shortcuts and menus; deterministic fuzzy matching; sessions and saved layouts as items; disabled commands say why; destructive commands open the same confirmation as the buttons. |
-| Shortcuts | Defaults on `Ctrl+Alt` / `Ctrl+Shift` (`Cmd` on macOS); customization in the settings; refusal of combinations terminal programs need; warnings for browser-reserved combinations; conflicts shown. |
-| Find in terminal | xterm.js search addon with case, whole word and regular expressions, match count, safe-pattern checks (length, back-references, nested repetition); runs only in the page. |
-| Scrollback | The daemon keeps 1,000 lines as emulator cells and older lines as encoded styled text, up to the chosen length (2,000–25,000) and 8 MiB per session; snapshots replay it; the browser uses the same length. |
-| Export | `GET /sessions/{id}/export`, plain text or SGR-only ANSI, screen or everything kept, rendered by the daemon; browser download with a safe file name; truncation reported. |
-| New output | The daemon tracks unread output from offsets and client visibility; `session_activity` events; dots on tabs and in the sidebar; cleared when shown. |
-| Sidebar | Search, favorites, recent sessions (5), drag-and-drop order of projects and sessions stored by the daemon. |
-| Preferences | Separate resource with JSON merge patches; theme (6), font family, size, line height, letter spacing, cursor style and blink, scrollback, stop confirmation, shortcut overrides; applied live in every window. |
-| Saved layouts | Create, replace (with confirmation), open, rename, delete; up to 50; opening never starts or stops a session; missing sessions reported. |
-| Workspace sync | Revisioned workspace; `409` on a stale save; the window reloads the newer version and says so. |
-| Environment values | Write-only in the API except `GET /agents/{id}/environment`; `null` keeps a stored value; names only in listings and logs. |
-| Grow fidelity | When a main-screen terminal grows, daemon and browser add rows below the screen as ConPTY does, and the browser writes them before later output. |
-| Snapshot styles | Extended colours written with semicolons, intensity cleared before bold or faint is set, synchronized output restored, so a rebuilt view matches xterm.js fed the live stream. |
-| Terminal fit | Sizes are computed from xterm.js's unrounded cell size instead of FitAddon's, whose cell width is rounded to the current width, so a fit no longer depends on the size the terminal had before; the page also fits a terminal again after it applies a resize or changes renderer. FitAddon is no longer used. |
-| Tooling | Smoke test comparing the interface served by the binary with `web/dist`; real-agent check comparing rebuilt and live terminals cell by cell; v0.1.0/v0.2.0 comparison script runs; screenshot script. |
+## Commands and options
 
-## Architecture changes
+| `install.sh` | `install.ps1` | Environment variable |
+|---|---|---|
+| `--version <v>` | `-Version <v>` | `AGENT_BRIDGE_INSTALL_VERSION` |
+| `--install-dir <dir>` | `-InstallDir <dir>` | `AGENT_BRIDGE_INSTALL_DIR` |
+| `--no-modify-path` | `-NoModifyPath` | `AGENT_BRIDGE_INSTALL_NO_MODIFY_PATH=1` |
+| `--allow-downgrade` | `-AllowDowngrade` | `AGENT_BRIDGE_INSTALL_ALLOW_DOWNGRADE=1` |
+| `--non-interactive` | `-NonInteractive` | `AGENT_BRIDGE_INSTALL_NON_INTERACTIVE=1` |
+| `--verbose` | `-Verbose` | `AGENT_BRIDGE_INSTALL_VERBOSE=1` |
+| `--help` | `-Help` | |
 
-| Decision | Why |
-|---|---|
-| Workspace as a binary split tree with groups of tabs at the leaves, validated by the daemon | Any nesting with a small, checkable model; the daemon refuses invalid trees from any client. |
-| Workspace revision with `409 Conflict` | Two windows used to overwrite each other silently; now a stale window reloads. |
-| Preferences as their own resource with merge patches | Two windows changing different settings no longer overwrite each other, and preferences no longer travel with every layout save. |
-| Order and favorites as table columns | They describe the data, not one window's layout. |
-| Unread state and control decided by the daemon from visibility reports | The frontend is never the source of truth about processes or output; a view remounted during a layout change does not lose control (300 ms hide delay). |
-| Scrollback split between emulator cells (1,000 lines) and encoded history | Recent lines keep reflowing on resize; older lines cost a fraction of the memory, which is why 5,000 lines in v0.2.0 cost less than v0.1.0's fixed 2,000. |
-| Resize gate in the browser | Only the controlling visible view resizes, once per drag, never on tab switches: fewer resizes for programs that mishandle them (MSYS2). |
-| Step/barrier queue for snapshot resets and resizes in the browser | xterm.js runs write callbacks between chunks; rows added by a grow must be written before output that followed the resize. Found by the reconstruction tests. |
-| Export rendered in the daemon | Covers the scrollback the daemon keeps, not only what one browser holds, and works for sessions that ended. |
-| No new runtime dependency besides `@xterm/addon-search` | Search uses xterm.js's own addon; everything else reuses the v0.1.0 stack. |
+Exit codes: `0` installed, updated or nothing to do; `1` failure (nothing changed, or the previous binary was put back); `2` invalid option; `130`/`143`/`129` interrupted (`install.sh`). Under `irm | iex`, `install.ps1` sets `$LASTEXITCODE` instead of exiting, so the PowerShell window stays open.
 
-## Migration
+Uninstall:
 
-Migration 2 runs once, on the first start of v0.2.0 against a v0.1.0 database:
+```powershell
+irm https://raw.githubusercontent.com/OmegaMc1331/agent-bridge/main/uninstall.ps1 | iex
+```
 
-1. The daemon writes a full copy of the database with `VACUUM INTO` to `agent-bridge.db.schema-1.<milliseconds>.backup` next to it.
-2. In one transaction: `position` and `favorite` columns on projects and sessions (projects in the alphabetical order v0.1.0 showed, sessions in creation order), the workspace revision, the `preferences` and `layouts` tables; the v0.1.0 workspace document is converted (its panes become groups with the same sessions, preferences are carried over with the scrollback rounded up to the next choice) and the original document is kept in `metadata` under `workspace_v1`.
-3. If anything fails, the transaction is rolled back, the daemon does not start and reports the error; the original database and the backup are untouched.
+```sh
+curl -fsSL https://raw.githubusercontent.com/OmegaMc1331/agent-bridge/main/uninstall.sh | sh
+```
 
-v0.1.0 refuses a database with a newer schema; going back means restoring the backup ([docs/migration-v0.2.0.md](docs/migration-v0.2.0.md)).
+## Directories
+
+| | Windows | Linux | macOS |
+|---|---|---|---|
+| Binary | `%LOCALAPPDATA%\AgentBridge\bin\agent-bridge.exe` | `~/.local/bin/agent-bridge` | `~/.local/bin/agent-bridge` |
+| Data (never touched by the scripts) | `%LOCALAPPDATA%\AgentBridge` | `~/.local/share/agent-bridge` | `~/Library/Application Support/AgentBridge` |
+| `PATH` | user `PATH` | `~/.bashrc`, `~/.bash_profile`, `~/.zshrc`, `~/.config/fish/conf.d/agent-bridge.fish` or `~/.profile`, by shell | same |
+
+Temporary files during an installation: a private directory under the system temporary directory (removed on exit, and after Ctrl+C, which is tested on Linux and macOS), and in the install directory `.agent-bridge-install.lock`, the new binary under a temporary name and the backup of the old one (removed at the end).
 
 ## Acceptance criteria
 
-Critical criteria (processes, data migration, security, terminal fidelity) are marked **critical**. Test names refer to `web/e2e/*.spec.ts` (Playwright, run in Edge and Firefox) and to the Rust tests under `crates/*/tests` and `crates/*/src`.
+The v0.2.1 brief's AC-01 to AC-21 table could not be recovered word for word when this report was written, so the criteria below restate them from the brief's requirements, in the brief's order. "Executed" means a test ran and passed on the named system; "implemented" means the code exists but was not run there.
+
+Criteria about integrity, binary replacement, user data and a running daemon are marked **critical**: a failure there blocks a stable release. Test names refer to `tests/installers/installers.test.mjs`.
 
 | ID | Criterion | Status | Evidence |
 |---|---|---|---|
-| AC-01 | Core v0.1.0 features preserved | PASS | `workspace.spec.ts` (the v0.1.0 suite, adapted to tabs and groups): one-time sign-in link, refused visits without it, repository import, custom agent, a real terminal taking input, read-only second tab until it takes control, reconnect restoring the screen, stop keeping history and restart starting a fresh process, CSP and foreign-origin checks, deleting sessions and projects without touching files. The Rust suites of v0.1.0 all still pass. |
-| AC-02 | Tabs navigate between active sessions | PASS | `scenario.spec.ts` steps 1–6 (three sessions opened as tabs and switched, process ids unchanged); `persistence.spec.ts` "moving between projects keeps every session running". |
-| AC-03 | Closing a tab does not stop its process (**critical**) | PASS | `scenario.spec.ts` (tab closed and reopened, same process id, output produced meanwhile marked as new); `reconnect.spec.ts` "closing the group that shows a session keeps it running and frees its connection". |
-| AC-04 | Nested layouts really work | PASS | `scenario.spec.ts` (workspace split horizontally and vertically, each group taking its own input); `reconstruction.spec.ts` "views rebuilt after a group change and a maximize match a live terminal"; `resize.spec.ts` (dividers and maximize); layout-tree validation in `bridge-core` and the daemon (invalid trees refused). |
-| AC-05 | Tabs move between groups | PASS | `scenario.spec.ts` step 8 moves tabs between three groups from the tab menu, with process ids unchanged; layout model unit tests (`web/src/stores/layout.test.ts`) cover moving, dropping on an edge to split, and limits. Moving a tab by dragging it with the mouse uses the same layout operations but is not covered by a browser test. |
-| AC-06 | Layout changes restart no agent (**critical**) | PASS | `scenario.spec.ts` checks every process id after each layout step; `layouts.spec.ts` "a layout is saved, replaced only after confirmation, and reopened without starting anything"; `reconnect.spec.ts` "changing the layout while terminals restore keeps their output". |
-| AC-07 | Command palette works | PASS | `scenario.spec.ts` opens saved layouts from the palette (steps 16–17) and opens and closes it with the focus in a terminal program (step 23); command registry and fuzzy matching unit tests (unique ids, sessions and commands found, unavailable commands explained). |
-| AC-08 | Shortcuts are customizable | PASS | `search-export.spec.ts` "a shortcut assigned in the settings replaces the default and survives a reload" records a new combination, checks that the old one no longer opens search and the new one does, before and after a reload; key-binding unit tests (refused, warned and conflicting combinations, overrides). |
-| AC-09 | Native CLI shortcuts keep working | PASS | `scenario.spec.ts` step 23: with the focus in a fixture program that reports the bytes it receives, `Ctrl+C`, `Ctrl+R` and `Alt+B` reach it unchanged while the palette and search shortcuts still work; `scripts/interface-check.mjs` sends `Ctrl+C` to a real shell and Vim. Real agents: the arrow keys reached Codex and Claude Code, and typed text reached OpenCode (`docs/measurements/real-agents-windows-x64.json`). |
-| AC-10 | Terminal search works on the available content | PASS | `search-export.spec.ts` "search finds text in the scrollback without sending it to the agent"; search pattern safety unit tests. |
-| AC-11 | Scrollback configurable and bounded | PASS | `reconstruction.spec.ts` "history kept after the scrollback is increased is restored, and dropped history does not come back"; `reconnect.spec.ts` "a reload in the middle of heavy output restores what the scrollback keeps"; `bridge-core` history tests (line and 8 MiB limits); memory per setting in `docs/testing.md`. |
-| AC-12 | New output on a hidden session is flagged | PASS | `scenario.spec.ts` (output produced while the tab is closed or hidden marks the tab and the sidebar, cleared when shown); daemon unread tests. |
-| AC-13 | Project and session order persists | PASS | `bridge-storage` "projects_and_sessions_keep_a_custom_order"; `bridge-daemon` "named_layouts_and_custom_order" reorders through the API, restarts the daemon and finds the same order and favorite. |
-| AC-14 | Terminal customization applies without restart | PASS | `scenario.spec.ts` step 14 (font size changed in the settings, the open terminals re-measured without a reload, processes unchanged, the setting kept after the browser is reopened); `reconstruction.spec.ts` "views match a live terminal after repeated resizes and a font change". |
-| AC-15 | Exports produce real, usable files | PASS | `search-export.spec.ts` "output exports as plain or coloured text with a safe file name" reads the downloaded files and checks their content; `bridge-core` export tests (only colour and style codes kept). |
-| AC-16 | Named layouts can be saved and restored | PASS | `layouts.spec.ts` (save, replace only after confirmation, reopen, rename, delete); daemon and storage layout tests. |
-| AC-17 | Workspace restored after the browser closes | PARTIAL | `persistence.spec.ts` "closing the browser keeps agents running and reopening it restores sessions, terminals and the workspace"; `scenario.spec.ts` (browser closed and reopened mid-scenario). Fault found after the release: a change whose save is being sent when the page goes away is lost, because the browser cancels that request and only a save still waiting for its 400 ms delay was handed over to a keepalive request. CI caught it on macOS (a tab opened 335 ms before five quick reloads was missing; the trace shows the save cancelled with `net::ERR_ABORTED`). v0.1.0 has the same fault. Fixed on `main` in `e555b93` with a unit test that fails without the fix; not in the v0.2.0 binaries. |
-| AC-18 | v0.1.0 data migrated without loss (**critical**) | PASS | `bridge-storage` "a_database_written_by_version_0_1_0_is_upgraded_without_loss" (a database written by the published v0.1.0 binary: backup, every project, profile, session and argument, converted groups and preferences, original document kept) and "a_failed_upgrade_leaves_the_version_0_1_0_database_as_it_was"; `scenario.spec.ts` steps 24–25 start the release binary on that database. |
-| AC-19 | Exclusive terminal control preserved | PASS | `workspace.spec.ts` "a second tab watches read-only until it takes control"; `reconnect.spec.ts` "control moves between two browsers and a reload does not take it back"; `scenario.spec.ts` (control exclusive between two browsers); runtime controller tests. |
-| AC-20 | Security protections remain effective (**critical**) | PASS | The v0.1.0 security tests in `bridge-daemon` (loopback only, tokens, origins, CSP, logs free of input and secrets) all pass; new: environment values absent from listings and logs, layout and preference validation, safe export file names, search confined to the page, exported files offered as downloads only. `workspace.spec.ts` checks the CSP and foreign-origin rejection in the browser. |
-| AC-21 | Terminal fidelity tests pass (**critical**) | PASS | `npm run test:fidelity`: 9/9 recordings at every cut (7 real programs, 24-bit colours, styles); `reconstruction.spec.ts` compares rebuilt views with a live terminal after tab and group changes, maximize, resizes, a font change and reconnects. Real agents: Codex, Claude Code and OpenCode rebuilt identically after both resizes, apart from hyperlinks (see known limitations). Three snapshot faults found by the real-agent check were fixed before the release. |
-| AC-22 | No significant memory leak | PASS | 6,000 tab switches: page heap 8.1 → 9.0 MiB between 300 and 6,000 switches with DOM nodes, listeners and connections constant; 50 create/attach/stop/delete cycles leave no process and no growth beyond noise (`docs/testing.md`, `docs/measurements/v0.2.0-comparison/`). |
-| AC-23 | Performance measured and compared with v0.1.0 | PASS | Both binaries run alternately five times on the same machine, medians with ranges and Mann–Whitney tests; see the performance table below. |
-| AC-24 | Cross-platform limitations documented | PASS | `docs/platform-support.md` (status per platform, browsers, Windows, Linux and macOS behaviour), README "Current limitations". |
-| AC-25 | Binaries run without Rust or Node.js | PASS | Start-up test of each release binary in CI and in the release workflow, with `PATH` reduced to system directories on Linux and macOS; shared libraries are system libraries only; the downloaded Windows archive was run on the test machine (see Release). |
-| AC-26 | Documentation matches real features | PASS | Every document was checked against the code; statements that did not match (key bindings, wrapped history lines, attach and layout rules, migration order) were corrected. |
-| AC-27 | GitHub release and artifacts verified | PASS | See Release: archives downloaded again into an empty folder, `SHA256SUMS` verified, contents listed. |
-| AC-28 | No commit mentions an AI co-author | PARTIAL | None of the 32 commits of v0.2.0 does, and no file in the tree. The 20 commits published with v0.1.0 (`d84c1d7` to `e82d84b`) end with a `Co-Authored-By` trailer naming an AI model; removing it would mean rewriting `main` and the `v0.1.0` tag, which the brief forbids. See Git audit. |
+| AC-01 | One command installs Agent Bridge on Windows (Windows PowerShell 5.1 and PowerShell 7) without Rust, Node.js, a clone or administrator rights, and `agent-bridge` works afterwards | PASS | "installs the latest release with a verified checksum", "works through irm \| iex and a script block", "installs the release candidate, which starts and stops" on PS 5.1 and 7 in CI and the release workflow; after publication, `tests/installers/public.ps1` ran `irm \| iex` from the Raw URL against the published release on `windows-latest` under Windows PowerShell 5.1 and PowerShell 7 (installed 0.2.1, `agent-bridge` found in the same session, started, second run reported it installed, uninstaller refused while running, stopped, uninstalled, database kept, user `PATH` restored), and the same commands were run on the development machine with a scratch directory and no `PATH` change |
+| AC-02 | One command installs Agent Bridge on Linux and macOS with any POSIX `sh`, and `agent-bridge` works afterwards | PASS | The same tests with dash, bash, ksh, BusyBox and zsh on Linux, and with `sh`, dash, bash, ksh and zsh on macOS; after publication, `tests/installers/public.sh` ran `curl \| sh` from the Raw URL against the published release on Ubuntu 26.04 x64, Ubuntu 24.04 ARM64 and macOS 26 on Apple silicon (installed 0.2.1, found by a new interactive shell, started, second run reported it installed, uninstaller refused while running, stopped, uninstalled, database kept, no startup-file line left) |
+| AC-03 | The five release targets are detected, including Rosetta | PARTIAL | "selects the archive for each supported platform" (all five targets and Rosetta, simulated `uname`, `sysctl`, `getconf`, `ldd`, `sw_vers`); installed and run for real on Windows x64, Linux x64, Linux ARM64 (release workflow) and macOS Apple silicon. **macOS Intel and Rosetta: selection only, never run on that hardware.** |
+| AC-04 | Unsupported systems are refused with a clear message before anything is downloaded; no Windows ARM64 | PASS | "refuses unsupported systems before downloading anything" (no request reaches the server), "refuses Windows on ARM64 and 32-bit Windows". The glibc and macOS minimums are in docs/installation.md and docs/platform-support.md. |
+| AC-05 | The latest stable release is used (no draft or pre-release), or the exact version asked for; archive and `SHA256SUMS` come from that release; no version written into the scripts; no binary from `main` | PASS | "installs a specific version, with or without the v prefix", "skips drafts and pre-releases unless a pre-release is asked for", "reports a release that does not exist", "reads pretty-printed release metadata" (a release body containing decoy `tag_name`, `draft` and asset names is not misread). Download addresses are built from the release tag only. |
+| AC-06 | HTTP errors, rate limits and interrupted downloads are reported; TLS is always verified and cannot be turned off | PASS | "reports HTTP errors from the API and the downloads", "falls back to github.com when the API rate limit is reached", "reports an interrupted download". TLS: by construction (`curl --proto =https --proto-redir =https --tlsv1.2`, .NET `HttpClient` with default certificate checks, no option touching either) and the post-publication runs over real HTTPS; no test uses an invalid certificate. The only non-HTTPS address accepted is the test server variable, limited to `127.0.0.1`/`localhost`. |
+| AC-07 | SHA-256 verification is mandatory; a missing, ambiguous, malformed or mismatched checksum is refused (**critical**) | PASS | "refuses a checksum that does not match", "refuses a missing, duplicated or malformed checksum"; nothing is installed in each case (`assertNothingInstalled`). There is no option to skip the check. |
+| AC-08 | A damaged archive, dangerous paths, links, a missing binary or a binary that does not run are refused (**critical**) | PASS | "refuses a damaged archive even when its checksum matches", "refuses archives with paths outside their folder, links or no binary" (absolute paths, `..`, symbolic and hard links, missing binary), "refuses a binary that does not run on this system". |
+| AC-09 | Windows: `%LOCALAPPDATA%\AgentBridge\bin`, user `PATH` only and without duplicates, current session updated, no administrator rights, no execution policy, Defender or SmartScreen change | PASS | "adds the directory to the user PATH once and removes it on uninstall" (CI, PS 5.1 and 7: the directory added once, the value kind `REG_EXPAND_SZ` and unexpanded entries kept, a second installation changes nothing, the uninstaller removes only its own entry and keeps one it did not add); the current session's `PATH` is checked by the post-publication script, which runs `agent-bridge` in the same PowerShell session right after `irm \| iex`; "refuses a directory it cannot write to, without asking for administrator rights". Nothing in the scripts calls `Set-ExecutionPolicy`, `Start-Process -Verb RunAs`, Defender or SmartScreen settings. |
+| AC-10 | Linux and macOS: `~/.local/bin` by default, `PATH` set up once per shell (bash, zsh, fish, `sh`) or the exact command printed, honest about the parent shell, no `sudo` | PASS | "adds the directory to PATH once, in the startup file of the user's shell" (a login shell then finds `agent-bridge`), "uses the startup file of zsh, fish or a POSIX shell", "updates a startup file through its symbolic link", "leaves startup files alone when PATH already has the directory or when asked to". A shell script cannot change the shell that runs it, so the installer says so and prints the `export PATH=…` command (`set -gx PATH …` for fish) for the current terminal. No `sudo` in the scripts. |
+| AC-11 | Options for version, directory, no `PATH` change, non-interactive, verbose and help; validated; no injection; no arbitrary URL | PASS | "prints help and rejects invalid options" (exit 2, no request made), "installs into a directory named …" (spaces, non-ASCII), "works through irm \| iex and a script block" (environment variables and parameters). No option takes a URL. |
+| AC-12 | Updates: same version does nothing, an older one is updated, a newer one is never downgraded implicitly; an explicit downgrade warns and needs authorization; SemVer comparison | PASS | "does not reinstall the version that is already installed" (no archive downloaded), "updates an older installation", "never downgrades without an explicit request and confirmation" (refused without a terminal, accepted with `--allow-downgrade`, warning about the database); SemVer precedence including pre-releases in both scripts. |
+| AC-13 | A running Agent Bridge is detected and never stopped, killed or replaced; the exact message is printed (**critical**) | PASS | "never replaces or stops a running Agent Bridge" (the real v0.2.1 binary running: installer and uninstaller refuse with "Agent Bridge is currently running. / Stop your active sessions and run: / agent-bridge stop / Then run the installer again.", the daemon still answers afterwards, the binary unchanged; the stop command is printed as `agent-bridge stop` when the directory is on `PATH`, otherwise with the binary's full path), "finds a running Agent Bridge started with another AGENT_BRIDGE_HOME and port" (found through the process list). |
+| AC-14 | Replacement is transactional: backup, atomic swap, check, rollback of the binary only (**critical**) | PASS | "puts the previous binary back when the new one fails after replacing it" (the old binary is back and runs, exit 1), "refuses to overwrite a file that is not Agent Bridge", "installs into a custom directory next to other programs" (other files untouched). |
+| AC-15 | Concurrent installations are locked out; an interruption leaves nothing behind | PARTIAL | "refuses a second installation into the same directory at the same time", "takes over a lock left by an installer that no longer runs", "cleans up when the installer is interrupted" (SIGINT to the process group during the download: exit 130, no binary, no lock, no temporary file). **On Windows, cleanup after Ctrl+C relies on `try/finally` and was not tested**; the lock was tested there. |
+| AC-16 | User data is kept across an update; the scripts never migrate the database (**critical**) | PASS | "updates the published v0.2.0 and keeps every piece of user data": real v0.2.0 started, a preference changed through its API, update to the v0.2.1 candidate, every data file byte-identical, v0.2.1 starts on it and reads the preference back. Passed on Windows (PS 5.1, PS 7), Linux and macOS. The scripts never open the data directory. |
+| AC-17 | The uninstaller removes only what the installer created, keeps data, refuses while Agent Bridge runs, and never deletes a custom directory recursively | PASS | "uninstalls, keeps user data and can install again", "installs into a custom directory next to other programs" (uninstall removes only `agent-bridge`), "refuses to overwrite a file that is not Agent Bridge" (the uninstaller refuses it too), the user `PATH` and startup-file tests (only the marked entries removed), and the two running-daemon tests. |
+| AC-18 | No telemetry, no secrets in output, nothing downloaded is evaluated, readable scripts; download-inspect-run and commit pinning documented; no signing claim | PASS | Code review of the four scripts (requests go only to GitHub; no `eval`/`Invoke-Expression`; metadata parsed, never executed); docs/installation.md "Trust model" and docs/security.md "Installers" state that checksums are not signatures and that the binaries are not signed or notarized. |
+| AC-19 | Every scenario of the brief is tested, on real Windows PowerShell 5.1 and PowerShell 7 and several POSIX shells; ShellCheck and PSScriptAnalyzer pass without arbitrarily disabled rules; local fixtures kept apart from real downloads | PASS | See [Test results](#test-results). Two analyzer rules are suppressed, each with a justification next to it: `PSAvoidUsingWriteHost` in the installer and uninstaller ("reports its progress to the person running it") and `PSAvoidUsingInvokeExpression` in `tests/installers/public.ps1` ("runs the documented one-line commands exactly as people do"). Fixture releases are produced in memory by `fixtures.mjs` and served on `127.0.0.1`; real archives are read only from `INSTALLER_CANDIDATE_DIR` and `INSTALLER_PREVIOUS_DIR`. |
+| AC-20 | CI runs the installer tests and keeps the v0.2.0 suites; the release workflow tests the candidate before publishing and the published release afterwards; no credentials | PASS | CI: `installer-lint` and `installers` jobs next to every v0.2.0 job (run 46627012826). Release: run [46673673094](https://github.com/OmegaMc1331/agent-bridge/actions/runs/46673673094) on the tag: five builds with a start-and-stop check of four of them, installer qualification of the built archives on Windows x64, Ubuntu 22.04 x64, Ubuntu 22.04 ARM64 and macOS 26 before the publish job, then the post-publication installs on Windows (PS 5.1 and 7), Linux x64, Linux ARM64 and macOS on Apple silicon. Tests use no token; the post-publication jobs download anonymously. |
+| AC-21 | v0.2.1 is published with its five archives and `SHA256SUMS`; the public commands install v0.2.1; English documentation; commits carry only the user's identity | PASS | Release published by the workflow on 2026-12-01 at 15:22 UTC, not a draft or pre-release, with the five archives and `SHA256SUMS` (all five verified after download, see [Release](#release)). `api.github.com/.../releases/latest` returns `v0.2.1`, and the installers run from the Raw URLs installed 0.2.1 (Windows (PS 5.1 and 7), Linux x64, Linux ARM64 and macOS on Apple silicon in the workflow, Windows 11 locally). Documentation is in English. Every commit since v0.2.0 has the configured identity and no trailer (see [Git audit](#git-audit)). |
 
 ## Test results
 
-The Rust, unit and end-to-end suites ran locally on the code tagged `v0.2.0`, the end-to-end suite with a release build of it; the test changed last (`reconnect.spec.ts`, a retry of one browser protocol error) was run again after its change. The interface check and the real agents ran with an earlier release build, before the replay fixture's redraw and the terminal fit changes, which CI then tested on three systems. Test machine: Windows 11 (build 26200), Intel Core i5-12500H, 16 GB, Node.js 24, Edge 158 and Firefox from Playwright 1.65.1.
+CI run [46627012826](https://github.com/OmegaMc1331/agent-bridge/actions/runs/46627012826) on `fa43a78`: all 16 jobs passed. The tagged commit `cb79942` differs from `fa43a78` only in the release workflow (see [Release](#release)). Attempt 2 only re-ran `End-to-end (macos-latest)`, which GitHub had cancelled before it started ("The job was not acquired by Runner of type hosted even after multiple attempts"); it passed.
 
-| Suite | Result | Where |
-|---|---|---|
-| Rust | 163 passed, 0 failed, 0 ignored (20 test binaries) | locally; CI on Windows, Linux and macOS |
-| Clippy (`-D warnings`), rustfmt, minimum Rust 1.94 | clean | locally; CI |
-| Web unit (Vitest) | 68 passed in 13 files | locally; CI |
-| Web lint, types, formatting, build | clean | locally; CI |
-| End-to-end (Playwright) | 44 tests × Edge and Firefox: 88/88 passed with a release build of the tagged commit | locally; CI on 3 OS (Chromium, Firefox) |
-| Terminal fidelity | 9/9 recordings rebuilt faithfully at every cut point | locally; CI on Linux |
-| Interface check | passed: PowerShell, Ctrl+C, Vim on the alternate screen, four groups, paste, rename, Codex started from the dialog and stopped, no process left, no page error | locally in Edge |
-| Clone check | passed | CI on 3 OS |
-| Smoke test | passed, including the check that the binary serves exactly the interface in `web/dist` | locally; CI on 3 OS; release workflow on 4 targets |
-| Real agents | Codex, Claude Code, OpenCode: started, reacted to keys, resized, rebuilt identically after shrink and grow apart from hyperlinks, stopped with no process left; Gemini CLI not installed | locally |
+| Suite | Result |
+|---|---|
+| Rust (`cargo test --workspace --locked`) | Windows 163, Linux 153, macOS 152 passed, 0 failed (platform-specific tests differ) |
+| Minimum Rust version | passed |
+| Web unit, lint, type check, format, build | 69 passed; all clean |
+| Playwright end-to-end, Chromium/Edge and Firefox | 88 passed on Windows, Linux and macOS |
+| Terminal fidelity | 9/9 recordings reconstructed faithfully |
+| Release binaries | built and checked on Windows, Linux and macOS, then packaged with `scripts/package-release.sh` as release candidates |
+| Installer lint | ShellCheck 0.10 (`install.sh`, `uninstall.sh`, test scripts) and PSScriptAnalyzer 1.25.0 (all `.ps1`, every rule, severity Information and above): no findings |
+| Installers, Linux x64 (Ubuntu 24.04) | 37 passed, 3 skipped, 0 failed with each of `sh` (dash), bash, ksh, BusyBox `sh` and `zsh --emulate sh` |
+| Installers, macOS on Apple silicon (macOS 26) | 37 passed, 3 skipped, 0 failed with each of `sh`, dash, bash, ksh and `zsh --emulate sh` |
+| Installers, Windows x64 (Windows Server 2025) | `install.ps1` on Windows PowerShell 5.1: 32 passed, 8 skipped; on PowerShell 7: 32 passed, 8 skipped; `install.sh` under Git for Windows with dash, Linux simulated: 30 passed, 10 skipped |
 
-### Continuous integration
+Skipped tests are those that do not apply: on Linux and macOS the three `install.ps1`-only tests; on Windows with `install.ps1` the eight `install.sh`-only tests (startup files, symbolic links, platform matrix, stale lock, interruption by signal); under Git for Windows also the PowerShell, real-binary and user `PATH` tests, which the PowerShell runs cover. The four real-binary tests (candidate start and stop, update of the published v0.2.0 with data kept, running daemon, daemon with another `AGENT_BRIDGE_HOME` and port) ran on all three systems.
 
-CI run [46565432158](https://github.com/OmegaMc1331/agent-bridge/actions/runs/46565432158) on `a5e4d27`, the commit tagged `v0.2.0`, passed every job (table below).
+The 40 installer tests (`tests/installers/installers.test.mjs`) cover: latest release with verified checksum; help and invalid options (an unknown option, versions that are not SemVer or carry shell metacharacters, a relative directory, a bad flag value, a non-loopback test-server address), refused before any request; a named version with or without `v`; a missing release; drafts and pre-releases; the same version (no download of the archive); an update; a refused and an explicit downgrade; a wrong, missing, duplicated or malformed checksum; a damaged archive with a matching checksum; archives with absolute paths, `..`, links or no binary; a binary that does not run; HTTP 500 from the API, 502 from an archive and 404 for `SHA256SUMS`; an interrupted download; the rate-limit fallback (403 with no remaining requests); pretty-printed metadata; directories with spaces and with non-ASCII characters; a custom directory shared with other programs (only Agent Bridge's file touched); rollback when the installed binary fails; refusing to overwrite another program; a read-only directory without asking for administrator rights; a concurrent installation; a stale lock; Ctrl+C (SIGINT to the process group) leaving nothing behind; archive selection for the five targets and Rosetta; unsupported systems (Windows ARM64 and x86, Linux riscv64 and armv7l, a 32-bit userland on ARM64, glibc 2.31, musl, macOS 10.15, FreeBSD, and Git Bash pointed to `install.ps1`), all refused before any request; `irm | iex` and script-block use; the user `PATH` on Windows added once, broadcast and removed by the uninstaller; startup files per shell (bash, zsh, fish, `sh`), through a symbolic link, and left alone when not needed or with `--no-modify-path`; uninstall keeping data and reinstalling; and the four real-binary tests above.
 
-The push of `main` then started run [46566749169](https://github.com/OmegaMc1331/agent-bridge/actions/runs/46566749169) on the same commit. Every job passed except the end-to-end job on Windows: 87 of 88 tests passed, and the scenario's final check, that its pages logged no errors, failed in Firefox. Firefox had logged "The connection to ws://… was interrupted while the page was loading", its own notice when a reload closes an open terminal socket, which the scenario does on purpose. The reconnect, reconstruction and workspace tests already ignored that notice; the scenario did not. `1f15d25`, after the tag, adds it to the scenario's list and changes nothing else; CI run [46568084680](https://github.com/OmegaMc1331/agent-bridge/actions/runs/46568084680) on `1f15d25`: every job passed, with 88/88 end-to-end tests on each system. The tag was not moved.
+Local runs on the development machine (Windows 11 Home build 26200, Intel Core i5-12500H) with the v0.2.1 Windows candidate and the published v0.2.0:
 
-| Job | Systems | Result |
-|---|---|---|
-| Rust: clippy with `-D warnings` and tests (format check on Linux) | Linux, Windows, macOS | passed |
-| Minimum Rust version (1.94) | Linux | passed |
-| Web interface: lint, types, format, unit tests, build | Linux | passed |
-| Terminal fidelity | Linux | 9/9 recordings |
-| Release binary: build, start, check the embedded interface against `web/dist`, stop | Linux, Windows, macOS | passed |
-| End-to-end: Playwright in Chromium and Firefox | Linux, Windows, macOS | 88/88 on each system |
-| End-to-end: a real shell started and typed into from the interface; a remote repository cloned and used | Linux, Windows, macOS | passed |
+| Suite | Result |
+|---|---|
+| `install.ps1`, Windows PowerShell 5.1.26100 | 31 passed, 9 skipped (the user `PATH` test is skipped locally so as not to change the machine's `PATH`; it ran in CI) |
+| `install.sh` with dash under Git for Windows | 30 passed, 10 skipped |
+| PSScriptAnalyzer 1.25.0, ShellCheck 0.10 | no findings |
 
-The runs before it on the release branch failed and were fixed, not retried until green: see the Git audit.
+These local runs were made before the last two test-only commits (`247601f`, `fa43a78`); after them the four real-binary tests were run again locally and passed. PowerShell 7 is not installed on that machine; it was tested in CI only.
 
-### Real agents
+## Platform results
 
-`scripts/real-agents.mjs` with the release build (`docs/measurements/real-agents-windows-x64.json`). Memory is the working set of the agent's own process tree, then of the Agent Bridge daemon; the daemon used 18.3 MiB before the first session.
-
-| Agent | First output | Memory: agent / daemon | Keys | Rebuilt from a snapshot after 100 × 30 and 120 × 36 | Stop | Left over |
-|---|---|---|---|---|---|---|
-| Codex | 32 ms | 50.5 / 19.5 MiB | the screen reacted to the arrows | identical except 84 cells of hyperlinks | 16 ms | 0 |
-| Claude Code | 44 ms | 176.5 / 19.7 MiB | the screen reacted to the arrows | identical except 14 cells of hyperlinks | 525 ms | 0 |
-| OpenCode | 34 ms | 575.6 / 19.8 MiB | no reaction to the arrows; the typed character appeared | identical | 52 ms | 0 |
-| Gemini CLI | not installed on the test machine | | | | | |
-
-No prompt was answered and nothing was sent to an agent's service. The first runs of this check found three faults in v0.2.0 snapshots: 24-bit colours lost a channel (all of OpenCode's cells differed), text drawn faint next to bold text came back both bold and faint (Codex, Claude Code), and synchronized output was lost in the middle of an update. They were fixed in `c407f6b` with two new fidelity recordings that fail without the fix.
-
-## Performance
-
-Both versions measured on the same machine in the same hour, the published v0.1.0 binary and the v0.2.0 release build run alternately, five runs each; medians, with the lowest and highest run in brackets. The memory of the programs in the sessions is not included (the fixture program was used); the memory of real agents is reported separately above. Method and raw files: [docs/testing.md](docs/testing.md#performance), `docs/measurements/v0.2.0-comparison/`. The v0.2.0 build measured is `2d6b7c4` with the version set to 0.2.0. Later changes, not measured again, touch how snapshots write styles and how the page computes a terminal's size (the same style reads as FitAddon, divided by an unrounded cell size), and test fixtures.
-
-| Metric | V0.1.0 | V0.2.0 | Difference |
+| Platform | Archive | Installer tested at run time | How |
 |---|---|---|---|
-| Start-up (p50 of 3) | 102 ms | 100 ms | −2 ms, not significant (*p* = 0.84) |
-| Idle daemon, working set | 15.2 MiB | 15.4 MiB | +0.2 MiB |
-| Idle daemon CPU | 0 % | 0 % | none |
-| Daemon with 1 / 4 / 10 sessions | 19.4 / 22.1 / 27.3 MiB | 19.9 / 22.4 / 27.5 MiB | +0.5 / +0.3 / +0.2 MiB |
-| Daemon with 10 sessions and 10 viewers | 24.3 MiB | 24.1 MiB | −0.2 MiB, not significant |
-| Keystroke echo, p50 / p95 | 0.25 / 15.2 ms | 0.24 / 15.2 ms | none |
-| Throughput | 12.8 MiB/s | 13.2 MiB/s | +0.4 MiB/s, not significant |
-| Create, attach, stop, delete (p50) | 233 ms | 234 ms | +1 ms, not significant |
-| Stop with 10 sessions | 123 ms | 123 ms | none |
-| First page load | 314 ms | 358 ms | +44 ms, not significant (*p* = 0.42) |
-| Page heap after load | 4.5 MiB | 4.8 MiB | +0.3 MiB |
-| Tab switch, p50 / p95 | 26.5 / 32.6 ms | 26.6 / 33.5 ms | +0.1 / +0.9 ms, not significant |
-| After 300 tab switches: page heap | 6.3 MiB | 8.1 MiB | +1.8 MiB (six hidden terminals kept alive) |
-| After 300 tab switches: DOM nodes | 581 | 2,594 | +2,013 (same cause) |
-| After 300 tab switches: terminal connections | 1 | 7 | +6 (same cause, capped at 6 hidden) |
-| After 300 tab switches: daemon | 30.8 MiB | 32.6 MiB | +1.8 MiB (the six extra clients) |
-| Layout change Split / Quad / Single (p50) | 19.5 / 19.4 / 19.4 ms | 19.3 / 19.6 / 19.3 ms | within 0.2 ms |
-| Reload until terminals are live (p50) | 197 ms | 188 ms | −9 ms, not significant |
-| Daemon with the page open | 31.1 MiB | 32.0 MiB | +0.9 MiB |
-| Scrollback memory per session | 5.9 MiB (2,000 lines, fixed) | 3.9 MiB (5,000 lines, default); 3.0 / 4.5 / 6.4 MiB at 2,000 / 10,000 / 25,000 | −2.0 MiB at the default |
-| Snapshot size / time to show, default scrollback | 168 KiB / 36 ms | 418 KiB / 62 ms | grows with the lines kept |
-| Page heap after 300 / 1,500 / 3,000 / 6,000 switches | | 8.1 / 8.9 / 8.9 / 9.0 MiB | flat after the cache fills: no leak |
+| Windows x64 | `x86_64-pc-windows-msvc.zip` | **Yes** | CI (`windows-latest`, PS 5.1 and 7), the release workflow before publication, the published release with `irm \| iex` after publication, and locally on Windows 11 (PS 5.1) |
+| Windows ARM64, 32-bit Windows | none | Refusal tested | simulated processor; refused before any download |
+| Linux x64 | `x86_64-unknown-linux-gnu.tar.gz` | **Yes** | CI (Ubuntu 24.04, five shells), the release workflow on Ubuntu 22.04 (glibc 2.35, the documented minimum), the published release with `curl \| sh` after publication |
+| Linux ARM64 | `aarch64-unknown-linux-gnu.tar.gz` | **Yes** (release workflow) | the release workflow's installer job on `ubuntu-22.04-arm` and the post-publication job on `ubuntu-24.04-arm`; not in CI on every change |
+| macOS Apple silicon | `aarch64-apple-darwin.tar.gz` | **Yes** | CI (macOS 26, five shells), the release workflow before publication, the published release after publication |
+| macOS Intel | `x86_64-apple-darwin.tar.gz` | **No** | archive selection only, with a simulated `uname`/`sysctl`; the binary is cross-compiled and was never run on an Intel Mac |
+| macOS under Rosetta | `aarch64-apple-darwin.tar.gz` | Selection only | simulated `sysctl.proc_translated=1`; picks the native Apple silicon archive |
+| musl, glibc < 2.35, macOS < 11, FreeBSD, other processors | none | Refusal tested | simulated; refused before any download |
 
-"Not significant" means an exact two-sided Mann–Whitney *p* above 0.05 over the five runs of each version; the differences without that note have *p* = 0.008 to 0.048.
+## Migration and update
 
-## Platform qualification
+- **From v0.2.0 (manual install) to v0.2.1:** stop Agent Bridge (`agent-bridge stop`) and run the one-line command. A v0.2.0 binary already in the install directory (for example `~/.local/bin/agent-bridge`) is recognised and updated. A manual copy elsewhere is left alone: remove it, or install over it with `--install-dir`. On Windows the installer prints a note when another `agent-bridge` comes first on `PATH`; on Linux and macOS, `command -v agent-bridge` shows which one runs.
+- **Database:** v0.2.1 has no new migration; the v0.2.0 database is used as it is. The installers never open, copy or upgrade it. CI installs the published v0.2.0, starts it, changes a preference through its API and stops it, then updates to the candidate: the database and every other data file are byte-identical afterwards (logs and the daemon's runtime files excluded), and v0.2.1 starts on the same data and reads the preference back.
+- **From v0.1.0:** run the command; v0.2.1 upgrades the v0.1.0 database itself on first start, after a full backup, as v0.2.0 does ([migration](docs/migration-v0.2.0.md)).
+- **Going back:** `--version v0.2.0 --allow-downgrade` reinstalls the v0.2.0 binary. Its database is unchanged between v0.2.0 and v0.2.1, so v0.2.0 opens it. The scripts never restore an older database.
 
-| Platform | Release binary | Qualification |
-|---|---|---|
-| Windows 11 x64 | `x86_64-pc-windows-msvc` | Every suite on the test machine (Rust, web, end-to-end in Edge and Firefox, fidelity, interface check, smoke test, real agents, performance); CI on `windows-latest`. |
-| Linux x64 | `x86_64-unknown-linux-gnu` | CI: Rust tests, clippy, end-to-end in Chromium and Firefox, fidelity, interface and clone checks, smoke test in a stripped environment. No real agent run. |
-| Linux arm64 | `aarch64-unknown-linux-gnu` | Built and smoke-tested on an arm64 runner by the release workflow. |
-| macOS, Apple silicon | `aarch64-apple-darwin` | CI: Rust tests, clippy, end-to-end in Chromium and Firefox, interface and clone checks, smoke test. No real agent run. |
-| macOS, Intel | `x86_64-apple-darwin` | Cross-compiled on Apple silicon; never run. |
+## Security
 
-Browsers: Edge, Chromium and Firefox tested. Safari not tested and not claimed.
+- Downloads only from `api.github.com` and `github.com` for `OmegaMc1331/agent-bridge`; no option sets a URL or host. TLS 1.2 or newer with certificate checks; HTTPS only, including redirects. No option weakens TLS or skips the checksum.
+- The checksum proves integrity against the same release's `SHA256SUMS`, not authenticity: the binaries are not signed or notarized, and the documentation says so.
+- Nothing downloaded is evaluated: release metadata is parsed with fixed patterns (`install.sh`) or `ConvertFrom-Json` (`install.ps1`), and only the Agent Bridge binary is run (`--version`, `status --json`).
+- No telemetry; the only requests are to GitHub, with the user agent `agent-bridge-installer`. Verbose output shows URLs, HTTP statuses and paths; there are no secrets to show (no token is used or read).
+- No administrator rights, `sudo`, system directory, system `PATH`, execution policy, Defender, SmartScreen or Gatekeeper change.
+- [docs/security.md](docs/security.md#installers) and [docs/installation.md](docs/installation.md#trust-model) document the trust model, downloading and reading the script before running it, and pinning the script to a commit.
+
+## Rollback
+
+- **During an installation:** if the installed binary does not start after the swap, the backup is moved back and the installer exits with `1` ("did not start; Agent Bridge X was restored"). Tested by installing a release whose binary fails only at its installed path.
+- **After a release:** `install.sh --version v0.2.0 --allow-downgrade` / `-Version v0.2.0 -AllowDowngrade`. The release itself can be withdrawn by marking it as a pre-release or deleting it on GitHub; the installers then pick the previous stable release.
 
 ## Known limitations
 
-- Real agents, the performance measurements and the local end-to-end runs in Edge were done on Windows 11 only. Linux and macOS are covered by CI (Rust tests, end-to-end in Chromium and Firefox, fidelity on Linux, interface and clone checks, smoke tests); no real agent was run there.
-- Gemini CLI is not installed on the test machine and was not run. Safari was not tested and is not claimed.
-- Hyperlinks written by agents (OSC 8; Codex and Claude Code use them) are not kept across a reload or a reconnect: the text stays, with its colours, but is no longer a link until the agent draws it again. The daemon's terminal engine (avt) has no place for them. v0.1.0 behaved the same way.
-- A cell that is bold and faint at the same time comes back with only the last of the two after a reload, for the same reason. None of the agents tested writes that.
-- On Linux and macOS, when a full-screen program does not redraw after its terminal is narrowed and widened again, xterm.js in the page shows again the text the narrower size cut off, while the daemon keeps it cut off, so a reloaded page differs. Programs that redraw on resize (agents, editors, pagers) are not affected; on Windows ConPTY repaints after every resize. Found by CI on the release branch; the replay fixture now redraws after a resize like a real program.
-- Scrollback is bounded (2,000–25,000 lines, about 8 MiB per session) and is not a complete record; lowering it drops lines at once, raising it does not bring back lines already dropped.
-- A window keeps up to 6 hidden terminals; older hidden tabs are rebuilt from a snapshot when shown, which takes longer with a long scrollback.
-- Moving a tab by dragging it with the mouse is not covered by a browser test (moving it from its menu is).
-- Firefox keeps `Ctrl+Shift+P` for a private window; the palette's default shortcut does not reach the page there.
-- On Windows, MSYS2 programs (Git Bash, Git's Vim) can lose the first key typed after a resize. Agent Bridge sends fewer resizes but cannot fix the runtime.
-- On Linux and macOS, a program that ignores `SIGHUP` (or a background job, or a process that called `setsid`) can outlive a crashed daemon. It is documented with a way to find such processes.
-- Profile environment variables are stored unencrypted in the local SQLite database; the API hides their values from listings, which is not encryption.
-- A layout change made just before a reload or closing the page can be lost if its save is being sent at that moment, about the first few hundred milliseconds after the change (v0.1.0 has the same fault). Fixed on `main` (`e555b93`) for the next version.
-- A database upgraded by v0.2.0 cannot be opened by v0.1.0; going back means restoring the automatic backup.
-- Binaries are not code-signed or notarized; there is no Windows on Arm build; the macOS Intel binary is cross-compiled and not run.
-- The interface is in English only.
+- No Windows on ARM64 build, no 32-bit Windows, no musl (Alpine) build; Linux needs glibc 2.35 or newer.
+- macOS on Intel: the archive is built (cross-compiled) and selected by `install.sh`, but no installer or binary test runs on an Intel Mac; GitHub's Intel macOS runners were not used.
+- Binaries are not signed or notarized; `SHA256SUMS` comes from the same release as the archives.
+- An update requires stopping Agent Bridge and its sessions.
+- On Linux and macOS, `PATH` changes apply to new terminals; the installer prints the command for the current one.
+- On Linux and macOS, only one install directory is tracked: a second one is uninstalled with `--install-dir`.
 
 ## Git audit
 
-- 32 commits from `c03ff80` to `a5e4d27` (the commit tagged `v0.2.0`), on top of `e82d84b` (the v0.1.0 delivery report, the last commit already on GitHub). No commit rewrote history; `main` was moved forward only; the `v0.1.0` tag is unchanged.
-- Author and committer of every new commit: the repository's configured identity, `OmegaMc1331 <104301205+OmegaMc1331@users.noreply.github.com>`. The identity was not changed.
-- None of the 32 commits, and no file in the tree, contains a co-author trailer, a "generated by" line or any AI attribution (`git log e82d84b..v0.2.0`, `git grep` on the tagged tree); neither do the commits made on `main` after the tag.
-- **The published history before v0.2.0 does.** 20 commits from v0.1.0, from `d84c1d7` to `e82d84b`, end with a `Co-Authored-By: Claude Opus 5.5` trailer. They are on `main` and under the `v0.1.0` tag on GitHub. Removing the trailers would mean rewriting `main` and the `v0.1.0` tag, which the brief forbids, so they were left as they are; this is why AC-28 is PARTIAL.
-- No secret, token, personal path or e-mail address in the diff since v0.1.0. Measurement files hold sizes, timings, counts and hashes, and agent paths relative to the home folder; no screen content.
-- Pull requests: none; the release branch `release-v0.2.0` was used to run CI before `main` was fast-forwarded. The first CI run on it failed because the v0.1.0 database used by the migration tests had never been committed (the `*.db` ignore rule); `c4f8e5b` adds it, with an exception in `.gitignore` and `*.db binary` in `.gitattributes`. The next run failed the end-to-end jobs: on Linux and macOS the rebuilt view of a replayed vim split differed from a terminal that never reconnected after a narrowing and widening (`ed90369`: the replay fixture redraws after a resize as real programs do; the difference is listed in the known limitations), the acceptance scenario read the saved layout before the save reached the daemon in Firefox on macOS (`f3cdd4b`), and in Firefox on Windows both terminals were resized at the first tab switch. `89c5dc2` fitted a terminal again after each applied resize on the theory that the font was measured late; the next run moved the extra resize to the maximize test, which showed the real cause, FitAddon's cell width rounded to the current width, fixed in `e00b3b7`. The same run had a daemon test fail on Linux when a signal interrupted a socket read in the test itself (`b34a400`). The run after that passed on Windows and macOS; on Linux, Chromium refused one of five back-to-back reloads with a protocol error, and the test now retries that error only (`a5e4d27`).
+Commits between `v0.2.0` (`a5e4d27`) and `v0.2.1` (`cb79942`), all by the repository's configured identity `OmegaMc1331 <104301205+OmegaMc1331@users.noreply.github.com>` as author and committer; the identity and the Git configuration were not changed:
+
+| Commit | Change |
+|---|---|
+| `1f15d25`, `7c2a55a`, `e555b93`, `db4b3d2` | Made on `main` after v0.2.0 and described in its report: a scenario test fix, the v0.2.0 report, the workspace save fix (now in the v0.2.1 changelog) and the report update. |
+| `14e1eea` | Add cross-platform installation scripts (`install.sh`, `install.ps1`). |
+| `f9cdb0e` | Add uninstall scripts. |
+| `9b80b28` | Test installers in CI: the local GitHub stand-in, the 40 tests, the multi-shell runner, the post-publication scripts, the CI and release workflow jobs, `scripts/package-release.sh` and `scripts/fetch-release.sh`. |
+| `98f5dbc` | Document quick installation: README, docs/installation.md, platform support, security, testing. |
+| `b2a90da` | Prepare v0.2.1 release: version 0.2.1 in Cargo and the web package, changelog. |
+| `df1affc` | Fix found by CI: in `install.ps1` the PATH step's local `$state` hid `$State` (PowerShell names ignore case), so adding the directory to the user `PATH` failed after the binary was installed. |
+| `7ffc7ef` | Test fixes found by CI: permissions restored before the sandbox is removed, the interruption sent to the process group, sandboxes under their long path (Windows 8.3 names made the rollback test's stub miss its trigger), PowerShell 7 run even when 5.1 fails. |
+| `247601f` | Test fix: the stand-in server held a download after 1024 bytes, more than the test archives, so the interruption came too late. |
+| `fa43a78` | Test fix: the real-binary tests take a free port from the system instead of a random one. |
+| `cb79942` | Release workflow fix: the Windows archive is uploaded by its relative path. |
+
+After the tag, on `main`: `6063f8b` makes a daemon test wait for the event socket's `hello` before creating a session (a race found by CI on `cb79942`, see below), and this report.
+
+- No co-author trailer, "generated by" line or AI attribution in any of these commits, the tag message or the release notes (`git log --format='%(trailers)' v0.2.0..main` is empty). The pre-v0.2.0 history is unchanged, including the v0.1.0 commits with trailers described in the v0.2.0 report.
+- No secret, token, personal path or e-mail address added since v0.2.0 (`git diff v0.2.0..main` searched for token formats, key headers and local paths).
+- `main` only moved forward; nothing was force-pushed to it. `v0.1.0` and `v0.2.0` are unchanged.
+- **The `v0.2.1` tag was moved once.** It was first created on `fa43a78` (tag object `77d5a6f`). Its release run, [46630892309](https://github.com/OmegaMc1331/agent-bridge/actions/runs/46630892309), failed at the upload of the Windows archive, so nothing was published: no release, no assets. Because a tag run uses the workflow file of the tagged commit, a re-run would have failed the same way. The user was asked and chose to move the tag: after a dry run of the fixed workflow on `main` passed ([46631643860](https://github.com/OmegaMc1331/agent-bridge/actions/runs/46631643860): five builds and the installer jobs on all four runners), the remote tag was deleted and recreated, annotated, on `cb79942` (tag object `58baf02`).
+
+CI history during the work (each failure was investigated before anything was changed):
+
+| Run | Commit | Result |
+|---|---|---|
+| [46619930692](https://github.com/OmegaMc1331/agent-bridge/actions/runs/46619930692) | `b2a90da` | Every v0.2.0 job passed; the installer jobs failed: the `$state` bug (`df1affc`), and the test faults fixed in `7ffc7ef`. |
+| [46623927376](https://github.com/OmegaMc1331/agent-bridge/actions/runs/46623927376) | `7ffc7ef` | Windows passed; Linux and macOS failed only the interruption test (`247601f`). |
+| [46625901975](https://github.com/OmegaMc1331/agent-bridge/actions/runs/46625901975) | `247601f` | Linux failed one real-binary test on a port already in use (`fa43a78`); the rest was cancelled by the next push. |
+| [46627012826](https://github.com/OmegaMc1331/agent-bridge/actions/runs/46627012826) | `fa43a78` | All 16 jobs passed (macOS end-to-end re-run once: no runner was available). |
+| [46631637396](https://github.com/OmegaMc1331/agent-bridge/actions/runs/46631637396) | `cb79942` | All passed except `output_missed_by_hidden_views_stays_unread_until_seen` on Linux: the test created a session before the daemon had subscribed the new event socket, so the session's first event could be missed. The daemon subscribes before sending `hello`; the test now waits for it (`6063f8b`, after the tag; the daemon code is unchanged). |
+| [46675493426](https://github.com/OmegaMc1331/agent-bridge/actions/runs/46675493426) | `6063f8b` | 15 of 16 jobs passed, including Rust on Linux with the fix; the Linux end-to-end job was re-run once after its Playwright system packages failed to download from the Ubuntu mirror. `Installers (macos-latest)` was not given a runner in three attempts; the installer code is unchanged since `fa43a78`, where that job passed, and the release workflow ran the installers on macOS. |
 
 ## Release
 
-- **Release:** [Agent Bridge v0.2.0 — Workspace Experience](https://github.com/OmegaMc1331/agent-bridge/releases/tag/v0.2.0), published on 2026-12-01 at 03:16 UTC by the release workflow; not a draft, not a pre-release. The release page and the downloads answer without signing in.
-- **Tag:** `v0.2.0`, annotated, subject "Agent Bridge v0.2.0 — Workspace Experience", tagger `OmegaMc1331`, on `a5e4d27`. `main` was moved from `e82d84b` to `a5e4d27` by a fast-forward push, before the tag was pushed.
-- **Release workflow:** run [46566751089](https://github.com/OmegaMc1331/agent-bridge/actions/runs/46566751089), triggered by the tag: web interface, five builds (four of them started and checked in a stripped environment; the macOS Intel build is cross-compiled and its check is skipped by design), publication. All jobs passed.
-- **Release notes:** the workflow's extract of the changelog was replaced with notes covering the new features, improvements, fixes, upgrade steps from v0.1.0, known limitations and the checksums.
+- **Release:** [Agent Bridge v0.2.1 — Installation & Distribution](https://github.com/OmegaMc1331/agent-bridge/releases/tag/v0.2.1), published by the release workflow on 2026-12-01 at 15:22 UTC; not a draft, not a pre-release. `GET /repos/OmegaMc1331/agent-bridge/releases/latest` returns `v0.2.1`.
+- **Tag:** `v0.2.1`, annotated, subject "Agent Bridge v0.2.1 — Installation & Distribution", tagger `OmegaMc1331`, on `cb79942`.
+- **Release workflow:** run [46673673094](https://github.com/OmegaMc1331/agent-bridge/actions/runs/46673673094). Attempt 1: web interface, five builds and the Linux and Windows installer jobs passed; the macOS installer job was cancelled by GitHub before it started ("The job was not acquired by Runner of type hosted even after multiple attempts"), so publishing was skipped. Attempt 2 re-ran it: it passed, the release was published, and the post-publication installs passed on Windows, Linux x64 and Linux ARM64; the macOS one was again not given a runner. Attempts 3 and 4 re-ran it and were again not given a runner; attempt 5 ran it and it passed.
+- **Release notes:** the workflow's extract of the changelog was replaced with notes that start with the install commands and add upgrade steps and known limitations, with links pinned to the tag; the changelog text and the checksums are unchanged.
 
 | Archive | Bytes | SHA-256 |
 |---|---|---|
-| `agent-bridge-v0.2.0-aarch64-apple-darwin.tar.gz` | 3,697,615 | `4c38322e0e5a089de5555499424c462f6f7fc1b90103e77b37ceafbd38ff428b` |
-| `agent-bridge-v0.2.0-aarch64-unknown-linux-gnu.tar.gz` | 3,870,076 | `c0057bd0f20f28a5201a76c5c455c22bc0e81a41d342dbdc49517de00bda168c` |
-| `agent-bridge-v0.2.0-x86_64-apple-darwin.tar.gz` | 3,912,905 | `ffe86087f325ae0d6d4dae2064f43cd36b9ab3e4568f6892f1efb7c32a6770ab` |
-| `agent-bridge-v0.2.0-x86_64-pc-windows-msvc.zip` | 3,983,812 | `30fa19933363731bb6b8aadea0948643fea5561d7f880631f5aea3bd1f690006` |
-| `agent-bridge-v0.2.0-x86_64-unknown-linux-gnu.tar.gz` | 4,053,439 | `d16d92576b65f84d967aae24d1806bf6d1caa77643ef1e5c97e1c00083945d61` |
+| `agent-bridge-v0.2.1-aarch64-apple-darwin.tar.gz` | 3,699,881 | `5beaffafe10dd351fe553736bf20b1024fbec41f050339862f8982c3f0720ff3` |
+| `agent-bridge-v0.2.1-aarch64-unknown-linux-gnu.tar.gz` | 3,873,021 | `c67da9bab93047f267d8551632a550d00d36506d6fb50015a511bd44f1bd0a8a` |
+| `agent-bridge-v0.2.1-x86_64-apple-darwin.tar.gz` | 3,914,910 | `a1ef51d376d4682bdb28747a4f22c582e8dddc00c08f47fd8237dbce84bc2882` |
+| `agent-bridge-v0.2.1-x86_64-pc-windows-msvc.zip` | 3,986,180 | `3f0de148c5285b845fbf77cd505c16e04b3ae75ae702cf651e5a5a0d4ff8269a` |
+| `agent-bridge-v0.2.1-x86_64-unknown-linux-gnu.tar.gz` | 4,055,874 | `ff1f7e8d6ce31bef8d8428d2e4bc4a2826c3bd90fec519e05bb53fc6898a25a4` |
 
-Checks made after publication, on the test machine:
+Checks made after publication on the development machine:
 
-1. All assets were downloaded again with `gh release download v0.2.0` into a new, empty folder.
-2. `sha256sum -c SHA256SUMS`: OK for all five archives.
-3. Contents listed: each archive holds one folder with the binary (`agent-bridge`, or `agent-bridge.exe` in the Windows zip), `README.md`, `CHANGELOG.md` and `LICENSE`; the Unix binaries are executable.
-4. The Windows binary from the downloaded zip, extracted into another empty folder: `agent-bridge --version` printed `agent-bridge 0.2.0`; `scripts/smoke-test.sh` with that binary passed (start with a temporary data directory, status and health answered, the served interface identical to `web/dist` built from the tagged code, stop); no process was left.
-5. Anonymous requests: the release page answered 200, `SHA256SUMS` 200, the Windows archive 206 to a range request.
+1. All six assets downloaded with `gh release download v0.2.1` into a new, empty folder; `sha256sum -c SHA256SUMS`: OK for all five archives.
+2. Contents listed: each archive holds one folder with the binary (`agent-bridge`, or `agent-bridge.exe` in the zip), `README.md`, `CHANGELOG.md` and `LICENSE`; the Unix binaries are executable.
+3. The four scripts at `https://raw.githubusercontent.com/OmegaMc1331/agent-bridge/main/` answer 200 and are byte-identical to the tagged files.
+4. `irm .../install.ps1 | iex` in a new Windows PowerShell 5.1 process, with `AGENT_BRIDGE_INSTALL_DIR` and `AGENT_BRIDGE_HOME` in a scratch folder and `AGENT_BRIDGE_INSTALL_NO_MODIFY_PATH=1`: installed 0.2.1 (exit 0, archive verified), `--version` printed `agent-bridge 0.2.1`, `start` and `status --json` worked, a second run printed "Agent Bridge 0.2.1 is already installed", `uninstall.ps1` refused while it ran (exit 1, still running afterwards), `stop`, then `uninstall.ps1` removed the binary and kept the database (exit 0). The user `PATH` and the installer's registry key were unchanged; no process was left.
+5. `curl .../install.sh | sh` under Git Bash on the same machine refused with "Agent Bridge has no release for MINGW64_NT-10.0-26200 x86_64" and printed the PowerShell command, before any download.
 
 ```
-4c38322e0e5a089de5555499424c462f6f7fc1b90103e77b37ceafbd38ff428b  agent-bridge-v0.2.0-aarch64-apple-darwin.tar.gz
-c0057bd0f20f28a5201a76c5c455c22bc0e81a41d342dbdc49517de00bda168c  agent-bridge-v0.2.0-aarch64-unknown-linux-gnu.tar.gz
-ffe86087f325ae0d6d4dae2064f43cd36b9ab3e4568f6892f1efb7c32a6770ab  agent-bridge-v0.2.0-x86_64-apple-darwin.tar.gz
-30fa19933363731bb6b8aadea0948643fea5561d7f880631f5aea3bd1f690006  agent-bridge-v0.2.0-x86_64-pc-windows-msvc.zip
-d16d92576b65f84d967aae24d1806bf6d1caa77643ef1e5c97e1c00083945d61  agent-bridge-v0.2.0-x86_64-unknown-linux-gnu.tar.gz
+5beaffafe10dd351fe553736bf20b1024fbec41f050339862f8982c3f0720ff3  agent-bridge-v0.2.1-aarch64-apple-darwin.tar.gz
+c67da9bab93047f267d8551632a550d00d36506d6fb50015a511bd44f1bd0a8a  agent-bridge-v0.2.1-aarch64-unknown-linux-gnu.tar.gz
+a1ef51d376d4682bdb28747a4f22c582e8dddc00c08f47fd8237dbce84bc2882  agent-bridge-v0.2.1-x86_64-apple-darwin.tar.gz
+3f0de148c5285b845fbf77cd505c16e04b3ae75ae702cf651e5a5a0d4ff8269a  agent-bridge-v0.2.1-x86_64-pc-windows-msvc.zip
+ff1f7e8d6ce31bef8d8428d2e4bc4a2826c3bd90fec519e05bb53fc6898a25a4  agent-bridge-v0.2.1-x86_64-unknown-linux-gnu.tar.gz
 ```
-
-### After the release
-
-`main` received these commits after the tag; none of them is part of the `v0.2.0` tree or its binaries:
-
-| Commit | Change | CI on `main` |
-|---|---|---|
-| `1f15d25` | The scenario ignores Firefox's notice of a socket closed by a reload (see Test results). | [46568084680](https://github.com/OmegaMc1331/agent-bridge/actions/runs/46568084680): every job passed. |
-| `7c2a55a` | This report. | [46569616088](https://github.com/OmegaMc1331/agent-bridge/actions/runs/46569616088): failed on macOS, `quick reloads leave one live connection` in Chromium, which revealed the workspace save fault described under AC-17. |
-| `e555b93` | A save in progress is sent again as the page leaves; changelog entry under Unreleased. | [46572164123](https://github.com/OmegaMc1331/agent-bridge/actions/runs/46572164123): every job passed except the end-to-end job on Linux, where scenario step 11 saw the new-output dot for the hidden session but the API already reported it as seen. The cause was not found: the daemon clears that flag only when a client reports itself visible or the page calls `POST /sessions/{id}/seen`, the page made no such request, and the test's helper sockets do not report themselves visible. The failed job was re-run once, unchanged, and passed (88/88); the test is counted as intermittent, not fixed. |
-| (this commit) | This report brought up to date. | |
-
-The release notes on GitHub were edited to list the workspace save fault among the known limitations. Still on GitHub: the `release-v0.2.0` branch, used to run CI before `main` was moved; it points at the tagged commit and can be deleted.
 
 ## Next version
 
-- **Keep hyperlinks in snapshots**, by tracking OSC 8 links beside the terminal engine or with an engine that stores them.
-- **Real agents on Linux and macOS**, and Linux and macOS performance numbers.
-- **Gemini CLI** on a machine where it is installed.
-- **Find why scenario step 11 failed once on Linux** (new-output flag already cleared when the API was read), with daemon logs kept as CI artifacts.
-- **Start sessions at their group's size**, which avoids the redraw after start and, on Windows, the lost first key in MSYS2 programs.
-- **A browser test for dragging tabs** between groups and onto edges.
-- **Signed Windows binaries, notarized macOS binaries**, and a Windows on Arm build.
-- **Sessions that survive a daemon restart**, which needs a separate process holding the terminals.
-- **Encrypted or OS-keychain storage** for profile environment variables.
-- **Safari** testing.
+- **Run the installers on an Intel Mac** (a `macos-15-intel` runner in the release workflow) and add Windows on ARM64 and musl builds.
+- **Sign the Windows binaries and notarize the macOS ones**, and publish a signature for `SHA256SUMS` independent of the release.
+- **Test Ctrl+C during a Windows installation.**
+- **Run the Linux ARM64 installer job on every change**, not only at release time.
+- **Keep daemon logs as CI artifacts**, to diagnose intermittent failures such as the event race fixed after the tag and the new-output flag seen once in v0.2.0's scenario.
