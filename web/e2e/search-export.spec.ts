@@ -82,6 +82,53 @@ test.afterAll(async () => {
   await api(token, "POST", "/api/v1/auth/logout").catch(() => undefined);
 });
 
+test("a shortcut assigned in the settings replaces the default and survives a reload", async () => {
+  await page
+    .getByRole("complementary", { name: "Projects" })
+    .getByTestId("session-item")
+    .filter({ hasText: "History: found / 300" })
+    .click();
+  await expect(page.getByTestId("terminal")).toHaveAttribute("data-phase", "live");
+  await page.getByRole("button", { name: "Settings" }).click();
+  const settings = page.getByRole("dialog", { name: "Settings" });
+  await settings
+    .getByRole("navigation", { name: "Settings sections" })
+    .getByRole("button", { name: "Shortcuts" })
+    .click();
+  await settings.getByRole("button", { name: "Change the shortcut for Find in terminal" }).click();
+  await expect(
+    settings.getByRole("button", { name: "Recording a shortcut for Find in terminal" }),
+  ).toBeFocused();
+  await page.keyboard.press("ControlOrMeta+Alt+G");
+  await expect
+    .poll(
+      async () =>
+        (await api<{ shortcuts: Record<string, string> }>(token, "GET", "/api/v1/preferences")).shortcuts[
+          "terminal.search"
+        ],
+    )
+    .toMatch(/^(Ctrl\+Alt|Alt\+Meta)\+G$/i);
+  await settings.getByRole("button", { name: "Done" }).click();
+
+  const bar = page.getByTestId("terminal-search");
+  for (const reload of [false, true]) {
+    if (reload) await page.reload();
+    const terminal = page.getByTestId("terminal");
+    await expect(terminal).toHaveAttribute("data-phase", "live");
+    await terminal.click();
+    await page.keyboard.press("ControlOrMeta+Shift+F");
+    await expect(bar).toBeHidden();
+    await page.keyboard.press("ControlOrMeta+Alt+G");
+    await expect(bar.getByRole("textbox", { name: "Find in terminal" })).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(bar).toBeHidden();
+  }
+
+  await api(token, "PATCH", "/api/v1/preferences", { shortcuts: { "terminal.search": null } });
+  await page.reload();
+  await expect(page.getByTestId("terminal")).toHaveAttribute("data-phase", "live");
+});
+
 test("search finds text in the scrollback without sending it to the agent", async () => {
   await page
     .getByRole("complementary", { name: "Projects" })
