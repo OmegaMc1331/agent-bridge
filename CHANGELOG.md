@@ -4,6 +4,25 @@ All notable changes to Agent Bridge are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-01
+
+Installation & Distribution. Agent Bridge installs, updates and uninstalls with one command, without Rust, Node.js or a clone of the repository. Updating from v0.2.0 changes nothing in the database.
+
+### Added
+
+- **One-command installation.** `irm https://raw.githubusercontent.com/OmegaMc1331/agent-bridge/main/install.ps1 | iex` on Windows (Windows PowerShell 5.1 and PowerShell 7) and `curl -fsSL https://raw.githubusercontent.com/OmegaMc1331/agent-bridge/main/install.sh | sh` on Linux and macOS (any POSIX `sh`). The installer detects the system and processor (including Rosetta on Apple silicon), reads the latest stable release from GitHub Releases, downloads the matching archive and `SHA256SUMS` of that release over HTTPS, refuses to install on a missing, ambiguous, malformed or mismatched checksum, checks the archive for paths outside its folder and links, runs the new binary before installing it, and installs into `%LOCALAPPDATA%\AgentBridge\bin` or `~/.local/bin` without administrator rights. See [docs/installation.md](docs/installation.md).
+- **PATH set up once.** The Windows installer adds its directory to the user `PATH` (never the system one) and to the current session; the Linux and macOS installer adds one marked line to the startup file of bash, zsh, fish or `sh`, and prints the command for the current terminal.
+- **Updates by running the command again.** Versions are compared by SemVer: the same version is left alone, an older one is replaced, a newer one is never replaced unless you ask for an older version and confirm it (`--allow-downgrade`). The previous binary is kept until the new one has started, and put back if it does not.
+- **No update under a running Agent Bridge.** The installers ask the installed binary for its status and look for a process running it, refuse to continue while Agent Bridge runs, and print the command to stop it. They never stop Agent Bridge or its sessions themselves.
+- **Uninstallers** (`uninstall.ps1`, `uninstall.sh`) that remove the binary and the `PATH` change the installer made, and keep projects, sessions, the workspace, settings and logs.
+- Options: `--version`, `--install-dir`, `--no-modify-path`, `--allow-downgrade`, `--non-interactive`, `--verbose`, `--help` (`-Version`, `-InstallDir` and so on in PowerShell), also settable through `AGENT_BRIDGE_INSTALL_*` environment variables for `irm | iex`.
+- Installer tests: a local GitHub stand-in serves real and deliberately broken releases (bad, missing and duplicated checksums, damaged archives, path traversal, links, HTTP errors, rate limits, interrupted downloads) to both installers, which also update the published v0.2.0 to the release candidate and check that user data is unchanged. See [docs/testing.md](docs/testing.md#installers).
+
+### Changed
+
+- The release workflow runs the installer tests against the archives it has just built, on Windows x64, Linux x64, Linux ARM64 and macOS on Apple silicon, before it publishes anything, and installs the published release with the one-line commands once it is out. CI runs them on every change, with dash, bash, ksh, BusyBox and zsh, Windows PowerShell 5.1 and PowerShell 7, and lints the scripts with ShellCheck and PSScriptAnalyzer.
+- The README leads with the one-command installation; manual installation stays documented.
+
 ### Fixed
 
 - A workspace change could be lost when the page was reloaded or closed while its save was being sent: the browser cancelled the request, and only a save still waiting to be sent was handed over as the page left. A save in progress is now sent again as the page leaves. v0.1.0 and v0.2.0 have this fault.
@@ -63,6 +82,7 @@ First release.
 - Documentation: architecture, agent profiles, session lifecycle, terminal protocol and REST API, security, platform support, testing and performance.
 - Test suites: Rust unit and integration tests, web unit tests, Playwright end-to-end tests in Chromium and Firefox, terminal fidelity checks against recordings of real programs, a real-agent check and performance measurements.
 
-[Unreleased]: https://github.com/OmegaMc1331/agent-bridge/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/OmegaMc1331/agent-bridge/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/OmegaMc1331/agent-bridge/releases/tag/v0.2.1
 [0.2.0]: https://github.com/OmegaMc1331/agent-bridge/releases/tag/v0.2.0
 [0.1.0]: https://github.com/OmegaMc1331/agent-bridge/releases/tag/v0.1.0
