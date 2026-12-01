@@ -103,6 +103,102 @@ jobs:
           if [ "${{ runner.os }}" = "Windows" ]; then suffix=".exe"; fi
           ls -l "target/release/agent-bridge${suffix}"
           bash scripts/smoke-test.sh "target/release/agent-bridge${suffix}" 47432 "" web/dist/index.html
+      - name: Package as a release candidate
+        run: |
+          set -euo pipefail
+          suffix=""
+          if [ "${{ runner.os }}" = "Windows" ]; then suffix=".exe"; fi
+          version="$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)"
+          target="$(rustc -vV | sed -n 's/^host: //p')"
+          bash scripts/package-release.sh "v${version}" "$target" "target/release/agent-bridge${suffix}" candidate
+          cd candidate
+          if command -v sha256sum > /dev/null; then sha256sum agent-bridge-* > SHA256SUMS; else shasum -a 256 agent-bridge-* > SHA256SUMS; fi
+          cat SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: candidate-${{ matrix.os }}
+          path: candidate
+          if-no-files-found: error
+          retention-days: 7
+
+  installer-lint:
+    name: Installer scripts lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: ShellCheck
+        run: |
+          shellcheck --version
+          shellcheck --shell=sh install.sh uninstall.sh tests/installers/public.sh
+          shellcheck scripts/package-release.sh scripts/fetch-release.sh tests/installers/run.sh
+      - name: PSScriptAnalyzer
+        shell: pwsh
+        run: |
+          Install-Module PSScriptAnalyzer -RequiredVersion 1.25.0 -Scope CurrentUser -Force
+          $found = @('install.ps1', 'uninstall.ps1', 'tests/installers/public.ps1') |
+            ForEach-Object { Invoke-ScriptAnalyzer -Path $_ -Severity Information, Warning, Error }
+          $found | Format-Table -AutoSize -Wrap
+          if ($found) { exit 1 }
+
+  installers:
+    name: Installers (${{ matrix.os }})
+    needs: binary
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      INSTALLER_CANDIDATE_DIR: ${{ github.workspace }}/candidate
+      INSTALLER_PREVIOUS_DIR: ${{ github.workspace }}/previous
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v4
+        with:
+          name: candidate-${{ matrix.os }}
+          path: candidate
+      - name: Download v0.2.0 to update from
+        run: |
+          archive="$(cd candidate && ls agent-bridge-v*)"
+          archive="${archive%.zip}"
+          archive="${archive%.tar.gz}"
+          bash scripts/fetch-release.sh v0.2.0 "${archive#agent-bridge-v*-}" previous
+      - name: Install the shells to test with
+        if: runner.os != 'Windows'
+        run: |
+          if [ "${{ runner.os }}" = "Linux" ]; then
+            sudo apt-get update -q
+            sudo apt-get install -y -q ksh zsh busybox
+          else
+            HOMEBREW_NO_AUTO_UPDATE=1 brew install dash
+          fi
+      - name: install.sh
+        if: runner.os != 'Windows'
+        run: bash tests/installers/run.sh
+      - name: install.sh under Git Bash, Linux simulated
+        if: runner.os == 'Windows'
+        env:
+          INSTALLER: sh
+          INSTALLER_SHELL: dash
+        run: node --test --test-reporter=spec tests/installers/installers.test.mjs
+      - name: install.ps1 on Windows PowerShell 5.1
+        if: runner.os == 'Windows'
+        env:
+          INSTALLER: powershell
+          INSTALLER_TEST_USER_PATH: "1"
+        run: node --test --test-reporter=spec tests/installers/installers.test.mjs
+      - name: install.ps1 on PowerShell 7
+        if: runner.os == 'Windows'
+        env:
+          INSTALLER: pwsh
+          INSTALLER_TEST_USER_PATH: "1"
+        run: node --test --test-reporter=spec tests/installers/installers.test.mjs
 
   e2e:
     name: End-to-end (${{ matrix.os }})
