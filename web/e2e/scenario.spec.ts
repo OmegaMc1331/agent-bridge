@@ -376,11 +376,9 @@ test("steps 1-23: tabs, groups, unread output, search, export, preferences, save
     await openLayoutFromPalette("Three groups");
     await expect(page.getByTestId("group")).toHaveCount(3);
     for (const name of NAMES) await expect(terminalOf(page, name)).toHaveAttribute("data-phase", "live");
-    expect(groupsOf((await workspace()).layout.root).map((group) => group.tabs)).toEqual([
-      [sessions.one.id],
-      [sessions.two.id],
-      [sessions.three.id],
-    ]);
+    await expect
+      .poll(async () => groupsOf((await workspace()).layout.root).map((group) => group.tabs))
+      .toEqual([[sessions.one.id], [sessions.two.id], [sessions.three.id]]);
     await expectProcessesUnchanged();
   });
 
