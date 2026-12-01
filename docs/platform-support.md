@@ -23,7 +23,7 @@ The one-command installers ([installation](installation.md)) choose the archive 
 | Windows x64 | `install.ps1` | Run on a developer machine (Windows 11, Windows PowerShell 5.1) and in CI on `windows-latest` with Windows PowerShell 5.1 and PowerShell 7, against stand-in releases and the real v0.2.0, v0.2.1 and candidate binaries, including `Ctrl+C` and forced termination at each step. `install.sh` also runs there under Git Bash, with Linux simulated. |
 | Linux x64 | `install.sh` | In CI on `ubuntu-latest` with dash, bash, ksh, BusyBox `sh` and zsh in `sh` mode, including signals at each step and a full small file system; before publication on `ubuntu-22.04` with the archives being released; after publication with the public command. |
 | Linux arm64 | `install.sh` | In CI on `ubuntu-24.04-arm`, before publication on `ubuntu-22.04-arm` with the archives being released, after publication with the public command on `ubuntu-24.04-arm`. |
-| macOS, Apple silicon | `install.sh` | In CI on `macos-latest` with `/bin/sh`, bash, dash and zsh in `sh` mode, and with `/bin/sh` running under Rosetta (which must still choose the Apple silicon archive); before and after publication as above. |
+| macOS, Apple silicon | `install.sh` | In CI on `macos-latest` with `/bin/sh`, bash, dash, ksh and zsh in `sh` mode, and with `/bin/sh` running under Rosetta (which must still choose the Apple silicon archive); before and after publication as above. |
 | macOS, Intel | `install.sh` | In CI and before publication on `macos-15-intel`, natively, with the Intel candidate and the real v0.2.0 and v0.2.1 Intel binaries; after publication with the public command. |
 
 Every installer suite (`tests/installers/*.test.mjs`) runs on each of these; see [testing](testing.md#installers).
