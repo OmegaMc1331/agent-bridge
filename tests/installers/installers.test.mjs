@@ -10,6 +10,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
+import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { delimiter, join, relative } from "node:path";
 import { after, test } from "node:test";
@@ -768,8 +769,12 @@ async function cli(box, binary, args, env = {}) {
   return run(binary, args, { env: binaryEnv(box, env), timeout: 90_000 });
 }
 
-function freePort() {
-  return 47_600 + Math.floor(Math.random() * 2_000);
+async function freePort() {
+  const probe = createServer();
+  await new Promise((resolve) => probe.listen(0, "127.0.0.1", resolve));
+  const { port } = probe.address();
+  await new Promise((resolve) => probe.close(resolve));
+  return port;
 }
 
 async function preferences(home, patch) {
@@ -796,7 +801,7 @@ test("installs the release candidate, which starts and stops", needsReal, async 
   assert.match(result.output, new RegExp(`Agent Bridge ${candidate.version} installed successfully`));
   const binary = box.binary();
   assert.equal((await cli(box, binary, ["--version"])).stdout.trim(), `agent-bridge ${candidate.version}`);
-  const port = freePort();
+  const port = await freePort();
   ok(await cli(box, binary, ["start", "--port", String(port)]));
   box.defer(() => cli(box, binary, ["stop", "--yes"]));
   const status = JSON.parse((await cli(box, binary, ["status", "--json"])).stdout);
@@ -814,7 +819,7 @@ test("updates the published v0.2.0 and keeps every piece of user data", needsRea
   ok(await installWith(box, { version: previous.tag }));
   const binary = box.binary();
   assert.equal((await cli(box, binary, ["--version"])).stdout.trim(), `agent-bridge ${previous.version}`);
-  const port = freePort();
+  const port = await freePort();
   ok(await cli(box, binary, ["start", "--port", String(port)]));
   const changed = await preferences(box.data, { confirm_before_stop: false });
   assert.equal(changed.confirm_before_stop, false);
@@ -844,7 +849,7 @@ test("never replaces or stops a running Agent Bridge", needsReal, async (t) => {
   ok(await installWith(box, { version: previous.tag }));
   const binary = box.binary();
   const original = readFileSync(binary);
-  const port = freePort();
+  const port = await freePort();
   ok(await cli(box, binary, ["start", "--port", String(port)]));
   box.defer(() => cli(box, binary, ["stop", "--yes"]));
   const before = JSON.parse((await cli(box, binary, ["status", "--json"])).stdout);
@@ -869,7 +874,7 @@ test("finds a running Agent Bridge started with another AGENT_BRIDGE_HOME and po
   const binary = box.binary();
   const original = readFileSync(binary);
   const otherHome = join(box.root, "other home");
-  const env = { AGENT_BRIDGE_HOME: otherHome, AGENT_BRIDGE_PORT: String(freePort()) };
+  const env = { AGENT_BRIDGE_HOME: otherHome, AGENT_BRIDGE_PORT: String(await freePort()) };
   ok(await cli(box, binary, ["start"], env));
   box.defer(() => cli(box, binary, ["stop", "--yes"], env));
 
