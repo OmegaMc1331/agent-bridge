@@ -368,7 +368,7 @@ process_start() {
 	if [ -r /proc/self/stat ]; then
 		if process_stat=$(cat "/proc/$1/stat" 2>/dev/null); then
 			printf '%s\n' "${process_stat##*")"}" | awk '{ print $20 }'
-		elif [ -e "/proc/$1" ] || kill -0 "$1" 2>/dev/null || ! (LC_ALL=C kill -0 "$1" 2>&1 | grep -q 'No such process'); then
+		elif [ -e "/proc/$1" ] || kill -0 "$1" 2>/dev/null || ! (LC_ALL=C kill -0 "$1" 2>&1 | grep -qi 'no such process'); then
 			return 2
 		fi
 	elif command -v ps >/dev/null 2>&1; then
@@ -457,8 +457,11 @@ take_lock() {
 }
 
 drop_lock() {
+	grep -qx "pid=$$" "$1/owner" 2>/dev/null || return 0
 	rm -f "$1/owner"
-	rmdir "$1" 2>/dev/null
+	rmdir "$1" 2>/dev/null && return 0
+	owner_record >"$1/owner" 2>/dev/null
+	return 1
 }
 
 lock_install_dir() {

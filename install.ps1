@@ -553,7 +553,7 @@ AGENT_BRIDGE_INSTALL_ALLOW_DOWNGRADE=1, AGENT_BRIDGE_INSTALL_NON_INTERACTIVE=1, 
             }
         }
 
-        function Remove-Leftover([string]$Path) {
+        function Clear-Leftover([string]$Path) {
             if ($Path -and (Test-Path -LiteralPath $Path)) {
                 try {
                     Invoke-WithRetry { [IO.File]::Delete($Path) }
@@ -566,19 +566,19 @@ AGENT_BRIDGE_INSTALL_ALLOW_DOWNGRADE=1, AGENT_BRIDGE_INSTALL_NON_INTERACTIVE=1, 
         function Close-Journal([string[]]$Paths) {
             $kept = $false
             foreach ($path in $Paths) {
-                Remove-Leftover $path
+                Clear-Leftover $path
                 if ($path -and (Test-Path -LiteralPath $path)) {
                     $kept = $true
                 }
             }
             if (-not $kept) {
-                Remove-Leftover $State.Journal
+                Clear-Leftover $State.Journal
             }
         }
 
         function Repair-Transaction {
             $State.Recovered = $null
-            Remove-Leftover "$($State.Journal).tmp"
+            Clear-Leftover "$($State.Journal).tmp"
             if (-not (Test-Path -LiteralPath $State.Journal)) {
                 Restore-LegacyBackup
                 return $null
@@ -982,7 +982,7 @@ AGENT_BRIDGE_INSTALL_ALLOW_DOWNGRADE=1, AGENT_BRIDGE_INSTALL_NON_INTERACTIVE=1, 
             try {
                 Write-Journal 'prepared'
             } catch {
-                Remove-Leftover "$($State.Journal).tmp"
+                Clear-Leftover "$($State.Journal).tmp"
                 Exit-WithError "could not write to $($State.Dir); nothing was changed: $(Get-ErrorMessage $_.Exception)"
             }
             $State.Transaction = $true

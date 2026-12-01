@@ -247,7 +247,7 @@ With irm | iex, set AGENT_BRIDGE_INSTALL_DIR to choose the directory.
             }
         }
 
-        function Remove-Leftover([string]$Path) {
+        function Clear-Leftover([string]$Path) {
             if ($Path -and (Test-Path -LiteralPath $Path)) {
                 try {
                     Invoke-WithRetry { [IO.File]::Delete($Path) }
@@ -260,19 +260,19 @@ With irm | iex, set AGENT_BRIDGE_INSTALL_DIR to choose the directory.
         function Close-Journal([string[]]$Paths) {
             $kept = $false
             foreach ($path in $Paths) {
-                Remove-Leftover $path
+                Clear-Leftover $path
                 if ($path -and (Test-Path -LiteralPath $path)) {
                     $kept = $true
                 }
             }
             if (-not $kept) {
-                Remove-Leftover $State.Journal
+                Clear-Leftover $State.Journal
             }
         }
 
         function Repair-Transaction {
             $State.Recovered = $null
-            Remove-Leftover "$($State.Journal).tmp"
+            Clear-Leftover "$($State.Journal).tmp"
             if (-not (Test-Path -LiteralPath $State.Journal)) {
                 Restore-LegacyBackup
                 return $null
@@ -528,7 +528,7 @@ With irm | iex, set AGENT_BRIDGE_INSTALL_DIR to choose the directory.
             Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'AgentBridge'
         }
 
-        function Remove-EmptyDefaultDir {
+        function Clear-EmptyDefaultDir {
             if (-not $State.Default -or -not (Test-Path -LiteralPath $State.Dir -PathType Container)) {
                 return
             }
@@ -566,7 +566,7 @@ With irm | iex, set AGENT_BRIDGE_INSTALL_DIR to choose the directory.
             }
             Invoke-PathCleanup
             Unlock-InstallDir
-            Remove-EmptyDefaultDir
+            Clear-EmptyDefaultDir
             Write-Line ''
             if ($version) {
                 Write-Line "Agent Bridge $version was uninstalled."
