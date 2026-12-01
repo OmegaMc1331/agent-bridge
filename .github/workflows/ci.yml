@@ -82,7 +82,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [ubuntu-latest, ubuntu-24.04-arm, windows-latest, macos-latest, macos-15-intel]
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -146,7 +146,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [ubuntu-latest, ubuntu-24.04-arm, windows-latest, macos-latest, macos-15-intel]
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -154,6 +154,7 @@ jobs:
     env:
       INSTALLER_CANDIDATE_DIR: ${{ github.workspace }}/candidate
       INSTALLER_PREVIOUS_DIR: ${{ github.workspace }}/previous
+      INSTALLER_OLDER_DIR: ${{ github.workspace }}/older
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -163,12 +164,13 @@ jobs:
         with:
           name: candidate-${{ matrix.os }}
           path: candidate
-      - name: Download v0.2.0 to update from
+      - name: Download v0.2.1 and v0.2.0 to update from
         run: |
           archive="$(cd candidate && ls agent-bridge-v*)"
           archive="${archive%.zip}"
           archive="${archive%.tar.gz}"
-          bash scripts/fetch-release.sh v0.2.0 "${archive#agent-bridge-v*-}" previous
+          bash scripts/fetch-release.sh v0.2.1 "${archive#agent-bridge-v*-}" previous
+          bash scripts/fetch-release.sh v0.2.0 "${archive#agent-bridge-v*-}" older
       - name: Install the shells to test with
         if: runner.os != 'Windows'
         run: |
@@ -178,27 +180,38 @@ jobs:
           else
             HOMEBREW_NO_AUTO_UPDATE=1 brew install dash
           fi
+      - name: A small file system for the full-disk test
+        if: runner.os == 'Linux'
+        run: |
+          sudo mkdir -p /mnt/agent-bridge-small
+          sudo mount -t tmpfs -o size=2m,mode=1777 tmpfs /mnt/agent-bridge-small
+          echo "INSTALLER_SMALL_FS=/mnt/agent-bridge-small" >> "$GITHUB_ENV"
       - name: install.sh
         if: runner.os != 'Windows'
         run: bash tests/installers/run.sh
+      - name: install.sh from a shell running under Rosetta
+        if: ${{ !cancelled() && runner.os == 'macOS' && runner.arch == 'ARM64' }}
+        run: |
+          arch -x86_64 /usr/bin/true 2>/dev/null || sudo softwareupdate --install-rosetta --agree-to-license
+          INSTALLER=sh INSTALLER_SHELL="arch -x86_64 /bin/sh" node --test --test-concurrency=1 --test-reporter=spec tests/installers/installers.test.mjs
       - name: install.sh under Git Bash, Linux simulated
         if: runner.os == 'Windows'
         env:
           INSTALLER: sh
           INSTALLER_SHELL: dash
-        run: node --test --test-reporter=spec tests/installers/installers.test.mjs
+        run: node --test --test-concurrency=1 --test-reporter=spec tests/installers/*.test.mjs
       - name: install.ps1 on Windows PowerShell 5.1
         if: ${{ !cancelled() && runner.os == 'Windows' }}
         env:
           INSTALLER: powershell
           INSTALLER_TEST_USER_PATH: "1"
-        run: node --test --test-reporter=spec tests/installers/installers.test.mjs
+        run: node --test --test-concurrency=1 --test-reporter=spec tests/installers/*.test.mjs
       - name: install.ps1 on PowerShell 7
         if: ${{ !cancelled() && runner.os == 'Windows' }}
         env:
           INSTALLER: pwsh
           INSTALLER_TEST_USER_PATH: "1"
-        run: node --test --test-reporter=spec tests/installers/installers.test.mjs
+        run: node --test --test-concurrency=1 --test-reporter=spec tests/installers/*.test.mjs
 
   e2e:
     name: End-to-end (${{ matrix.os }})

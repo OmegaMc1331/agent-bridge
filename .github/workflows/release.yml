@@ -103,6 +103,33 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  intel-mac:
+    name: Run the macOS Intel build on an Intel Mac
+    needs: build
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-dist
+          path: web/dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-x86_64-apple-darwin
+          path: dist
+      - name: Smoke test on the Intel processor
+        run: |
+          set -euo pipefail
+          sysctl -n machdep.cpu.brand_string
+          test "$(uname -m)" = x86_64
+          test "$(sysctl -n sysctl.proc_translated 2>/dev/null || echo 0)" != 1
+          tar -xzf dist/agent-bridge-*-x86_64-apple-darwin.tar.gz -C dist
+          binary="$(ls dist/agent-bridge-*-x86_64-apple-darwin/agent-bridge)"
+          file "$binary"
+          expected=""
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then expected="${GITHUB_REF_NAME#v}"; fi
+          bash scripts/smoke-test.sh "$binary" 47432 "$expected" web/dist/index.html
+
   installers:
     name: Installers on ${{ matrix.target }}
     needs: build
@@ -118,6 +145,8 @@ jobs:
             os: ubuntu-22.04-arm
           - target: aarch64-apple-darwin
             os: macos-latest
+          - target: x86_64-apple-darwin
+            os: macos-15-intel
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -125,6 +154,7 @@ jobs:
     env:
       INSTALLER_CANDIDATE_DIR: ${{ github.workspace }}/candidate
       INSTALLER_PREVIOUS_DIR: ${{ github.workspace }}/previous
+      INSTALLER_OLDER_DIR: ${{ github.workspace }}/older
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -140,8 +170,10 @@ jobs:
         run: |
           if command -v sha256sum > /dev/null; then sha256sum agent-bridge-* > SHA256SUMS; else shasum -a 256 agent-bridge-* > SHA256SUMS; fi
           cat SHA256SUMS
-      - name: Download v0.2.0 to update from
-        run: bash scripts/fetch-release.sh v0.2.0 ${{ matrix.target }} previous
+      - name: Download v0.2.1 and v0.2.0 to update from
+        run: |
+          bash scripts/fetch-release.sh v0.2.1 ${{ matrix.target }} previous
+          bash scripts/fetch-release.sh v0.2.0 ${{ matrix.target }} older
       - name: Install the shells to test with
         if: runner.os != 'Windows'
         run: |
@@ -151,25 +183,42 @@ jobs:
           else
             HOMEBREW_NO_AUTO_UPDATE=1 brew install dash
           fi
+      - name: A small file system for the full-disk test
+        if: runner.os == 'Linux'
+        run: |
+          sudo mkdir -p /mnt/agent-bridge-small
+          sudo mount -t tmpfs -o size=2m,mode=1777 tmpfs /mnt/agent-bridge-small
+          echo "INSTALLER_SMALL_FS=/mnt/agent-bridge-small" >> "$GITHUB_ENV"
       - name: install.sh
         if: runner.os != 'Windows'
         run: bash tests/installers/run.sh
+      - name: install.sh from a shell running under Rosetta
+        if: ${{ !cancelled() && runner.os == 'macOS' && runner.arch == 'ARM64' }}
+        run: |
+          arch -x86_64 /usr/bin/true 2>/dev/null || sudo softwareupdate --install-rosetta --agree-to-license
+          INSTALLER=sh INSTALLER_SHELL="arch -x86_64 /bin/sh" node --test --test-concurrency=1 --test-reporter=spec tests/installers/installers.test.mjs
+      - name: install.sh under Git Bash, Linux simulated
+        if: runner.os == 'Windows'
+        env:
+          INSTALLER: sh
+          INSTALLER_SHELL: dash
+        run: node --test --test-concurrency=1 --test-reporter=spec tests/installers/*.test.mjs
       - name: install.ps1 on Windows PowerShell 5.1
         if: ${{ !cancelled() && runner.os == 'Windows' }}
         env:
           INSTALLER: powershell
           INSTALLER_TEST_USER_PATH: "1"
-        run: node --test --test-reporter=spec tests/installers/installers.test.mjs
+        run: node --test --test-concurrency=1 --test-reporter=spec tests/installers/*.test.mjs
       - name: install.ps1 on PowerShell 7
         if: ${{ !cancelled() && runner.os == 'Windows' }}
         env:
           INSTALLER: pwsh
           INSTALLER_TEST_USER_PATH: "1"
-        run: node --test --test-reporter=spec tests/installers/installers.test.mjs
+        run: node --test --test-concurrency=1 --test-reporter=spec tests/installers/*.test.mjs
 
   publish:
     name: Publish the release
-    needs: [build, installers]
+    needs: [build, intel-mac, installers]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
@@ -234,7 +283,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-latest, ubuntu-24.04-arm, macos-latest]
+        os: [windows-latest, ubuntu-latest, ubuntu-24.04-arm, macos-latest, macos-15-intel]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v5
