@@ -8,7 +8,7 @@ v0.2.0 replaces the fixed Single/Split/Quad panes of v0.1.0 with a workspace of 
 
 Nothing in the workspace starts, stops or restarts a process: closing tabs and groups, changing or opening layouts, reloading and closing the browser only detach views. The release keeps every v0.1.0 feature, its security model and its data.
 
-All critical criteria pass: processes, migration (including a failed upgrade leaving the old database intact), security, and terminal fidelity (9/9 recordings; Codex, Claude Code and OpenCode rebuilt identically from snapshots apart from hyperlinks). Checking real agents found three snapshot faults (24-bit colours, bold next to faint, synchronized output), fixed before the release. The first full CI run of the release branch found two more problems, also handled before the tag: a terminal could be resized a second time at the first tab switch because its computed size depended on its previous size (seen in Firefox on Windows; fixed), and on Linux and macOS a full-screen program that does not redraw after a narrowing and widening is shown differently by the page and by a rebuilt page (documented as a limitation; real programs redraw). Performance matches v0.1.0 except for the memory spent on keeping up to six hidden terminals alive, which is bounded. 27 criteria pass; AC-28 is partial because commits published with v0.1.0 carry AI co-author trailers that cannot be removed without rewriting `main` and the `v0.1.0` tag.
+All critical criteria pass: processes, migration (including a failed upgrade leaving the old database intact), security, and terminal fidelity (9/9 recordings; Codex, Claude Code and OpenCode rebuilt identically from snapshots apart from hyperlinks). Checking real agents found three snapshot faults (24-bit colours, bold next to faint, synchronized output), fixed before the release. The first full CI run of the release branch found two more problems, also handled before the tag: a terminal could be resized a second time at the first tab switch because its computed size depended on its previous size (seen in Firefox on Windows; fixed), and on Linux and macOS a full-screen program that does not redraw after a narrowing and widening is shown differently by the page and by a rebuilt page (documented as a limitation; real programs redraw). Performance matches v0.1.0 except for the memory spent on keeping up to six hidden terminals alive, which is bounded. 26 criteria pass and two are partial. AC-17: a workspace change whose save is still being sent when the page is reloaded or closed can be lost; v0.1.0 has the same fault, CI found it on `main` after the release, and it is fixed there for the next version. AC-28: commits published with v0.1.0 carry AI co-author trailers that cannot be removed without rewriting `main` and the `v0.1.0` tag.
 
 ## Baseline
 
@@ -94,7 +94,7 @@ Critical criteria (processes, data migration, security, terminal fidelity) are m
 | AC-14 | Terminal customization applies without restart | PASS | `scenario.spec.ts` step 14 (font size changed in the settings, the open terminals re-measured without a reload, processes unchanged, the setting kept after the browser is reopened); `reconstruction.spec.ts` "views match a live terminal after repeated resizes and a font change". |
 | AC-15 | Exports produce real, usable files | PASS | `search-export.spec.ts` "output exports as plain or coloured text with a safe file name" reads the downloaded files and checks their content; `bridge-core` export tests (only colour and style codes kept). |
 | AC-16 | Named layouts can be saved and restored | PASS | `layouts.spec.ts` (save, replace only after confirmation, reopen, rename, delete); daemon and storage layout tests. |
-| AC-17 | Workspace restored after the browser closes | PASS | `persistence.spec.ts` "closing the browser keeps agents running and reopening it restores sessions, terminals and the workspace"; `scenario.spec.ts` (browser closed and reopened mid-scenario). |
+| AC-17 | Workspace restored after the browser closes | PARTIAL | `persistence.spec.ts` "closing the browser keeps agents running and reopening it restores sessions, terminals and the workspace"; `scenario.spec.ts` (browser closed and reopened mid-scenario). Fault found after the release: a change whose save is being sent when the page goes away is lost, because the browser cancels that request and only a save still waiting for its 400 ms delay was handed over to a keepalive request. CI caught it on macOS (a tab opened 335 ms before five quick reloads was missing; the trace shows the save cancelled with `net::ERR_ABORTED`). v0.1.0 has the same fault. Fixed on `main` in `e555b93` with a unit test that fails without the fix; not in the v0.2.0 binaries. |
 | AC-18 | v0.1.0 data migrated without loss (**critical**) | PASS | `bridge-storage` "a_database_written_by_version_0_1_0_is_upgraded_without_loss" (a database written by the published v0.1.0 binary: backup, every project, profile, session and argument, converted groups and preferences, original document kept) and "a_failed_upgrade_leaves_the_version_0_1_0_database_as_it_was"; `scenario.spec.ts` steps 24–25 start the release binary on that database. |
 | AC-19 | Exclusive terminal control preserved | PASS | `workspace.spec.ts` "a second tab watches read-only until it takes control"; `reconnect.spec.ts` "control moves between two browsers and a reload does not take it back"; `scenario.spec.ts` (control exclusive between two browsers); runtime controller tests. |
 | AC-20 | Security protections remain effective (**critical**) | PASS | The v0.1.0 security tests in `bridge-daemon` (loopback only, tokens, origins, CSP, logs free of input and secrets) all pass; new: environment values absent from listings and logs, layout and preference validation, safe export file names, search confined to the page, exported files offered as downloads only. `workspace.spec.ts` checks the CSP and foreign-origin rejection in the browser. |
@@ -212,6 +212,7 @@ Browsers: Edge, Chromium and Firefox tested. Safari not tested and not claimed.
 - On Windows, MSYS2 programs (Git Bash, Git's Vim) can lose the first key typed after a resize. Agent Bridge sends fewer resizes but cannot fix the runtime.
 - On Linux and macOS, a program that ignores `SIGHUP` (or a background job, or a process that called `setsid`) can outlive a crashed daemon. It is documented with a way to find such processes.
 - Profile environment variables are stored unencrypted in the local SQLite database; the API hides their values from listings, which is not encryption.
+- A layout change made just before a reload or closing the page can be lost if its save is being sent at that moment, about the first few hundred milliseconds after the change (v0.1.0 has the same fault). Fixed on `main` (`e555b93`) for the next version.
 - A database upgraded by v0.2.0 cannot be opened by v0.1.0; going back means restoring the automatic backup.
 - Binaries are not code-signed or notarized; there is no Windows on Arm build; the macOS Intel binary is cross-compiled and not run.
 - The interface is in English only.
@@ -256,13 +257,25 @@ ffe86087f325ae0d6d4dae2064f43cd36b9ab3e4568f6892f1efb7c32a6770ab  agent-bridge-v
 d16d92576b65f84d967aae24d1806bf6d1caa77643ef1e5c97e1c00083945d61  agent-bridge-v0.2.0-x86_64-unknown-linux-gnu.tar.gz
 ```
 
-After the tag, `main` received two commits: `1f15d25` (the scenario console filter described under Test results) and the commit adding this report; neither is part of the `v0.2.0` tree. Still on GitHub: the `release-v0.2.0` branch, used to run CI before `main` was moved; it points at the tagged commit and can be deleted.
+### After the release
+
+`main` received these commits after the tag; none of them is part of the `v0.2.0` tree or its binaries:
+
+| Commit | Change | CI on `main` |
+|---|---|---|
+| `1f15d25` | The scenario ignores Firefox's notice of a socket closed by a reload (see Test results). | [46568084680](https://github.com/OmegaMc1331/agent-bridge/actions/runs/46568084680): every job passed. |
+| `7c2a55a` | This report. | [46569616088](https://github.com/OmegaMc1331/agent-bridge/actions/runs/46569616088): failed on macOS, `quick reloads leave one live connection` in Chromium, which revealed the workspace save fault described under AC-17. |
+| `e555b93` | A save in progress is sent again as the page leaves; changelog entry under Unreleased. | [46572164123](https://github.com/OmegaMc1331/agent-bridge/actions/runs/46572164123): every job passed except the end-to-end job on Linux, where scenario step 11 saw the new-output dot for the hidden session but the API already reported it as seen. The cause was not found: the daemon clears that flag only when a client reports itself visible or the page calls `POST /sessions/{id}/seen`, the page made no such request, and the test's helper sockets do not report themselves visible. The failed job was re-run once, unchanged, and passed (88/88); the test is counted as intermittent, not fixed. |
+| (this commit) | This report brought up to date. | |
+
+The release notes on GitHub were edited to list the workspace save fault among the known limitations. Still on GitHub: the `release-v0.2.0` branch, used to run CI before `main` was moved; it points at the tagged commit and can be deleted.
 
 ## Next version
 
 - **Keep hyperlinks in snapshots**, by tracking OSC 8 links beside the terminal engine or with an engine that stores them.
 - **Real agents on Linux and macOS**, and Linux and macOS performance numbers.
 - **Gemini CLI** on a machine where it is installed.
+- **Find why scenario step 11 failed once on Linux** (new-output flag already cleared when the API was read), with daemon logs kept as CI artifacts.
 - **Start sessions at their group's size**, which avoids the redraw after start and, on Windows, the lost first key in MSYS2 programs.
 - **A browser test for dragging tabs** between groups and onto edges.
 - **Signed Windows binaries, notarized macOS binaries**, and a Windows on Arm build.
