@@ -217,7 +217,7 @@ async function screen(token, id) {
   await Promise.all(writes);
   const buffer = terminal.buffer.active;
   const lines = [];
-  // Logical lines: a row that continues the previous one (soft wrap in a narrow pane) is joined to it.
+  // Logical lines: a row that continues the previous one (soft wrap in a narrow terminal) is joined to it.
   for (let index = 0; index < buffer.length; index++) {
     const row = buffer.getLine(index);
     const text = row?.translateToString(true) ?? "";
@@ -418,7 +418,7 @@ try {
   report(
     `${shell.name}: ${shellRun.session.status}, pid ${shellRun.session.process_id}, ` +
       `working directory is the project: ${shellRun.session.cwd === repo}, ` +
-      `browser pane in control: ${(await shellRun.terminal.getAttribute("data-controller")) === "true"}`,
+      `browser view in control: ${(await shellRun.terminal.getAttribute("data-controller")) === "true"}`,
   );
   const prompts = async () =>
     (await screen(token, shellRun.id)).lines.filter((line) =>
@@ -496,12 +496,12 @@ try {
       // No vimrc, no viminfo and no swap file: nothing outside the project is read or written.
       args: ["-u", "NONE", "-i", "NONE", "-N", "-n", "note.txt"],
     });
-    // Vim starts at the size of the pane it opens in, so the pane never resizes it. On Windows,
+    // Vim starts at the size of the group it opens in, so the group never resizes it. On Windows,
     // programs built on MSYS2 (Git's Vim and bash) can drop the first key typed after a resize
     // (see platform-support.md); the dialog, already used for the shell, starts sessions at a
-    // default size that the pane then fits.
-    const paneSize = (await screen(token, shellRun.id)).size;
-    const [cols, rows] = paneSize.split("x").map(Number);
+    // default size that the group then fits.
+    const groupSize = (await screen(token, shellRun.id)).size;
+    const [cols, rows] = groupSize.split("x").map(Number);
     const created = await api(token, "POST", "/api/v1/sessions", {
       project_id: shellRun.session.project_id,
       profile_id: "interface-check-vim",
@@ -534,7 +534,7 @@ try {
     const useVim = async () => {
       await until("vim's screen", async () => {
         const shown = await screen(token, vimRun.id);
-        if (shown.size !== paneSize) resized = true;
+        if (shown.size !== groupSize) resized = true;
         return (
           shown.alternate && shown.lines.some((line) => line.startsWith("~"))
         );
@@ -563,7 +563,7 @@ try {
     const saved = readFileSync(join(repo, "note.txt"), "utf8");
     const finalScreen = await screen(token, vimRun.id);
     const restored = !finalScreen.alternate;
-    if (finalScreen.size !== paneSize) resized = true;
+    if (finalScreen.size !== groupSize) resized = true;
     const ok =
       saved === "Typed in vim from the browser\n" &&
       ended.exit_code === 0 &&
@@ -571,7 +571,7 @@ try {
       !resized;
     if (!ok) failed = true;
     report(
-      `vim: opened from the sidebar at the pane's size (${paneSize}, kept: ${!resized}) on the alternate screen; ` +
+      `vim: opened from the sidebar at the group's size (${groupSize}, kept: ${!resized}) on the alternate screen; ` +
         `insert mode, Escape and :wq typed in the browser ` +
         `saved the file (${saved === "Typed in vim from the browser\n" ? "content as typed" : `unexpected content ${JSON.stringify(saved)}`}), ` +
         `exit code ${ended.exit_code}, back on the main screen: ${restored}, ` +
@@ -579,33 +579,33 @@ try {
     );
   }
 
-  // Quad: the first shell in pane 1, three more started from the empty panes' own buttons.
+  // Quad: the first shell in group 1, three more started from the empty groups' own buttons.
   await page
     .getByRole("complementary", { name: "Projects" })
     .getByTestId("session-item")
     .filter({ hasText: "shell from the dialog" })
     .click();
   await page.getByRole("radio", { name: "Quad layout" }).click();
-  const panes = page.getByTestId("pane");
-  await until("four panes", async () => (await panes.count()) === 4);
+  const groups = page.getByTestId("group");
+  await until("four groups", async () => (await groups.count()) === 4);
   const quad = [shellRun];
   for (let index = 1; index < 4; index++) {
     const run = await startFromDialog(
       shell.name,
-      `quad pane ${index + 1}`,
-      panes.nth(index).getByRole("button", { name: "New session" }),
+      `quad group ${index + 1}`,
+      groups.nth(index).getByRole("button", { name: "New session" }),
     );
-    started.push([`${shell.name} (pane ${index + 1})`, run]);
+    started.push([`${shell.name} (group ${index + 1})`, run]);
     quad.push(run);
   }
   for (const [index, run] of quad.entries()) {
-    const shown = await panes
+    const shown = await groups
       .nth(index)
       .getByTestId("terminal")
       .getAttribute("data-session");
     if (shown !== run.id)
-      throw new Error(`pane ${index + 1} shows another session`);
-    await until(`a prompt in pane ${index + 1}`, async () =>
+      throw new Error(`group ${index + 1} shows another session`);
+    await until(`a prompt in group ${index + 1}`, async () =>
       (await screen(token, run.id)).lines.some((line) =>
         shell.prompt.test(line),
       ),
@@ -618,7 +618,7 @@ try {
   }
   for (const [index, run] of quad.entries()) {
     const own = `quad-pane-${index + 1}`;
-    const lines = await until(`the result in pane ${index + 1}`, async () => {
+    const lines = await until(`the result in group ${index + 1}`, async () => {
       const shown = await screen(token, run.id);
       return shown.lines.some((line) => line.trim() === own)
         ? shown.lines
@@ -628,11 +628,11 @@ try {
       (line) => /^quad-pane-\d$/.test(line.trim()) && line.trim() !== own,
     );
     if (foreign.length > 0)
-      throw new Error(`pane ${index + 1} shows another pane's output`);
+      throw new Error(`group ${index + 1} shows another group's output`);
   }
   report(
-    "Quad layout: three more shells started from the empty panes' New session buttons; " +
-      "each of the four live panes took its own typed command and showed only its own result",
+    "Quad layout: three more shells started from the empty groups' New session buttons; " +
+      "each of the four live groups took its own typed command and showed only its own result",
   );
 
   // Paste: the browser's paste event on the terminal, as Ctrl+V or the context menu raise it.
