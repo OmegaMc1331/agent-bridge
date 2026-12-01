@@ -59,7 +59,7 @@ const powershellShared = [
   "Unlock-InstallDir",
   "Read-Journal",
   "Restore-LegacyBackup",
-  "Remove-Leftover",
+  "Clear-Leftover",
   "Close-Journal",
   "Repair-Transaction",
   "Repair-InstallDir",

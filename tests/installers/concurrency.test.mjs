@@ -1,5 +1,14 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readFileSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { arm, binaryEnv, install, match, msys, powershell, run, shellPath, uninstall } from "./harness.mjs";
@@ -34,6 +43,7 @@ import {
 import { sha256 } from "./fixtures.mjs";
 
 const busy = /another installer or uninstaller is working on/;
+const startResolution = 1_100;
 
 function stagedCheck(box, version, dir = box.defaultDir) {
   return arm(box, "version", version, match("dir", dir));
@@ -70,9 +80,13 @@ test("TC-01: two updates started together end with one complete installation", a
   const box = prepare(t);
   await installed(box, "v0.2.0");
   publishStub("v0.2.1");
-  const results = await Promise.all([installWith(box), installWith(box)]);
+  const results = await Promise.all([
+    installWith(box, { verbose: true }),
+    installWith(box, { verbose: true }),
+  ]);
+  const outputs = results.map((result, index) => `installer ${index + 1}:\n${result.output}`).join("\n");
   for (const result of results) {
-    assert.ok(result.code === 0 || busy.test(result.output), result.output);
+    assert.ok(result.code === 0 || busy.test(result.output), outputs);
   }
   assert.ok(results.some((result) => result.code === 0));
   assert.equal(versionOf(box.binary()), "agent-bridge 0.2.1");
@@ -334,6 +348,7 @@ test(
     publishStub("v0.2.1");
     const lock = join(box.defaultDir, lockName);
     deadOwner(box, lock);
+    await new Promise((resolve) => setTimeout(resolve, startResolution));
     const other = await holdLock(box, join(box.root, "other.lock"));
     box.defer(() => other.release());
     const record = readFileSync(join(lock, "owner"), "utf8").replace(/^pid=.*$/m, `pid=${other.pid}`);
@@ -550,6 +565,8 @@ test("TC-10: a recovery and an uninstallation run one after the other", posixHos
   await gate.reached();
   process.kill(-child.pid, "SIGKILL");
   await killed;
+  const abandoned = readdirSync(box.tmp).filter((name) => name.startsWith("agent-bridge-install"));
+  assert.equal(abandoned.length, 1, "the killed installation could not remove its temporary directory");
   assert.ok(existsSync(join(box.defaultDir, journalName)), "the killed installation left its journal");
   const backup = findFile(box.defaultDir, names.backup);
   assert.deepEqual(readFileSync(join(box.defaultDir, backup)), old);
@@ -563,6 +580,7 @@ test("TC-10: a recovery and an uninstallation run one after the other", posixHos
   assert.match(result.output, /Restored Agent Bridge 0\.2\.0/);
   assert.match(result.output, /Agent Bridge 0\.2\.0 was uninstalled/);
   assert.equal(existsSync(box.binary()), false);
+  rmSync(join(box.tmp, abandoned[0]), { recursive: true });
   assertClean(box);
 });
 

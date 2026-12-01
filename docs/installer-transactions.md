@@ -76,6 +76,10 @@ Then try again.
 
 After a power failure, this means removing the lock yourself once: two machines can share a directory and a host name, so a lock from before a restart could still belong to a running installer elsewhere.
 
+A process's start time is known to the second on macOS (`ps -o lstart`) and to the clock tick, usually 10 ms, on Linux (`/proc`). A process number reused within that time after the owner started is not recognized: the lock counts as held and the installer stops, it is never taken over.
+
+An installer or uninstaller removes a lock only when its record names that process. When the lock cannot be removed (the install directory became read-only during the run), the record stays, so the next run takes the lock over once that process has ended, instead of finding a lock it cannot identify.
+
 A lock made by the v0.2.1 installer (a directory with a `pid` file) counts as held while that process runs, and as unidentified otherwise.
 
 ### The shared `PATH`
