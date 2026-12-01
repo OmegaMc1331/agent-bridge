@@ -43,6 +43,8 @@ type Name = (typeof NAMES)[number];
 const NETWORK_REPORTS = [
   /WebSocket connection to .* failed/i,
   /WebSocket is closed before/i,
+  /The connection to ws:\/\/.* was interrupted/i,
+  /can.t establish a connection to the server/i,
   /the server responded with a status of 409 \(Conflict\)/i,
 ];
 
