@@ -136,4 +136,16 @@ describe("workspace sync", () => {
     expect(sync.takePending()).toMatchObject({ selected_project: "leaving" });
     expect(sync.takePending()).toBeNull();
   });
+
+  it("hands over a change whose save is still being sent when the page is left", async () => {
+    const server = new Server();
+    const store = new Store();
+    const stuck: SyncApi = { get: () => server.get(), put: () => new Promise(() => undefined) };
+    const sync = new WorkspaceSync(store, stuck, 100);
+    store.edit({ selected_project: "in flight" }, sync);
+    await vi.advanceTimersByTimeAsync(150);
+    expect(sync.pending).toBe(true);
+    expect(sync.takePending()).toMatchObject({ selected_project: "in flight", revision: 0 });
+    expect(sync.takePending()).toBeNull();
+  });
 });

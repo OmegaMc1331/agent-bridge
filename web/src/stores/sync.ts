@@ -26,6 +26,7 @@ export class WorkspaceSync {
   private again = false;
   private announced = 0;
   private stopped = false;
+  private handedOver = -1;
 
   constructor(store: SyncStore, api: SyncApi, delay = SAVE_DELAY) {
     this.store = store;
@@ -53,9 +54,12 @@ export class WorkspaceSync {
   }
 
   takePending(): Workspace | null {
-    if (!this.timer) return null;
-    clearTimeout(this.timer);
+    const waiting = this.timer !== null;
+    if (this.timer) clearTimeout(this.timer);
     this.timer = null;
+    const edits = this.store.edits();
+    if (!waiting && !(this.saving && this.handedOver !== edits)) return null;
+    this.handedOver = edits;
     return this.store.workspace();
   }
 

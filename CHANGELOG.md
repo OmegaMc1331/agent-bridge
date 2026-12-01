@@ -2,6 +2,12 @@
 
 All notable changes to Agent Bridge are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+
+- A workspace change could be lost when the page was reloaded or closed while its save was being sent: the browser cancelled the request, and only a save still waiting to be sent was handed over as the page left. A save in progress is now sent again as the page leaves. v0.1.0 and v0.2.0 have this fault.
+
 ## [0.2.0] - 2026-12-01
 
 Workspace Experience. Upgrading from v0.1.0 is automatic and keeps every project, profile and session; see [docs/migration-v0.2.0.md](docs/migration-v0.2.0.md).
@@ -57,5 +63,6 @@ First release.
 - Documentation: architecture, agent profiles, session lifecycle, terminal protocol and REST API, security, platform support, testing and performance.
 - Test suites: Rust unit and integration tests, web unit tests, Playwright end-to-end tests in Chromium and Firefox, terminal fidelity checks against recordings of real programs, a real-agent check and performance measurements.
 
+[Unreleased]: https://github.com/OmegaMc1331/agent-bridge/compare/v0.2.0...HEAD
 [0.2.0]: https://github.com/OmegaMc1331/agent-bridge/releases/tag/v0.2.0
 [0.1.0]: https://github.com/OmegaMc1331/agent-bridge/releases/tag/v0.1.0
