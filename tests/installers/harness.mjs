@@ -302,17 +302,22 @@ export function uninstall(box, options = {}) {
   });
 }
 
+// Under Git Bash on the windows-latest runners, random tests pause for 20 to 95
+// seconds (seen in three CI runs, never locally or in a sampled run; the cause is
+// not known), so a barrier waits longer there.
+const barrierTimeout = msys ? 150_000 : 60_000;
+
 export function arm(box, point, version, match = "") {
   const name = join(box.barriers, `${point}-${version}`);
   rmSync(`${name}.reached`, { force: true });
   rmSync(`${name}.release`, { force: true });
   writeFileSync(`${name}.armed`, match);
   return {
-    async reached(timeout = 60_000) {
+    async reached(timeout = barrierTimeout) {
       const deadline = Date.now() + timeout;
       while (!existsSync(`${name}.reached`)) {
         if (Date.now() > deadline) {
-          throw new Error(`nothing reached the ${point} barrier of ${version}`);
+          throw new Error(`nothing reached the ${point} barrier of ${version}\nRunning:\n${processTree(process.pid)}`);
         }
         await new Promise((resolve) => setTimeout(resolve, 25));
       }

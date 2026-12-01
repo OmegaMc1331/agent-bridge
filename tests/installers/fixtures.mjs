@@ -46,11 +46,18 @@ pause() {
   mv "$dir/$name.armed" "$dir/$name.claimed.$$" 2>/dev/null || return 0
   printf '%s\\n' "$0" >"$dir/$name.reaching.$$"
   mv "$dir/$name.reaching.$$" "$dir/$name.reached"
+  # The real binary ends on SIGINT. A loop of foreground sleeps under bash 3.2, the
+  # /bin/sh of macOS, kept running after SIGINT 3 times in 300, so the stub traps
+  # it and ends by it, and waits with the wait builtin, which a trapped signal
+  # interrupts at once.
+  trap 'trap - INT; kill -s INT $$' INT
   waited=0
   while [ ! -e "$dir/$name.release" ] && [ "$waited" -lt 2400 ]; do
-    sleep 0.05
+    sleep 0.05 &
+    wait $!
     waited=$((waited + 1))
   done
+  trap - INT
 }
 case "$1" in
 --version)
