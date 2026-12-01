@@ -1314,6 +1314,9 @@ fn output_missed_by_hidden_views_stays_unread_until_seen() {
     let project = import_project(&daemon, &token);
     let mut events_socket = connect(&daemon, "/ws/v1/events", &token, None).expect("events");
     let mut events = Terminal::default();
+    events.wait_until(&mut events_socket, "hello", |events| {
+        events.has_message("hello").is_some()
+    });
     let session = create_session(&daemon, &token, &project, "lines");
     let id = session["id"].as_str().expect("session id").to_owned();
     events.wait_until(
