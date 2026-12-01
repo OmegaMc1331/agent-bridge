@@ -811,8 +811,8 @@ AGENT_BRIDGE_INSTALL_ALLOW_DOWNGRADE=1, AGENT_BRIDGE_INSTALL_NON_INTERACTIVE=1, 
         }
 
         function Invoke-PathConfiguration {
-            $state = Add-InstallDirToPath
-            switch ($state) {
+            $pathState = Add-InstallDirToPath
+            switch ($pathState) {
                 'added' {
                     Write-Step 'Updating PATH'
                     Complete-Step
@@ -821,7 +821,7 @@ AGENT_BRIDGE_INSTALL_ALLOW_DOWNGRADE=1, AGENT_BRIDGE_INSTALL_NON_INTERACTIVE=1, 
                 }
                 'present' { Sync-SessionPath }
             }
-            $state
+            $pathState
         }
 
         function Write-NextStep([string]$PathState) {
