@@ -4,6 +4,38 @@ All notable changes to Agent Bridge are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-01
+
+Installer Hardening. The installers and uninstallers no longer get in each other's way, recover from interruptions, and never delete the only copy of a working binary. Agent Bridge itself is unchanged; updating from v0.2.0 or v0.2.1 keeps all data. See [docs/installer-transactions.md](docs/installer-transactions.md) and the [audit](docs/v0.2.2-audit.md).
+
+### Added
+
+- **Recovery of interrupted updates.** A binary replacement is recorded in a small journal (`.agent-bridge-install.journal`) before anything is changed. If an installer is killed or the computer stops, the next installer or uninstaller finishes or undoes it first, checking each file's SHA-256 against the journal, and says `Restored Agent Bridge 0.2.1, left by an interrupted installation.` When the files do not match, it changes nothing and points to [manual recovery](docs/installer-transactions.md#manual-recovery).
+- **Build provenance attestations** for every release archive and `SHA256SUMS`, made by the release workflow after the release candidate passes its tests. `gh attestation verify <archive> --repo OmegaMc1331/agent-bridge` checks them; the installers do not need the GitHub CLI. They are not code signatures.
+- Installer test suites for two operations at once, recovery, real interruptions (`Ctrl+C` in Windows PowerShell 5.1 and PowerShell 7, `SIGINT`, `SIGTERM`, `SIGHUP`, forced termination) at each step, real updates from v0.2.0 and v0.2.1 with projects, profiles, sessions, layouts and preferences checked, and the contract shared by the four scripts. See [docs/testing.md](docs/testing.md#installers).
+
+### Changed
+
+- **One operation per install directory.** Installation, update, uninstallation and recovery all take the same lock, inside the install directory, before they read what is installed; a second one stops with `another installer or uninstaller is working on ...`. Every spelling of the directory (symbolic links, junctions, `..`, letter case on Windows) leads to the same lock.
+- **Stale locks.** On Linux and macOS a lock records its owner's process, start time, machine and boot, and is taken over only when that process is provably gone; a reused process number is recognized. A lock that cannot be identified is never removed: the installer says how to remove it.
+- The installed version is read again once the lock is held, so an installer never acts on what it saw before another one finished.
+- An Agent Bridge started during an update, after the installer's last check, is reported instead of going unnoticed: it keeps running the previous version until you restart it. On Windows, the backup it runs from is kept, with the journal, until a later installer or uninstaller can delete it.
+- Installers and uninstallers working on different directories take turns on the shell startup files and the user `PATH`, so no line or entry is lost.
+- An interrupted PowerShell installer or uninstaller exits with code 130 after cleaning up, instead of 0. A binary checked by the PowerShell installer no longer delays `Ctrl+C`.
+- SemVer: the installers accept and order pre-release versions as SemVer 2.0.0 does, and refuse leading zeros, build metadata and versions longer than 64 characters.
+- Release metadata is read strictly: a property must appear exactly once with the expected type, so a draft or pre-release flag cannot be misread.
+- CI and the release workflow run every installer suite, on Linux ARM64 and on an Intel Mac (`macos-15-intel`) as well, with a shell under Rosetta on Apple silicon and a full file system on Linux; the macOS Intel build is run natively before publication.
+
+### Fixed
+
+- An uninstaller took no lock: started during an installation or update, it deleted the installer's temporary new binary and the backup of the previous version (`.agent-bridge.old`, `agent-bridge.exe.old`) whatever their state, and could remove the binary being installed. v0.2.1 has this fault.
+- On Linux and macOS, the installer decided what to do from the installed version it read before taking its lock, so a decision could rest on a version another installer had just replaced. v0.2.1 has this fault.
+- An installer could delete the backup of the previous version when it was the only working copy: on Windows when the installed binary was damaged, on Linux and macOS when the binary was missing and the new installation then failed. v0.2.1 has this fault.
+- On Linux and macOS, a lock whose process number had been reused by another program blocked installations while that program ran, and a lock whose process belonged to another user was taken over as if it had ended. v0.2.1 has this fault.
+- Two installers adding their directory to the user `PATH` or to a startup file at the same time could lose one of the changes. v0.2.1 has this fault.
+- A binary that printed the expected version but exited with an error was accepted as installed. v0.2.1 has this fault.
+- On Windows, a user `PATH` that could not be changed made the installer end with an error although Agent Bridge had been installed. It now says so in a note and tells you what to add. v0.2.1 has this fault.
+
 ## [0.2.1] - 2026-12-01
 
 Installation & Distribution. Agent Bridge installs, updates and uninstalls with one command, without Rust, Node.js or a clone of the repository. Updating from v0.2.0 changes nothing in the database.
@@ -82,7 +114,8 @@ First release.
 - Documentation: architecture, agent profiles, session lifecycle, terminal protocol and REST API, security, platform support, testing and performance.
 - Test suites: Rust unit and integration tests, web unit tests, Playwright end-to-end tests in Chromium and Firefox, terminal fidelity checks against recordings of real programs, a real-agent check and performance measurements.
 
-[Unreleased]: https://github.com/OmegaMc1331/agent-bridge/compare/v0.2.1...HEAD
+[Unreleased]: https://github.com/OmegaMc1331/agent-bridge/compare/v0.2.2...HEAD
+[0.2.2]: https://github.com/OmegaMc1331/agent-bridge/releases/tag/v0.2.2
 [0.2.1]: https://github.com/OmegaMc1331/agent-bridge/releases/tag/v0.2.1
 [0.2.0]: https://github.com/OmegaMc1331/agent-bridge/releases/tag/v0.2.0
 [0.1.0]: https://github.com/OmegaMc1331/agent-bridge/releases/tag/v0.1.0
