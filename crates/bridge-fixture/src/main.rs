@@ -130,14 +130,34 @@ fn replay(args: &[String]) -> io::Result<()> {
     let _raw = terminal::RawMode::enable()?;
     let mut start = [0u8; 1];
     io::stdin().lock().read_exact(&mut start)?;
+    let mut recording = bytes;
+    recording.truncate(cut);
+    write_slowly(&recording)?;
+    thread::spawn(move || redraw_on_resize(&recording));
+    hold()
+}
+
+fn write_slowly(bytes: &[u8]) -> io::Result<()> {
     let mut out = io::stdout().lock();
-    for chunk in bytes[..cut].chunks(512) {
+    for chunk in bytes.chunks(512) {
         out.write_all(chunk)?;
         out.flush()?;
         thread::sleep(Duration::from_millis(2));
     }
-    drop(out);
-    hold()
+    Ok(())
+}
+
+fn redraw_on_resize(recording: &[u8]) -> io::Result<()> {
+    let mut last = terminal::size()?;
+    loop {
+        thread::sleep(Duration::from_millis(50));
+        let current = terminal::size()?;
+        if current != last {
+            last = current;
+            write_slowly(b"\x1b[?1049l\x1b[!p\x1b[H\x1b[2J")?;
+            write_slowly(recording)?;
+        }
+    }
 }
 
 fn history_lines(count: usize, label: &str) -> io::Result<()> {

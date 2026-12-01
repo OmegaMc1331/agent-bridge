@@ -157,6 +157,7 @@ needs Rust 1.94+, Node.js 24+ and a C compiler. [CONTRIBUTING.md](CONTRIBUTING.m
 - On Linux and macOS, if the daemon is killed, an agent that ignores `SIGHUP` can outlive it.
 - Hyperlinks written by agents (Codex and Claude Code use them) are not kept across a reload or a reconnect: the text stays, with its colours, but is no longer a link until the agent draws it again.
 - A cell that is both bold and faint comes back with only one of the two after a reload or a reconnect.
+- On Linux and macOS, if a full-screen program does not redraw after its terminal is narrowed and widened again, the page shows again the text the narrower size cut off, and a reloaded page shows it cut off. Programs that redraw on resize, as agents, editors and pagers do, are not affected.
 - Sessions do not survive the daemon: after a crash or a reboot they are *interrupted* and must be restarted by hand.
 - Scrollback is limited to the number of lines chosen in the settings (5,000 by default, at most 25,000) and to about 8 MiB per session. It is not a complete record of a session: older lines are dropped.
 - A window keeps up to six hidden terminals ready; a tab hidden longer than that is rebuilt from the daemon when shown again, which takes a moment for a long scrollback.
