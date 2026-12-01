@@ -23,6 +23,9 @@ It does not defend against software already running as your user account: such s
 - Options are validated (SemVer versions, absolute directories, flag values) and never evaluated; downloaded data is never evaluated either. The only programs they run are the system tools they need and the Agent Bridge binary itself (`--version`, `status --json`).
 - They need no administrator rights or `sudo`, change only the install directory, the user `PATH` (Windows, `HKEY_CURRENT_USER`) or marked lines in shell startup files, never the execution policy, SmartScreen, Defender or Gatekeeper, and never touch the data directory.
 - They send nothing except the GitHub requests (with the user agent `agent-bridge-installer`), print no secrets, and never stop a running Agent Bridge.
+- Two operations on the same install directory never overlap: each takes a lock inside the directory before reading what is installed, so another spelling of the path, a link or a junction leads to the same lock. A lock whose owner cannot be proven gone is never removed automatically. A replacement is journaled, and a backup is removed only once the binary in place has the SHA-256 the journal expects. See [Installer transactions](installer-transactions.md).
+- The new binary and the backup are created under names that include the process number or a random identifier, with exclusive creation, so they never overwrite an existing file; they are removed only when the journal names them. A file is never deleted because of its `.new` or `.old` suffix alone.
+- Release archives and `SHA256SUMS` carry a GitHub build provenance attestation from v0.2.2, which `gh attestation verify <file> --repo OmegaMc1331/agent-bridge` checks. It records which workflow built a file; it is not a code signature, and the installers do not depend on it. No signing key is stored in the repository.
 
 ## Network exposure
 

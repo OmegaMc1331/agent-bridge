@@ -8,9 +8,9 @@ Agent Bridge is one native binary per platform. It needs a modern browser and, f
 |---|---|---|
 | Windows 10 1809+ / 11, x64 | `x86_64-pc-windows-msvc` | Every suite on a developer machine (Windows 11, build 26200): Rust, web unit, end-to-end in Edge and Firefox, fidelity, real agents, performance. In CI (`windows-latest`): Rust tests, clippy, end-to-end in Chromium and Firefox, release build with a start-up test. |
 | Linux, x64 | `x86_64-unknown-linux-gnu` | In CI (`ubuntu-latest`): Rust tests, clippy, formatting, minimum Rust version, end-to-end in Chromium and Firefox, terminal fidelity, release build with a start-up test in a stripped environment. The published binary is built on Ubuntu 22.04 and needs glibc 2.35 or newer. |
-| Linux, arm64 | `aarch64-unknown-linux-gnu` | Built and start-up tested on an arm64 runner (Ubuntu 22.04) by the release workflow. |
+| Linux, arm64 | `aarch64-unknown-linux-gnu` | Built and start-up tested natively on arm64 runners: Ubuntu 22.04 by the release workflow, Ubuntu 24.04 in CI. |
 | macOS 11+, Apple silicon | `aarch64-apple-darwin` | In CI (`macos-latest`): Rust tests, clippy, end-to-end in Chromium and Firefox, release build with a start-up test in a stripped environment. |
-| macOS 11+, Intel | `x86_64-apple-darwin` | Cross-compiled on Apple silicon by the release workflow; never run. |
+| macOS 11+, Intel | `x86_64-apple-darwin` | Cross-compiled on Apple silicon by the release workflow, then run natively on an Intel Mac runner (`macos-15-intel`, checked to be an x86-64 processor without Rosetta): start-up test and installer tests before publication, public command after it. CI also builds it natively on that runner and runs the installer tests. The Rust and end-to-end suites do not run on Intel. |
 
 A start-up test runs the binary's `--version`, `start`, `status`, a request for the health endpoint and the interface, and `stop`. It prints the binary's shared libraries, which are only system libraries. On Linux and macOS it runs with `PATH=/usr/bin:/bin` and an otherwise empty environment, where neither Rust nor Node.js is available. It also runs `agent-bridge` without a command. On Windows and macOS (in CI, or with `AGENT_BRIDGE_SMOKE_BROWSER=1`) the system opens the runner's default browser, and the test waits until that browser has loaded the interface and signed in with the one-time link. On Linux, where CI has no desktop, a stand-in `xdg-open` records what it was asked to open and the test checks that it received a sign-in link; with no opener on `PATH`, it checks that the link is printed instead.
 
@@ -20,15 +20,19 @@ The one-command installers ([installation](installation.md)) choose the archive 
 
 | Platform | Installer | How it is tested |
 |---|---|---|
-| Windows x64 | `install.ps1` | Run on a developer machine (Windows 11, Windows PowerShell 5.1) and in CI on `windows-latest` with Windows PowerShell 5.1 and PowerShell 7, against stand-in releases and the real v0.2.0 and candidate binaries. |
-| Linux x64 | `install.sh` | In CI on `ubuntu-latest` with dash, bash, ksh, BusyBox `sh` and zsh in `sh` mode; before publication on `ubuntu-22.04` with the archives being released; after publication with the public command. |
-| Linux arm64 | `install.sh` | Before publication on an arm64 runner (`ubuntu-22.04-arm`) with the archives being released; after publication with the public command on `ubuntu-24.04-arm`. |
-| macOS, Apple silicon | `install.sh` | In CI on `macos-latest` with `/bin/sh`, bash, dash and zsh in `sh` mode; before and after publication as above. |
-| macOS, Intel | `install.sh` | Only the choice of the archive is tested, by simulating an Intel Mac (and Rosetta) on another machine. The Intel binary is never run. |
+| Windows x64 | `install.ps1` | Run on a developer machine (Windows 11, Windows PowerShell 5.1) and in CI on `windows-latest` with Windows PowerShell 5.1 and PowerShell 7, against stand-in releases and the real v0.2.0, v0.2.1 and candidate binaries, including `Ctrl+C` and forced termination at each step. `install.sh` also runs there under Git Bash, with Linux simulated. |
+| Linux x64 | `install.sh` | In CI on `ubuntu-latest` with dash, bash, ksh, BusyBox `sh` and zsh in `sh` mode, including signals at each step and a full small file system; before publication on `ubuntu-22.04` with the archives being released; after publication with the public command. |
+| Linux arm64 | `install.sh` | In CI on `ubuntu-24.04-arm`, before publication on `ubuntu-22.04-arm` with the archives being released, after publication with the public command on `ubuntu-24.04-arm`. |
+| macOS, Apple silicon | `install.sh` | In CI on `macos-latest` with `/bin/sh`, bash, dash and zsh in `sh` mode, and with `/bin/sh` running under Rosetta (which must still choose the Apple silicon archive); before and after publication as above. |
+| macOS, Intel | `install.sh` | In CI and before publication on `macos-15-intel`, natively, with the Intel candidate and the real v0.2.0 and v0.2.1 Intel binaries; after publication with the public command. |
+
+Every installer suite (`tests/installers/*.test.mjs`) runs on each of these; see [testing](testing.md#installers).
 
 Windows on ARM64, 32-bit systems, other Linux processors and musl-based distributions are refused by the installers before anything is downloaded.
 
 Real-agent runs (Codex, Claude Code, OpenCode) and the performance figures in [testing.md](testing.md) were measured on Windows only. Windows on Arm is not built yet; the x64 binary is expected to run under emulation, untested.
+
+Words used here: *native* means run on a processor of that architecture; *emulated* means run through Rosetta or another translator; *simulated* means the installer is made to believe it runs on another system (`uname` and `sysctl` replaced), without running the binary; *cross-compiled* means built on another architecture.
 
 ## Browsers
 

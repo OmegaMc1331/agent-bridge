@@ -81,7 +81,7 @@ The workspace is at <http://localhost:7432>. Opening it needs the sign-in link t
 
 ## Update
 
-Run the installation command again. It replaces an older version, does nothing when the latest version is already installed, and never installs an older one unless you ask for it. Stop Agent Bridge first (`agent-bridge stop`): the installer does not replace a running Agent Bridge, and it does not stop your sessions for you. Projects, sessions, the workspace and your settings are kept. See [updating](docs/installation.md#updating).
+Run the installation command again. It replaces an older version, does nothing when the latest version is already installed, and never installs an older one unless you ask for it. Stop Agent Bridge first (`agent-bridge stop`): the installer does not replace a running Agent Bridge, and it does not stop your sessions for you. Projects, sessions, the workspace and your settings are kept. The update is journaled: if it fails or is interrupted, the previous binary is put back, by the installer itself or by the next one you run. Two installers or uninstallers never work on the same directory at once. See [updating](docs/installation.md#updating) and [installer transactions](docs/installer-transactions.md).
 
 To remove Agent Bridge, keeping your data:
 
@@ -103,11 +103,11 @@ Download the archive for your platform and `SHA256SUMS` from the [latest release
 
 | Platform | Archive |
 |---|---|
-| Windows x64 | `agent-bridge-v0.2.1-x86_64-pc-windows-msvc.zip` |
-| Linux x64 | `agent-bridge-v0.2.1-x86_64-unknown-linux-gnu.tar.gz` |
-| Linux arm64 | `agent-bridge-v0.2.1-aarch64-unknown-linux-gnu.tar.gz` |
-| macOS Apple silicon | `agent-bridge-v0.2.1-aarch64-apple-darwin.tar.gz` |
-| macOS Intel | `agent-bridge-v0.2.1-x86_64-apple-darwin.tar.gz` |
+| Windows x64 | `agent-bridge-v0.2.2-x86_64-pc-windows-msvc.zip` |
+| Linux x64 | `agent-bridge-v0.2.2-x86_64-unknown-linux-gnu.tar.gz` |
+| Linux arm64 | `agent-bridge-v0.2.2-aarch64-unknown-linux-gnu.tar.gz` |
+| macOS Apple silicon | `agent-bridge-v0.2.2-aarch64-apple-darwin.tar.gz` |
+| macOS Intel | `agent-bridge-v0.2.2-x86_64-apple-darwin.tar.gz` |
 
 ```sh
 sha256sum -c SHA256SUMS --ignore-missing          # Linux
@@ -115,10 +115,10 @@ shasum -a 256 -c SHA256SUMS --ignore-missing      # macOS
 ```
 
 ```powershell
-Get-FileHash agent-bridge-v0.2.1-x86_64-pc-windows-msvc.zip -Algorithm SHA256   # Windows
+Get-FileHash agent-bridge-v0.2.2-x86_64-pc-windows-msvc.zip -Algorithm SHA256   # Windows
 ```
 
-The binaries are not code-signed or notarized: Windows SmartScreen may warn on first run of a browser download, and macOS quarantines downloaded files (`xattr -d com.apple.quarantine agent-bridge` after checking the checksum).
+The binaries are not code-signed or notarized: Windows SmartScreen may warn on first run of a browser download, and macOS quarantines downloaded files (`xattr -d com.apple.quarantine agent-bridge` after checking the checksum). From v0.2.2 each archive also has a build provenance attestation; with the GitHub CLI, `gh attestation verify <archive> --repo OmegaMc1331/agent-bridge` checks that this repository's release workflow built it.
 
 ## Supported agents
 
@@ -171,6 +171,7 @@ cargo build --release -p agent-bridge
 needs Rust 1.94+, Node.js 24+ and a C compiler. [CONTRIBUTING.md](CONTRIBUTING.md) covers the development workflow, the dev server and the checks to run. Reference documentation:
 
 - [Installation, update and uninstallation](docs/installation.md)
+- [Installer transactions: locking, recovery and their limits](docs/installer-transactions.md)
 - [Workspace: tabs, groups, palette, search, export, saved layouts](docs/workspace.md)
 - [Keyboard shortcuts](docs/keyboard-shortcuts.md)
 - [Terminal preferences and scrollback](docs/terminal-preferences.md)
@@ -199,8 +200,8 @@ needs Rust 1.94+, Node.js 24+ and a C compiler. [CONTRIBUTING.md](CONTRIBUTING.m
 - Firefox keeps `Ctrl+Shift+P` for a private window; use the palette button or another shortcut there.
 - One user on one machine: no remote access, no sharing, and the interface is in English only.
 - Profile environment variables are stored in plain text in the local database. The API returns their values only to the profile editor, but that is not encryption.
-- Binaries are not signed or notarized, and the published checksums come from the same release as the archives; there is no Windows on Arm or musl build yet; Safari is untested.
-- Updating means stopping Agent Bridge and its sessions first, then running the installer again; there is no automatic update.
+- Binaries are not signed or notarized, and the published checksums come from the same release as the archives; provenance attestations say which workflow built an archive but are not signatures. There is no Windows on Arm or musl build yet; Safari is untested.
+- Updating means stopping Agent Bridge and its sessions first, then running the installer again; there is no automatic update. A binary replacement is journaled and recoverable, not atomic ([limits](docs/installer-transactions.md#limitations)).
 
 ## Contributing
 

@@ -138,7 +138,18 @@ CI runs it without `--agent` on Windows, Linux and macOS (Vim from Git for Windo
 
 ## Installers
 
-`tests/installers/installers.test.mjs` runs the installers exactly as people do: `install.sh` is piped to `sh -s --` like `curl | sh`, and `install.ps1` runs through `-File`, `iex` and a script block. Each test gets its own home, temporary, install and data directories. A local server (`server.mjs`) answers like the GitHub API and release downloads, including the redirect to the download host; the installers reach it through `AGENT_BRIDGE_INSTALL_TEST_SERVER`, which only accepts a loopback address. Archives (`archives.mjs`) are written by the test itself so that broken ones can be built.
+Five suites in `tests/installers` share one harness (`harness.mjs`, `suite.mjs`):
+
+| Suite | What it covers |
+|---|---|
+| `installers.test.mjs` | Downloads, checksums, archives, versions, platforms, `PATH`, uninstalling. |
+| `concurrency.test.mjs` | Two operations at once, locks and their owners (TC-01 to TC-10 below). |
+| `recovery.test.mjs` | Interrupted and failed replacements and their recovery (R05 to R20 below). |
+| `interrupt.test.mjs` | Real `Ctrl+C`, signals and forced termination at each step. |
+| `upgrade.test.mjs` | Real updates from the published v0.2.0 and v0.2.1. |
+| `contract.test.mjs` | The four scripts share the same lock, journal and recovery code, need no toolchain, and order versions by SemVer. |
+
+`installers.test.mjs` runs the installers exactly as people do: `install.sh` is piped to `sh -s --` like `curl | sh`, and `install.ps1` runs through `-File`, `iex` and a script block. Each test gets its own home, temporary, install and data directories. A local server (`server.mjs`) answers like the GitHub API and release downloads, including the redirect to the download host; the installers reach it through `AGENT_BRIDGE_INSTALL_TEST_SERVER`, which only accepts a loopback address. Archives (`archives.mjs`) are written by the test itself so that broken ones can be built.
 
 What is covered, for both installers unless noted:
 
@@ -146,21 +157,82 @@ What is covered, for both installers unless noted:
 - the same version again (no download), an update, refusing an implicit downgrade, a downgrade refused without confirmation and allowed with `--allow-downgrade`;
 - a wrong, missing, duplicated or malformed checksum, a missing `SHA256SUMS`, a damaged archive, entries with `..`, absolute paths, entries outside the folder, symbolic and hard links, an archive without the binary, a binary that does not run;
 - HTTP 500, 502 and 404 answers, a release that does not exist, the API rate limit (403 and 429) with the fall-back through github.com, pretty-printed JSON, a download cut in the middle, an installer interrupted during the download (Linux and macOS);
-- directories with spaces, an apostrophe and non-ASCII characters, a custom directory shared with other programs, a directory that cannot be written, a file of another program in the way, a concurrent installation and a lock left by a dead one;
+- directories with spaces, an apostrophe and non-ASCII characters, a custom directory shared with other programs, a directory that cannot be written, a file of another program in the way;
 - the new binary failing after the swap (the previous one is put back, or the new one removed on a first installation);
 - `PATH`: one line per startup file for bash, zsh, fish and `sh`, never duplicated, through a symbolic link, nothing when the directory is already on `PATH` or with `--no-modify-path`, and on Windows (CI only, `INSTALLER_TEST_USER_PATH=1`) one user `PATH` entry, an `REG_EXPAND_SZ` value kept as it was, and an entry the installer did not add left alone by the uninstaller;
 - the platform: every supported Linux and macOS archive, including an Intel Mac and Rosetta, chosen with `uname`, `sysctl`, `sw_vers`, `getconf` and `ldd` replaced by scripts; 32-bit, RISC-V, old glibc, musl, old macOS, FreeBSD and Windows shells refused; Windows ARM64 and x86 refused;
 - uninstalling, keeping the data directory byte for byte, and installing again.
 
-With `INSTALLER_CANDIDATE_DIR` (archives and `SHA256SUMS` of the build under test) and `INSTALLER_PREVIOUS_DIR` (the published v0.2.0), four more tests use the real binaries: the candidate installs, starts, answers and stops; v0.2.0 is installed, started, its preferences changed, stopped, updated to the candidate with every file of the data directory unchanged, and the candidate starts with the same preferences; a running Agent Bridge is neither replaced nor stopped by the installer or the uninstaller, also when it was started with another `AGENT_BRIDGE_HOME` and port.
+### Concurrency
+
+The stand-in binaries can be paused: a test arms a barrier (`STUB_BARRIER`) for `--version` or `status` of one version, optionally of one path or directory, and the binary waits there until the test releases it; the local server can hold an API answer or a download the same way. A test therefore holds the first operation at an exact step (the new binary staged, the binary replaced but not yet validated, the last running check, the read of the release) and starts the second one, without timing assumptions.
+
+| Test | Scenario | Checked |
+|---|---|---|
+| TC-01 | install against install | The second stops before reading anything; the directory is unchanged; two updates started together end with one complete installation. |
+| TC-02 | install against uninstall; uninstall against uninstall | The uninstaller stops with the first installation staged or replaced, changing no file; the second uninstaller stops; both then succeed in turn. |
+| TC-03 | update against uninstall | The backup of the previous version is byte for byte unchanged; the update finishes. |
+| TC-04 | stale decision | An installer that read the release while another installed a newer version reads the installed version again once it holds the lock, and does nothing; an explicit older version is refused without confirmation; an installer that has read the installed version keeps the lock until it has acted on it, so another one started meanwhile stops. |
+| TC-05 | path aliases | Other spellings of a directory named `Agent Bridge ünïcødé` (`//`, `/./`, `/../`, a symbolic link; on Windows letter case, `/`, a trailing `\`, `..`, a junction) all find the lock. |
+| TC-06 | shared `PATH` | Two installations into different directories and an uninstallation keep every line of `.bashrc` and every entry of the user `PATH` (Windows, CI only), with the `PATH` lock held during the test. |
+| TC-07 | stale lock | A lock of a process that ended, or whose number was reused by another program, is taken over; a lock file left on Windows does not block. |
+| TC-08 | unknown owner | A lock held by a running operation is never removed; a damaged record, one from another machine, a lock without record and a startup-file lock of unknown owner are reported and kept; a v0.2.1 lock is respected while its process runs. |
+| TC-09 | daemon start race | Agent Bridge started while an update is prepared stops the update and restores the previous binary; started after the last check, it keeps running and the installer reports it; on Windows, a previous binary still running from its backup is kept with the journal, and the next run deletes both. |
+| TC-10 | recovery against uninstall and install | An uninstaller or installer started during a recovery stops without touching the only copy of the previous version; an uninstaller after a killed installer recovers first, then uninstalls. |
+
+### Recovery
+
+`recovery.test.mjs` builds the state each step of a replacement leaves on disk (binary, new binary, backup, journal), runs an installer or uninstaller on it, and checks every file and its content afterwards. It also makes real runs fail at each step.
+
+| Scenario | Where it is tested |
+|---|---|
+| R01–R04: before or during the download, after it, after the checksum | `interrupt.test.mjs` (reading the release, downloading the archive, the checksums, checking the binary) |
+| R05: after staging | Undone, then done again. |
+| R06: after the backup | The previous binary is kept or restored (both layouts). |
+| R07: during the replacement | The backup is put back. |
+| R08: after the replacement | Before validation the previous binary is restored; once committed the new one is kept; a first installation is removed. |
+| R09: validation fails | A binary that prints its version but exits with an error is never installed. |
+| R10: the restore fails | A backup that cannot be moved back (read-only directory, or held open on Windows) is kept with its journal; the next run restores it. |
+| R11: interrupted during rollback | The previous binary already back in place: the rollback is finished. |
+| R12: an interrupted installation found by the uninstaller | Recovered first, then uninstalled; a second run succeeds. |
+| R13: unexpected files | Files the installer did not create are kept and listed; an unfinished journal file is discarded. |
+| R14: the backup is the only good copy | Restored; kept when the installed binary is damaged; nothing changed when the files do not match the journal or the journal is damaged. |
+| R15: stale lock | `concurrency.test.mjs`, TC-07 and TC-08. |
+| R16: permissions | The uninstaller refuses a directory it cannot write and keeps the binary. |
+| R17: full disk | With `INSTALLER_SMALL_FS` (a 2 MB tmpfs in CI on Linux), a new binary that does not fit leaves the previous one in place. |
+| R18: a binary held open on Windows | Not replaced and not removed. |
+| R19: `PATH` cannot be changed | The binary stays installed and the installer says what to add. |
+| R20: interrupted twice | A recovery interrupted again is finished by the next run. |
+
+### Interruptions
+
+`interrupt.test.mjs` pauses a real run at each step (reading the release, downloading the archive, downloading the checksums, checking the verified binary, staging the new binary, the last running check before the replacement, validating the replaced binary, and the uninstaller's checks), then interrupts it:
+
+- with `Ctrl+C`, sent to the console of Windows PowerShell 5.1 or PowerShell 7 (`GenerateConsoleCtrlEvent`), or with `SIGINT` to the process group, `SIGTERM` or `SIGHUP` to the shell on Linux and macOS. The run must end with exit code 130 (143, 129), print no error, leave the previous binary and the data directory byte for byte as they were, and leave no lock, journal or temporary file; a second run then updates normally;
+- by force, with `taskkill /F /T` or `SIGKILL`. The previous binary or, after the replacement, its backup must be intact, a journal must exist exactly when files were changed, Windows must have released the lock, and the next run must recover (`Restored ...` after the replacement) and update.
+
+A process created in a new process group ignores `Ctrl+C`, and its children inherit that. The test starts PowerShell through a small launcher (`console-host.exe`, built by the test) that turns `Ctrl+C` back on, as in a console window. `Ctrl+C` reaches every process of the console, including a stand-in binary paused at a barrier; the test releases that binary right after the signal, as a real one would end on its own, while held downloads stay held until the installer has exited. POSIX signals cannot be sent to Git Bash processes, so these tests are skipped there and run on Linux and macOS in CI.
+
+### Real releases
+
+With `INSTALLER_CANDIDATE_DIR` (archives and `SHA256SUMS` of the build under test), `INSTALLER_PREVIOUS_DIR` (the published v0.2.1) and `INSTALLER_OLDER_DIR` (the published v0.2.0), the tests use the real binaries:
+
+- the candidate installs, starts, answers and stops;
+- v0.2.0 and v0.2.1 are each installed and started; a project (a real Git repository), an agent profile, a session that runs to completion, a saved layout and a preference are created through the API; Agent Bridge is stopped and updated to the candidate. Every file of the data directory except logs is unchanged by the installer, and the candidate shows the same projects, profiles, sessions, layouts and preferences;
+- from v0.2.1, the update continues: the same version again changes nothing, an implicit downgrade is refused with the binary unchanged, an explicit one installs v0.2.1, the candidate is installed again, uninstalled with the data kept, and installed once more with the data still readable;
+- a running Agent Bridge is neither replaced nor stopped by the installer or the uninstaller, also when it was started with another `AGENT_BRIDGE_HOME` and port.
+
+### Running them
 
 ```sh
-node --test tests/installers/installers.test.mjs                 # install.sh with sh, or install.ps1 on Windows
-INSTALLER_SHELL=dash node --test tests/installers/installers.test.mjs
-INSTALLER=pwsh node --test tests/installers/installers.test.mjs   # PowerShell 7
-INSTALLER=sh INSTALLER_SHELL=bash node --test tests/installers/installers.test.mjs   # install.sh under Git Bash, Linux simulated
-bash tests/installers/run.sh                                      # every POSIX shell found
+node --test --test-concurrency=1 tests/installers/*.test.mjs                 # install.sh with sh, or install.ps1 on Windows
+INSTALLER_SHELL=dash node --test --test-concurrency=1 tests/installers/*.test.mjs
+INSTALLER=pwsh node --test --test-concurrency=1 tests/installers/*.test.mjs   # PowerShell 7
+INSTALLER=sh INSTALLER_SHELL=dash node --test --test-concurrency=1 tests/installers/*.test.mjs   # install.sh under Git Bash, Linux simulated
+bash tests/installers/run.sh                                                  # every POSIX shell found
 ```
+
+`--test-concurrency=1` runs one file at a time: the `PATH` tests on Windows change the real user `PATH` and must not overlap. `INSTALLER_SCRIPT_DIR` runs the suites against scripts in another directory, for example those of an earlier version.
 
 After a release is published, `tests/installers/public.sh` and `public.ps1` run the public one-line commands on fresh runners: install, the version, `PATH` in a new shell, start, a second installation that changes nothing, an uninstallation refused while running, stop, uninstall, and the database still there.
 
