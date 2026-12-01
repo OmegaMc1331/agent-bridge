@@ -2,6 +2,42 @@
 
 All notable changes to Agent Bridge are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.2.0] - 2026-12-01
+
+Workspace Experience. Upgrading from v0.1.0 is automatic and keeps every project, profile and session; see [docs/migration-v0.2.0.md](docs/migration-v0.2.0.md).
+
+### Added
+
+- **Tabs and groups.** Sessions open as tabs inside up to eight groups, split side by side or one above the other, resized by dragging a divider. Tabs move by drag and drop, from their menu or with the keyboard; dropping a tab near the edge of a group splits it. A group can be maximized and restored. Single, Split and Quad remain as presets that rearrange the tabs without closing any. Closing a tab or a group never stops a session. See [docs/workspace.md](docs/workspace.md).
+- **Command palette** (`Ctrl+Shift+P`, `Cmd+Shift+P` on macOS) listing every command, open session and saved layout, with deterministic fuzzy matching. Unavailable commands say why.
+- **Keyboard shortcuts** for tabs, groups, layouts, search and the palette, chosen so terminal programs keep `Ctrl`, `Alt` and `AltGr` keys, and customizable in the settings. See [docs/keyboard-shortcuts.md](docs/keyboard-shortcuts.md).
+- **Find in terminal** (`Ctrl+Shift+F`) with case, whole-word and regular-expression options. It runs in the page; the search text never reaches the daemon or the agent.
+- **Export output** of one session as plain text or text with colours, for the screen or everything kept, rendered by the daemon and saved through the browser's download.
+- **New output indicators**: a dot on the tab and in the sidebar when a session produced output that no window showed. The daemon tracks it from output offsets and from each view's visibility.
+- **Saved layouts**: save, rename, delete and reopen named arrangements of groups and tabs, from a dialog or the palette. Opening a layout never starts or stops a session; deleted sessions are left out with a notice.
+- **Sidebar** search, favorite projects, the five most recent sessions, and drag and drop ordering of projects and sessions, stored by the daemon.
+- **Terminal preferences**: theme (six), font family, size, line height, letter spacing, cursor, scrollback (2,000 to 25,000 lines) and the stop confirmation, applied to open terminals at once and shared by every window. See [docs/terminal-preferences.md](docs/terminal-preferences.md).
+- API: `/api/v1/preferences`, `/api/v1/layouts`, project and session ordering, favorites, `/sessions/{id}/seen`, `/sessions/{id}/export`, `/agents/{id}/environment`, and the `visibility` terminal message. See [docs/terminal-protocol.md](docs/terminal-protocol.md).
+- End-to-end tests for the 25 acceptance steps of this release, reconnects during output, resizes and layout changes, resize counts, and the reconstruction of terminals after tab and group changes, maximize, repeated resizes, font changes, a larger scrollback and reconnects, compared with a terminal that never reconnected.
+
+### Changed
+
+- **Scrollback is enforced by the daemon** at the length chosen in the settings: the last 1,000 lines as terminal cells, older ones as styled text, at most about 8 MiB per session. The browser keeps the same number, so the history seen live is the history restored after a reload. v0.1.0 kept 2,000 lines in the daemon whatever the setting.
+- Terminals of open tabs stay alive while hidden (up to six per window), so switching tabs no longer rebuilds the terminal and its connection.
+- The workspace is stored with a revision. A save based on an older revision is refused with `409 Conflict` and the window loads the newer workspace, so two windows no longer overwrite each other silently. Preferences moved out of the workspace into their own resource, changed with merge patches.
+- Profile environment variable **values are write-only in the API**: listings, session launch configurations, events and debug logs carry the names only; `GET /api/v1/agents/{id}/environment` returns the values for the profile editor, which shows them as password fields. A `null` value when saving a profile keeps the stored value. Values are still stored unencrypted in the local database, as before, and the editor says so.
+- Only the controlling view of a session resizes it, only while on screen, only when the size changed, and once at the end of a divider drag instead of continuously. Switching tabs and restoring a maximized group send no resize. This reduces how often MSYS2 programs on Windows can lose the first key after a resize; see [docs/platform-support.md](docs/platform-support.md#windows).
+- A view on screen takes control from a hidden controller, and a view is reported hidden only after 300 ms, so remounting during a layout change never hands control to another window.
+- The database is upgraded by migration 2 after a full backup (`agent-bridge.db.schema-1.<time>.backup`).
+
+### Fixed
+
+- Up to 3,000 lines seen live could be missing after a reload, because the daemon kept 2,000 lines while the browser kept 5,000.
+- After a reload or a reconnect, 24-bit colours (used by OpenCode and other agents) were shown with one channel shifted: white became yellow. Snapshots wrote them in a colon form that xterm.js reads differently; they are now written with semicolons, and a fidelity recording of 24-bit colours covers it.
+- After a reload or a reconnect, text drawn faint right after bold text (or the other way round), as Codex does, was shown both bold and faint, and a reconnect in the middle of a synchronized update lost that mode. Snapshots now clear the intensity before setting it and restore synchronized output; a fidelity recording covers both.
+- When a terminal grew taller, the lines xterm.js and the daemon pulled back from the scrollback were overwritten by ConPTY's repaint. Both now add the rows below the screen, as ConPTY does, and the browser writes them before any output that follows the resize.
+- The README said both that sessions end with a crashed daemon and that, on Unix, an agent ignoring `SIGHUP` can outlive it. The documentation now describes exactly what can survive a crash on Linux and macOS, how to find it, and why no PID saved before the crash is ever used to kill a process.
+
 ## [0.1.0] - 2026-11-30
 
 First release.
@@ -20,4 +56,5 @@ First release.
 - Documentation: architecture, agent profiles, session lifecycle, terminal protocol and REST API, security, platform support, testing and performance.
 - Test suites: Rust unit and integration tests, web unit tests, Playwright end-to-end tests in Chromium and Firefox, terminal fidelity checks against recordings of real programs, a real-agent check and performance measurements.
 
+[0.2.0]: https://github.com/OmegaMc1331/agent-bridge/releases/tag/v0.2.0
 [0.1.0]: https://github.com/OmegaMc1331/agent-bridge/releases/tag/v0.1.0
