@@ -95,7 +95,7 @@ jobs:
             tag="v$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)"
           fi
           file="$(bash scripts/package-release.sh "$tag" "${{ matrix.target }}" "${{ steps.binary.outputs.path }}" dist)"
-          echo "file=${file}" >> "$GITHUB_OUTPUT"
+          echo "file=dist/$(basename "$file")" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         with:
           name: release-${{ matrix.target }}
