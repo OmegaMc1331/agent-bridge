@@ -1,0 +1,236 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
+import { join } from "node:path";
+import { test } from "node:test";
+import { binaryEnv, run } from "./harness.mjs";
+import {
+  candidate,
+  failed,
+  files,
+  installWith,
+  needsOlder,
+  needsReal,
+  ok,
+  older,
+  prepare,
+  previous,
+  server,
+  uninstallWith,
+} from "./suite.mjs";
+
+const volatile = (name) =>
+  name.startsWith("logs") || name === "daemon.json" || name === "daemon.lock" || name.includes(".backup");
+
+function persistent(box) {
+  return Object.fromEntries(Object.entries(files(box.data)).filter(([name]) => !volatile(name)));
+}
+
+async function cli(box, binary, args) {
+  return run(binary, args, { env: binaryEnv(box), timeout: 90_000 });
+}
+
+async function freePort() {
+  const probe = createServer();
+  await new Promise((resolve) => probe.listen(0, "127.0.0.1", resolve));
+  const { port } = probe.address();
+  await new Promise((resolve) => probe.close(resolve));
+  return port;
+}
+
+async function api(box, method, path, body) {
+  const info = JSON.parse(readFileSync(join(box.data, "daemon.json"), "utf8"));
+  const response = await fetch(`http://127.0.0.1:${info.port}${path}`, {
+    method,
+    headers: { authorization: `Bearer ${info.token}`, "content-type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const text = await response.text();
+  return { status: response.status, body: text ? JSON.parse(text) : null };
+}
+
+async function started(box, version) {
+  const binary = box.binary();
+  const port = await freePort();
+  ok(await cli(box, binary, ["start", "--port", String(port)]));
+  box.defer(() => cli(box, binary, ["stop", "--yes"]));
+  const status = JSON.parse((await cli(box, binary, ["status", "--json"])).stdout);
+  assert.equal(status.running, true);
+  assert.equal(status.version, version);
+  const health = await fetch(`http://127.0.0.1:${port}/api/v1/health`);
+  assert.equal(health.status, 200);
+}
+
+async function stopped(box) {
+  const binary = box.binary();
+  ok(await cli(box, binary, ["stop", "--yes"]));
+  assert.equal((await cli(box, binary, ["status"])).code, 3, "the daemon stopped when asked");
+}
+
+function repository(box) {
+  const dir = join(box.root, "project");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "README.md"), "upgrade check\n");
+  const git = (...args) =>
+    execFileSync(
+      "git",
+      ["-c", "user.name=Upgrade check", "-c", "user.email=upgrade@example.invalid", ...args],
+      {
+        cwd: dir,
+        stdio: "pipe",
+      },
+    );
+  git("init", "-q");
+  git("add", "README.md");
+  git("commit", "-q", "-m", "Start");
+  return dir;
+}
+
+async function seed(box) {
+  const project = await api(box, "POST", "/api/v1/projects", {
+    path: repository(box),
+    name: "Upgrade check",
+  });
+  assert.equal(project.status, 201, JSON.stringify(project.body));
+  const profile = await api(box, "POST", "/api/v1/agents", {
+    id: "upgrade-check",
+    name: "Upgrade check",
+    command: process.execPath,
+    args: ["-e", "console.log('kept')"],
+  });
+  assert.equal(profile.status, 201, JSON.stringify(profile.body));
+  const session = await api(box, "POST", "/api/v1/sessions", {
+    project_id: project.body.id,
+    profile_id: "upgrade-check",
+    name: "Kept session",
+    cols: 80,
+    rows: 24,
+  });
+  assert.equal(session.status, 201, JSON.stringify(session.body));
+  for (let i = 0; i < 100; i++) {
+    const current = await api(box, "GET", `/api/v1/sessions/${session.body.id}`);
+    if (current.body.status !== "running" && current.body.status !== "starting") {
+      break;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  const group = "upgrade-group";
+  const layout = await api(box, "POST", "/api/v1/layouts", {
+    name: "Upgrade check",
+    layout: {
+      root: { type: "group", id: group, tabs: [session.body.id], active: session.body.id },
+      focused_group: group,
+      maximized_group: null,
+    },
+  });
+  assert.equal(layout.status, 201, JSON.stringify(layout.body));
+  const preferences = await api(box, "PATCH", "/api/v1/preferences", { confirm_before_stop: false });
+  assert.equal(preferences.status, 200, JSON.stringify(preferences.body));
+}
+
+async function view(box) {
+  const projects = (await api(box, "GET", "/api/v1/projects")).body;
+  const profiles = (await api(box, "GET", "/api/v1/agents")).body;
+  const sessions = (await api(box, "GET", "/api/v1/sessions")).body;
+  const layouts = (await api(box, "GET", "/api/v1/layouts")).body;
+  const preferences = (await api(box, "GET", "/api/v1/preferences")).body;
+  return {
+    projects: projects.map((project) => ({ id: project.id, name: project.name, path: project.path })),
+    profiles: profiles
+      .filter((profile) => profile.id === "upgrade-check")
+      .map((profile) => ({
+        id: profile.id,
+        name: profile.name,
+        command: profile.command,
+        args: profile.args,
+      })),
+    sessions: sessions.map((session) => ({
+      id: session.id,
+      name: session.name,
+      project: session.project_id,
+    })),
+    layouts: layouts.map((layout) => ({ id: layout.id, name: layout.name, root: layout.layout.root })),
+    confirmBeforeStop: preferences.confirm_before_stop,
+  };
+}
+
+async function upgradeFrom(t, source) {
+  const box = prepare(t);
+  if (older) {
+    server.publish(older.tag, older.assets);
+  }
+  server.publish(previous.tag, previous.assets);
+  server.publish(candidate.tag, candidate.assets);
+
+  ok(await installWith(box, { version: source.tag }));
+  await started(box, source.version);
+  await seed(box);
+  const seeded = await view(box);
+  assert.equal(seeded.projects.length, 1);
+  assert.equal(seeded.sessions.length, 1);
+  assert.equal(seeded.layouts.length, 1);
+  await stopped(box);
+  const before = persistent(box);
+  assert.ok(Object.keys(before).includes("agent-bridge.db"), Object.keys(before).join(", "));
+
+  const update = await installWith(box);
+  ok(update);
+  assert.match(update.output, new RegExp(`updated from ${source.version} to ${candidate.version}`));
+  assert.deepEqual(persistent(box), before, "the installer did not touch the data directory");
+  await started(box, candidate.version);
+  assert.deepEqual(await view(box), seeded, "projects, profiles, sessions, layouts and preferences are kept");
+  await stopped(box);
+  return { box, seeded };
+}
+
+test(
+  "updates the published v0.2.0 to the candidate and keeps every piece of user data",
+  needsOlder,
+  async (t) => {
+    await upgradeFrom(t, older);
+  },
+);
+
+test(
+  "updates the published v0.2.1 to the candidate, then reinstalls, downgrades and uninstalls it",
+  needsReal,
+  async (t) => {
+    const { box, seeded } = await upgradeFrom(t, previous);
+    const binary = box.binary();
+
+    const same = await installWith(box);
+    ok(same);
+    assert.match(same.output, new RegExp(`Agent Bridge ${candidate.version} is already installed`));
+
+    const installed = readFileSync(binary);
+    const refused = await installWith(box, { version: previous.tag, nonInteractive: true });
+    failed(
+      refused,
+      new RegExp(`refusing to replace ${candidate.version} with the older ${previous.version}`),
+    );
+    assert.deepEqual(readFileSync(binary), installed);
+
+    const downgraded = await installWith(box, { version: previous.tag, allowDowngrade: true });
+    ok(downgraded);
+    assert.match(downgraded.output, /database upgrades only go forward/);
+    assert.equal((await cli(box, binary, ["--version"])).stdout.trim(), `agent-bridge ${previous.version}`);
+
+    ok(await installWith(box));
+    const data = persistent(box);
+    const removed = await uninstallWith(box);
+    ok(removed);
+    assert.match(removed.output, new RegExp(`Agent Bridge ${candidate.version} was uninstalled`));
+    assert.equal(existsSync(binary), false);
+    assert.deepEqual(persistent(box), data, "the uninstaller kept the data directory");
+
+    ok(await installWith(box));
+    await started(box, candidate.version);
+    assert.deepEqual(
+      await view(box),
+      seeded,
+      "the data is still there after uninstalling and installing again",
+    );
+    await stopped(box);
+  },
+);

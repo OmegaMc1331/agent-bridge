@@ -1,150 +1,37 @@
 import assert from "node:assert/strict";
-import { execFileSync, spawn } from "node:child_process";
-import {
-  chmodSync,
-  existsSync,
-  mkdirSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync,
-} from "node:fs";
+import { execFileSync } from "node:child_process";
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
-import { tmpdir } from "node:os";
-import { delimiter, join, relative } from "node:path";
-import { after, test } from "node:test";
+import { delimiter, join } from "node:path";
+import { test } from "node:test";
+import { archiveName, checksums, folderName, packEntries, sha256, standardEntries, windows } from "./fixtures.mjs";
+import { binaryEnv, install, msys, powershell, run, shell, shellPath, simulatePlatform, uninstall } from "./harness.mjs";
 import {
-  archiveName,
-  checksums,
-  folderName,
-  hostTarget,
-  loadReleaseDir,
-  packEntries,
-  release,
-  sha256,
-  standardEntries,
-  stubBinary,
-  windows,
-} from "./fixtures.mjs";
-import {
-  binaryEnv,
-  install,
-  installedVersion,
-  makeSandbox,
-  msys,
-  powershell,
-  run,
-  shell,
-  shellPath,
-  simulatePlatform,
-  uninstall,
-} from "./harness.mjs";
-import { startServer } from "./server.mjs";
-
-const server = await startServer();
-const stubCache = join(tmpdir(), `ab-installer-stubs-${process.pid}`);
-after(async () => {
-  await server.close();
-  rmSync(stubCache, { recursive: true, force: true });
-});
-
-const target = msys ? "x86_64-unknown-linux-gnu" : hostTarget();
-const candidate = msys ? null : loadReleaseDir(process.env.INSTALLER_CANDIDATE_DIR);
-const previous = msys ? null : loadReleaseDir(process.env.INSTALLER_PREVIOUS_DIR);
-const realReleases =
-  candidate && previous && candidate.assets[archiveName(candidate.tag, target)] && previous.assets[archiveName(previous.tag, target)];
-const needsReal = realReleases ? {} : { skip: "INSTALLER_CANDIDATE_DIR and INSTALLER_PREVIOUS_DIR are not set" };
-const userPath = powershell && process.env.INSTALLER_TEST_USER_PATH === "1";
-const unixOnly = powershell ? { skip: "install.sh only" } : {};
-const posixHost = powershell || msys ? { skip: "needs a Linux or macOS host" } : {};
-const windowsOnly = powershell ? {} : { skip: "install.ps1 only" };
-
-function prepare(t, label) {
-  server.reset();
-  const box = makeSandbox(t, label);
-  if (msys) {
-    simulatePlatform(box, { system: "Linux", machine: "x86_64" });
-  }
-  return box;
-}
-
-function publishStub(tag, options = {}) {
-  const binary = stubBinary(stubCache, tag.slice(1), { broken: options.broken });
-  server.publish(tag, release(tag, options.target ?? target, binary), {
-    prerelease: options.prerelease,
-    draft: options.draft,
-  });
-  return binary;
-}
-
-function publishEntries(tag, entries, { sums } = {}) {
-  const name = archiveName(tag, target);
-  const archive = packEntries(target, entries);
-  server.publish(tag, { [name]: archive, SHA256SUMS: sums ?? checksums({ [name]: archive }) });
-  return name;
-}
-
-function installWith(box, options = {}) {
-  const settled = { ...options };
-  if (powershell && settled.noModifyPath === undefined) {
-    settled.noModifyPath = true;
-  }
-  return install(box, server, settled);
-}
-
-function ok(result) {
-  assert.equal(result.code, 0, result.output);
-}
-
-function failed(result, pattern, code = 1) {
-  assert.equal(result.code, code, result.output);
-  assert.match(result.output, pattern);
-}
-
-function versionOf(path) {
-  return installedVersion(path);
-}
-
-function assertNothingInstalled(box, dir = box.defaultDir) {
-  assert.equal(existsSync(box.binary(dir)), false, "no binary was installed");
-  assertClean(box, dir);
-}
-
-function assertClean(box, dir = box.defaultDir) {
-  if (existsSync(dir)) {
-    const leftovers = readdirSync(dir).filter((name) => /^\.?agent-bridge(\.exe)?\.(new|old)$|install\.lock/.test(name));
-    assert.deepEqual(leftovers, [], "no temporary files are left in the install directory");
-  }
-  const temporary = readdirSync(box.tmp).filter((name) => name.startsWith("agent-bridge-install"));
-  assert.deepEqual(temporary, [], "the temporary download directory is removed");
-}
-
-function files(dir) {
-  const result = {};
-  const walk = (current) => {
-    for (const entry of readdirSync(current, { withFileTypes: true })) {
-      const path = join(current, entry.name);
-      if (entry.isDirectory()) {
-        walk(path);
-      } else {
-        result[relative(dir, path)] = sha256(readFileSync(path));
-      }
-    }
-  };
-  if (existsSync(dir)) {
-    walk(dir);
-  }
-  return result;
-}
-
-function seedData(box) {
-  mkdirSync(join(box.data, "logs"), { recursive: true });
-  writeFileSync(join(box.data, "agent-bridge.db"), "projects, sessions and layouts");
-  writeFileSync(join(box.data, "agent-bridge.db.schema-1.1764547200000.backup"), "backup");
-  writeFileSync(join(box.data, "logs", "agent-bridge.log"), "log line");
-  return files(box.data);
-}
+  assertClean,
+  assertNothingInstalled,
+  candidate,
+  failed,
+  files,
+  installWith,
+  needsReal,
+  ok,
+  posixHost,
+  prepare,
+  previous,
+  publishEntries,
+  publishStub,
+  readReceipt,
+  readUserPath,
+  seedData,
+  server,
+  stub,
+  target,
+  unixOnly,
+  userPath,
+  versionOf,
+  windowsOnly,
+  writeUserPath,
+} from "./suite.mjs";
 
 test("installs the latest release with a verified checksum", async (t) => {
   const box = prepare(t);
@@ -270,7 +157,7 @@ test("never downgrades without an explicit request and confirmation", async (t) 
 test("refuses a checksum that does not match", async (t) => {
   const box = prepare(t);
   const name = archiveName("v0.2.1", target);
-  const archive = packEntries(target, standardEntries("v0.2.1", target, stubBinary(stubCache, "0.2.1")));
+  const archive = packEntries(target, standardEntries("v0.2.1", target, stub("0.2.1")));
   server.publish("v0.2.1", { [name]: archive, SHA256SUMS: Buffer.from(`${"0".repeat(64)}  ${name}\n`) });
   failed(await installWith(box), /does not match SHA256SUMS; refusing to install/);
   assertNothingInstalled(box);
@@ -279,7 +166,7 @@ test("refuses a checksum that does not match", async (t) => {
 test("refuses a missing, duplicated or malformed checksum", async (t) => {
   const box = prepare(t);
   const name = archiveName("v0.2.1", target);
-  const archive = packEntries(target, standardEntries("v0.2.1", target, stubBinary(stubCache, "0.2.1")));
+  const archive = packEntries(target, standardEntries("v0.2.1", target, stub("0.2.1")));
   const digest = sha256(archive);
   const cases = [
     [`${digest}  agent-bridge-v0.2.1-other-target.tar.gz\n`, /has no entry for/],
@@ -315,7 +202,7 @@ test("refuses archives with paths outside their folder, links or no binary", asy
   const tag = "v0.2.1";
   const folder = folderName(tag, target);
   const exe = powershell ? "agent-bridge.exe" : "agent-bridge";
-  const good = standardEntries(tag, target, stubBinary(stubCache, "0.2.1"));
+  const good = standardEntries(tag, target, stub("0.2.1"));
   const cases = [
     [[...good, { name: `${folder}/../escaped`, type: "file", data: "x" }], /outside its folder/],
     [[...good, { name: "../escaped", type: "file", data: "x" }], /outside its folder/],
@@ -358,7 +245,7 @@ test("reports HTTP errors from the API and the downloads", async (t) => {
   server.state.assetFaults.set(archiveName("v0.2.1", target), { status: 502 });
   failed(await installWith(box), /HTTP 502/);
   server.state.assetFaults = new Map([["SHA256SUMS", { status: 404 }]]);
-  failed(await installWith(box), /SHA256SUMS was not found in release v0\.2\.1/);
+  failed(await installWith(box), /SHA256SUMS was not found in release v0\.2\.1|release v0\.2\.1 has no SHA256SUMS file/);
   assertNothingInstalled(box);
 });
 
@@ -476,50 +363,6 @@ test("refuses a directory it cannot write to, without asking for administrator r
   failed(result, /not writable/);
   assert.doesNotMatch(result.output, /sudo -|Run as administrator/);
   assert.equal(existsSync(box.binary(dir)), false);
-});
-
-test("refuses a second installation into the same directory at the same time", async (t) => {
-  const box = prepare(t);
-  publishStub("v0.2.1");
-  mkdirSync(box.defaultDir, { recursive: true });
-  let unlock;
-  if (powershell) {
-    const holder = spawn(
-      "powershell.exe",
-      [
-        "-NoProfile",
-        "-Command",
-        "$f = [IO.File]::Open($env:LOCK, 'OpenOrCreate', 'ReadWrite', 'None'); [Console]::Out.WriteLine('locked'); [Console]::In.ReadLine() | Out-Null; $f.Dispose()",
-      ],
-      { env: { ...process.env, LOCK: join(box.defaultDir, ".agent-bridge-install.lock") } },
-    );
-    await new Promise((resolve) => holder.stdout.once("data", resolve));
-    unlock = () => new Promise((resolve) => holder.on("close", resolve).stdin.end("\n"));
-  } else {
-    const lock = join(box.defaultDir, ".agent-bridge-install.lock");
-    const holder = spawn(shell[0], [...shell.slice(1), "-c", 'echo "$$"; read -r line']);
-    const pid = await new Promise((resolve) => holder.stdout.once("data", (chunk) => resolve(String(chunk).trim())));
-    mkdirSync(lock);
-    writeFileSync(join(lock, "pid"), `${pid}\n`);
-    unlock = async () => {
-      await new Promise((resolve) => holder.on("close", resolve).stdin.end("\n"));
-      rmSync(lock, { recursive: true });
-    };
-  }
-  failed(await installWith(box), /another installation into .* is in progress/);
-  assert.equal(existsSync(box.binary()), false);
-  await unlock();
-  ok(await installWith(box));
-});
-
-test("takes over a lock left by an installer that no longer runs", unixOnly, async (t) => {
-  const box = prepare(t);
-  publishStub("v0.2.1");
-  const lock = join(box.defaultDir, ".agent-bridge-install.lock");
-  mkdirSync(lock, { recursive: true });
-  writeFileSync(join(lock, "pid"), "999999\n");
-  ok(await installWith(box));
-  assert.equal(existsSync(lock), false);
 });
 
 test("cleans up when the installer is interrupted", posixHost, async (t) => {
@@ -726,26 +569,6 @@ test("adds the directory to the user PATH once and removes it on uninstall", { .
   assert.ok(readUserPath().value.includes(own.defaultDir), "a PATH entry the installer did not add is kept");
 });
 
-function readUserPath() {
-  const script =
-    "$k = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment'); if ($k.GetValueNames() -contains 'Path') { $v = $k.GetValue('Path', '', 'DoNotExpandEnvironmentNames'); $kind = [string]$k.GetValueKind('Path') } else { $v = $null; $kind = 'None' }; ConvertTo-Json -Compress @{ value = $v; kind = $kind }";
-  return JSON.parse(execFileSync("powershell.exe", ["-NoProfile", "-Command", script], { encoding: "utf8" }));
-}
-
-function writeUserPath({ value, kind }) {
-  const script =
-    "$k = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey('Environment'); if ($env:AB_KIND -eq 'None') { $k.DeleteValue('Path', $false) } else { $k.SetValue('Path', $env:AB_VALUE, $env:AB_KIND) }; $k.Close()";
-  execFileSync("powershell.exe", ["-NoProfile", "-Command", script], {
-    env: { ...process.env, AB_VALUE: value ?? "", AB_KIND: kind },
-  });
-}
-
-function readReceipt() {
-  const script =
-    "$k = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Software\\AgentBridge\\Installer'); if ($k) { ConvertTo-Json -Compress @($k.GetValue('PathEntries')) } else { 'null' }";
-  return JSON.parse(execFileSync("powershell.exe", ["-NoProfile", "-Command", script], { encoding: "utf8" }));
-}
-
 test("uninstalls, keeps user data and can install again", async (t) => {
   const box = prepare(t);
   publishStub("v0.2.1");
@@ -777,17 +600,6 @@ async function freePort() {
   return port;
 }
 
-async function preferences(home, patch) {
-  const info = JSON.parse(readFileSync(join(home, "daemon.json"), "utf8"));
-  const response = await fetch(`http://127.0.0.1:${info.port}/api/v1/preferences`, {
-    method: patch ? "PATCH" : "GET",
-    headers: { authorization: `Bearer ${info.token}`, "content-type": "application/json" },
-    body: patch ? JSON.stringify(patch) : undefined,
-  });
-  assert.equal(response.status, 200, await response.clone().text());
-  return response.json();
-}
-
 function publishReal() {
   server.publish(previous.tag, previous.assets);
   server.publish(candidate.tag, candidate.assets);
@@ -811,36 +623,6 @@ test("installs the release candidate, which starts and stops", needsReal, async 
   assert.equal(health.status, 200);
   ok(await cli(box, binary, ["stop", "--yes"]));
   assert.equal((await cli(box, binary, ["status"])).code, 3);
-});
-
-test("updates the published v0.2.0 and keeps every piece of user data", needsReal, async (t) => {
-  const box = prepare(t);
-  publishReal();
-  ok(await installWith(box, { version: previous.tag }));
-  const binary = box.binary();
-  assert.equal((await cli(box, binary, ["--version"])).stdout.trim(), `agent-bridge ${previous.version}`);
-  const port = await freePort();
-  ok(await cli(box, binary, ["start", "--port", String(port)]));
-  const changed = await preferences(box.data, { confirm_before_stop: false });
-  assert.equal(changed.confirm_before_stop, false);
-  ok(await cli(box, binary, ["stop", "--yes"]));
-  const before = files(box.data);
-  const ignored = (name) => name.startsWith("logs") || name === "daemon.json" || name === "daemon.lock";
-  const kept = Object.fromEntries(Object.entries(before).filter(([name]) => !ignored(name)));
-  assert.ok(Object.keys(kept).includes("agent-bridge.db"), Object.keys(before).join(", "));
-
-  const update = await installWith(box);
-  ok(update);
-  assert.match(update.output, new RegExp(`updated from ${previous.version} to ${candidate.version}`));
-  const remaining = Object.fromEntries(Object.entries(files(box.data)).filter(([name]) => !ignored(name)));
-  assert.deepEqual(remaining, kept, "the installer did not touch the data directory");
-
-  ok(await cli(box, binary, ["start", "--port", String(port)]));
-  box.defer(() => cli(box, binary, ["stop", "--yes"]));
-  const status = JSON.parse((await cli(box, binary, ["status", "--json"])).stdout);
-  assert.equal(status.version, candidate.version);
-  assert.equal((await preferences(box.data)).confirm_before_stop, false);
-  ok(await cli(box, binary, ["stop", "--yes"]));
 });
 
 test("never replaces or stops a running Agent Bridge", needsReal, async (t) => {

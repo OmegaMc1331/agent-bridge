@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Run the install.sh tests once with each POSIX shell found on this system.
+# Run the install.sh and uninstall.sh tests once with each POSIX shell found
+# on this system.
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."
@@ -20,7 +21,7 @@ done
 failed=()
 for shell in "${shells[@]}"; do
   echo "== install.sh with $shell"
-  if ! INSTALLER=sh INSTALLER_SHELL="$shell" node --test --test-reporter=spec tests/installers/installers.test.mjs; then
+  if ! INSTALLER=sh INSTALLER_SHELL="$shell" node --test --test-concurrency=1 --test-reporter=spec tests/installers/*.test.mjs; then
     failed+=("$shell")
   fi
 done

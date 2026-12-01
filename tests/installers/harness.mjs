@@ -1,5 +1,15 @@
 import { execFileSync, spawn } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -9,9 +19,10 @@ export const root = fileURLToPath(new URL("../..", import.meta.url));
 export const kind = process.env.INSTALLER ?? (windows ? "powershell" : "sh");
 export const powershell = kind === "powershell" || kind === "pwsh";
 export const shell = (process.env.INSTALLER_SHELL ?? "sh").split(" ").filter(Boolean);
+const scriptDir = process.env.INSTALLER_SCRIPT_DIR || root;
 const scripts = {
-  install: join(root, powershell ? "install.ps1" : "install.sh"),
-  uninstall: join(root, powershell ? "uninstall.ps1" : "uninstall.sh"),
+  install: join(scriptDir, powershell ? "install.ps1" : "install.sh"),
+  uninstall: join(scriptDir, powershell ? "uninstall.ps1" : "uninstall.sh"),
 };
 
 export const msys = windows && !powershell;
@@ -37,13 +48,14 @@ export function makeSandbox(t, label = "sandbox") {
     localAppData: join(top, "localappdata"),
     tmp: join(top, "tmp"),
     stubs: join(top, "stubs"),
+    barriers: join(top, "barriers"),
   };
-  for (const dir of [box.home, box.tmp, box.stubs, box.localAppData]) {
+  for (const dir of [box.home, box.tmp, box.stubs, box.localAppData, box.barriers]) {
     mkdirSync(dir, { recursive: true });
   }
   box.defaultDir = powershell ? join(box.localAppData, "AgentBridge", "bin") : join(box.home, ".local", "bin");
   box.binary = (dir = box.defaultDir) => join(dir, executableName());
-  const deferred = [];
+  const deferred = [() => releaseAll(box)];
   box.defer = (cleanup) => deferred.push(cleanup);
   t.after(async () => {
     for (const cleanup of deferred.reverse()) {
@@ -101,7 +113,7 @@ ${platform.musl ? 'echo "musl libc (x86_64)" >&2' : 'echo "ldd (GNU libc) 2.39"'
   box.simulated = true;
 }
 
-function baseEnv(box, server, extra) {
+export function baseEnv(box, server, extra) {
   const env = { ...process.env };
   for (const name of Object.keys(env)) {
     if (/^AGENT_BRIDGE_/i.test(name) || /^STUB_/i.test(name)) {
@@ -115,6 +127,8 @@ function baseEnv(box, server, extra) {
   if (powershell) {
     env.LOCALAPPDATA = box.localAppData;
     env.AGENT_BRIDGE_HOME = box.data;
+    env.TEMP = box.tmp;
+    env.TMP = box.tmp;
   } else {
     env.HOME = shellPath(box.home);
     env.TMPDIR = shellPath(box.tmp);
@@ -123,6 +137,7 @@ function baseEnv(box, server, extra) {
     delete env.XDG_CONFIG_HOME;
     delete env.ZDOTDIR;
   }
+  env.STUB_BARRIER = shellPath(box.barriers);
   if (server) {
     env.AGENT_BRIDGE_INSTALL_TEST_SERVER = server.url;
   }
@@ -196,6 +211,51 @@ function command(script, args, mode, prelude = "") {
   return { exe: shell[0], args: [...shell.slice(1), "-s", "--", ...args], input: readFileSync(script) };
 }
 
+function processRows(command, args, pattern) {
+  return execFileSync(command, args, { encoding: "utf8", timeout: 30_000, stdio: ["ignore", "pipe", "ignore"] })
+    .split(/\r?\n/)
+    .map((line) => line.match(pattern))
+    .filter(Boolean)
+    .map(([, id, parent, ...rest]) => ({ id: Number(id), parent: Number(parent), rest }));
+}
+function descendants(rows, start) {
+  const tree = new Set([start]);
+  for (let grown = true; grown; ) {
+    grown = false;
+    for (const row of rows) {
+      if (!tree.has(row.id) && tree.has(row.parent)) {
+        tree.add(row.id);
+        grown = true;
+      }
+    }
+  }
+  return rows.filter((row) => tree.has(row.id));
+}
+function processTree(pid) {
+  const lines = [];
+  try {
+    if (windows) {
+      const script =
+        '$ProgressPreference = "SilentlyContinue"; Get-CimInstance Win32_Process | ForEach-Object { "{0} {1} {2}" -f $_.ProcessId, $_.ParentProcessId, $_.CommandLine }';
+      const encoded = Buffer.from(script, "utf16le").toString("base64");
+      const rows = processRows("powershell.exe", ["-NoProfile", "-NonInteractive", "-EncodedCommand", encoded], /^(\d+) (\d+) (.*)$/);
+      lines.push(...descendants(rows, pid).map((row) => `${row.id} ${row.rest[0]}`));
+      if (msys) {
+        const shellRows = processRows("ps", ["-a"], /^\s*(?:[A-Z]\s+)?(\d+)\s+(\d+)\s+\d+\s+(\d+)\s+\S+\s+\d+\s+\S+\s+(.*)$/);
+        const own = shellRows.find((row) => Number(row.rest[0]) === pid);
+        if (own) {
+          lines.push(...descendants(shellRows, own.id).map((row) => `${row.rest[0]} ${row.rest[1]} (Git Bash process ${row.id})`));
+        }
+      }
+    } else {
+      const rows = processRows("ps", ["-A", "-o", "pid=,ppid=,args="], /^\s*(\d+)\s+(\d+)\s*(.*)$/);
+      lines.push(...descendants(rows, pid).map((row) => `${row.id} ${row.rest[0]}`));
+    }
+  } catch (error) {
+    lines.push(`the processes could not be listed: ${error.message}`);
+  }
+  return lines.join("\n");
+}
 export function run(exe, args, { env, input, timeout = 180_000, onSpawn, group = false } = {}) {
   return new Promise((resolve, reject) => {
     const child = spawn(exe, args, { env, stdio: ["pipe", "pipe", "pipe"], windowsHide: true, detached: group });
@@ -205,8 +265,9 @@ export function run(exe, args, { env, input, timeout = 180_000, onSpawn, group =
     child.stdout.on("data", (chunk) => (stdout += chunk));
     child.stderr.on("data", (chunk) => (stderr += chunk));
     const timer = setTimeout(() => {
+      const running = processTree(child.pid);
       child.kill();
-      reject(new Error(`${exe} ${args.join(" ")} did not finish:\n${stdout}\n${stderr}`));
+      reject(new Error(`${exe} ${args.join(" ")} did not finish:\n${stdout}\n${stderr}\nStill running:\n${running}`));
     }, timeout);
     child.on("error", (error) => {
       clearTimeout(timer);
@@ -223,12 +284,84 @@ export function run(exe, args, { env, input, timeout = 180_000, onSpawn, group =
 
 export function install(box, server, options = {}) {
   const { exe, args, input } = command(scripts.install, optionArgs(options), options.mode, options.prelude);
-  return run(exe, args, { env: baseEnv(box, server, options.env), input, onSpawn: options.onSpawn, group: options.group });
+  return run(options.wrap ?? exe, options.wrap ? [exe, ...args] : args, {
+    env: baseEnv(box, server, options.env),
+    input,
+    onSpawn: options.onSpawn,
+    group: options.group,
+  });
 }
 
 export function uninstall(box, options = {}) {
   const { exe, args, input } = command(scripts.uninstall, optionArgs(options), options.mode);
-  return run(exe, args, { env: baseEnv(box, null, options.env), input });
+  return run(options.wrap ?? exe, options.wrap ? [exe, ...args] : args, {
+    env: baseEnv(box, null, options.env),
+    input,
+    onSpawn: options.onSpawn,
+    group: options.group,
+  });
+}
+
+export function arm(box, point, version, match = "") {
+  const name = join(box.barriers, `${point}-${version}`);
+  rmSync(`${name}.reached`, { force: true });
+  rmSync(`${name}.release`, { force: true });
+  writeFileSync(`${name}.armed`, match);
+  return {
+    async reached(timeout = 60_000) {
+      const deadline = Date.now() + timeout;
+      while (!existsSync(`${name}.reached`)) {
+        if (Date.now() > deadline) {
+          throw new Error(`nothing reached the ${point} barrier of ${version}`);
+        }
+        await new Promise((resolve) => setTimeout(resolve, 25));
+      }
+      return readFileSync(`${name}.reached`, "utf8").trim();
+    },
+    release() {
+      writeFileSync(`${name}.release`, "");
+    },
+  };
+}
+
+function releaseAll(box) {
+  if (!existsSync(box.barriers)) {
+    return;
+  }
+  for (const entry of readdirSync(box.barriers)) {
+    const match = /^(.*)\.(armed|reached|claimed\.\d+)$/.exec(entry);
+    if (match) {
+      writeFileSync(join(box.barriers, `${match[1]}.release`), "");
+    }
+  }
+}
+
+export function match(kind, path) {
+  return `${kind}:${powershell ? path : shellPath(path)}`;
+}
+
+function functionsOf(source, names, pattern) {
+  return names.map((name) => {
+    const found = pattern(name).exec(source);
+    if (!found) {
+      throw new Error(`function ${name} not found`);
+    }
+    return found[0];
+  });
+}
+
+export function shellFunctions(file, names) {
+  const source = readFileSync(join(root, file), "utf8");
+  return functionsOf(source, names, (name) => new RegExp(String.raw`^${name}\(\) \{\n[\s\S]*?^\}\n`, "m"));
+}
+
+export function powershellFunctions(file, names) {
+  const source = readFileSync(join(root, file), "utf8").replace(/\r\n/g, "\n");
+  return functionsOf(
+    source,
+    names,
+    (name) => new RegExp(String.raw`^( +)function ${name}\b[^\n]*\{\n[\s\S]*?^\1\}\n`, "m"),
+  );
 }
 
 export function binaryEnv(box, extra = {}) {

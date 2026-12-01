@@ -9,6 +9,8 @@ export async function startServer() {
     apiFault: null,
     assetFaults: new Map(),
     held: [],
+    gates: [],
+    openers: [],
   };
 
   const server = createServer((request, response) => {
@@ -57,10 +59,20 @@ export async function startServer() {
     response.end(body);
   }
 
+  async function pass(kind, name) {
+    const index = state.gates.findIndex((gate) => gate.kind === kind && (gate.name === undefined || gate.name === name));
+    if (index >= 0) {
+      const [gate] = state.gates.splice(index, 1);
+      gate.arrive();
+      await gate.opened;
+    }
+  }
+
   async function handle(path, request, response) {
     const base = `http://127.0.0.1:${server.address().port}`;
     const api = `/api/repos/${REPO}/releases/`;
     if (path.startsWith(api)) {
+      await pass("api");
       if (state.apiFault) {
         const fault = state.apiFault;
         response.writeHead(fault.status, fault.headers ?? {});
@@ -93,6 +105,7 @@ export async function startServer() {
     }
     if (path.startsWith("/release-assets/")) {
       const [tag, name] = path.slice("/release-assets/".length).split("/");
+      await pass("asset", name);
       const found = state.releases.find((candidate) => candidate.tag === tag);
       const data = found?.assets.get(name);
       const fault = state.assetFaults.get(name);
@@ -142,9 +155,22 @@ export async function startServer() {
       state.apiFault = null;
       state.assetFaults = new Map();
       state.prettyJson = false;
+      state.gates = [];
+      for (const open of state.openers.splice(0)) {
+        open();
+      }
       for (const held of state.held.splice(0)) {
         held.socket.destroy();
       }
+    },
+    gate(kind, name) {
+      let arrive;
+      let open;
+      const reached = new Promise((resolve) => (arrive = resolve));
+      const opened = new Promise((resolve) => (open = resolve));
+      state.gates.push({ kind, name, arrive, opened });
+      state.openers.push(open);
+      return { reached, open };
     },
     publish(tag, assets, options = {}) {
       state.releases.unshift({ tag, assets: new Map(Object.entries(assets)), ...options });
@@ -153,6 +179,10 @@ export async function startServer() {
       return state.requests.filter((path) => path.startsWith("/release-assets/")).map((path) => path.split("/").pop());
     },
     close() {
+      state.gates = [];
+      for (const open of state.openers.splice(0)) {
+        open();
+      }
       for (const held of state.held.splice(0)) {
         held.socket.destroy();
       }
