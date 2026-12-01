@@ -44,7 +44,7 @@ The command is resolved before anything runs: a bare name is looked up on `PATH`
 - the profile's environment overrides;
 - minus variables describing the terminal Agent Bridge itself was started from (`TMUX`, `VSCODE_*`, `WT_*`, `ITERM_*`, `COLUMNS`, `LINES`, …), which would otherwise mislead the agent about its terminal.
 
-The initial size is the size of the pane that asked for the session.
+The initial size is the size of the terminal area of the group the session opens in.
 
 ## Stopping
 
@@ -61,7 +61,7 @@ After the process exits, Agent Bridge keeps reading for up to one second (or unt
 
 ## Restarting
 
-Restart stops the session if it is active, clears its terminal, and starts the launch snapshot again in the same project, keeping the session's id and name. The terminal size is the size the session had, or the requesting pane's size.
+Restart stops the session if it is active, clears its terminal, and starts the launch snapshot again in the same project, keeping the session's id and name. The terminal size is the size the session had, or the size of the group that shows it.
 
 ## Renaming and deleting
 
@@ -74,4 +74,6 @@ Renaming changes only the display name. Deleting removes the session, its launch
 
 ## Terminals and viewers
 
-Any number of browser tabs can watch a session. One of them is the **controller**: only its keystrokes reach the agent and only its pane size resizes the terminal. The first tab to attach becomes the controller. Another tab can take control explicitly ("Take control"); when the controller leaves, control passes to the tab that has been attached longest. Other tabs are view-only and say so. While no tab is the controller, Agent Bridge answers the agent's terminal queries (cursor position, device attributes) itself, so agents that ask do not hang.
+Any number of views can watch a session: tabs of the workspace in one or several browser windows. One of them is the **controller**: only its keystrokes reach the agent and only its size resizes the terminal. A view that attaches or comes on screen takes control when there is no controller or the controller is hidden; a view on screen keeps control until another view takes it explicitly ("Take control"). When the controller leaves, control passes to a view that is on screen, or else to the one attached longest. Other views are view-only and say so.
+
+Closing a tab, closing a group, changing or opening a layout, reloading the page and closing the browser only detach views. They never stop, restart or signal the session's process. While no tab is the controller, Agent Bridge answers the agent's terminal queries (cursor position, device attributes) itself, so agents that ask do not hang.

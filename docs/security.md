@@ -51,7 +51,7 @@ Cross-Origin-Resource-Policy: same-origin
 Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=()
 ```
 
-API responses are also `Cache-Control: no-store`. The interface is compiled into the binary; it loads nothing from a CDN or any other site and contains no inline scripts. Terminal output is drawn by xterm.js, never inserted as HTML, and an ESLint rule forbids `innerHTML`, `outerHTML` and `dangerouslySetInnerHTML` in the codebase.
+API responses are also `Cache-Control: no-store`. The interface is compiled into the binary; it loads nothing from a CDN or any other site and contains no inline scripts. Terminal output is drawn by xterm.js, never inserted as HTML, and an ESLint rule forbids `innerHTML`, `outerHTML` and `dangerouslySetInnerHTML` in the codebase. A hyperlink in terminal output (OSC 8) can be opened only if it is an `http:` or `https:` address: xterm.js ignores every other scheme, `javascript:` included, and asks for confirmation, showing the address, before it opens one in a new window that has no access to the page.
 
 On a page opened at `http://[::1]:<port>`, WebSocket access relies on CSP Level 3, where `'self'` covers the same host's `ws:` URLs. Bracketed IPv6 addresses are not valid CSP host sources, so they are not listed.
 
@@ -60,7 +60,8 @@ On a page opened at `http://[::1]:<port>`, WebSocket access relies on CSP Level 
 - Agent Bridge **never asks for, stores or forwards API keys**, Git tokens or other credentials. Agents keep using their own login state, exactly as in a terminal.
 - It **never adds arguments** to an agent's command line, in particular none that skip permission prompts or approvals. Each agent asks for confirmation exactly as it would in a terminal, and you answer it yourself.
 - Agents inherit your environment, as they would in a terminal. That environment is **not stored**: a session's launch snapshot holds only the overrides written in its profile. Tests check that a secret placed in the daemon's environment appears in no file of the data directory.
-- Profile environment overrides *are* stored, in plain text, in the local database. The profile editor says so next to the field and asks you to keep API keys and tokens out of it: agents read their own credentials.
+- Profile environment overrides *are* stored, in plain text, in the local database. Since v0.2.0 their **values are write-only in the API**: profile and session listings, events and the `Debug` output used in logs carry the names only, and the values are returned by a single endpoint (`GET /api/v1/agents/{id}/environment`) that the profile editor calls when you choose *Show values*. The editor shows values as password fields. This keeps values off the screen and out of responses that do not need them; it is **not encryption**, and anyone who can read the data directory can read them. The editor says so and asks you to keep API keys and tokens out of profiles: agents read their own credentials. Agent Bridge does not implement its own encryption for them.
+- The editor marks an override that replaces a variable the daemon already has in its environment, so that an override does not hide an inherited value by accident.
 
 ## Running programs
 
@@ -69,9 +70,19 @@ On a page opened at `http://[::1]:<port>`, WebSocket access relies on CSP Level 
 - Windows `.cmd` and `.bat` launchers (how npm installs CLIs) must run through `cmd.exe`, which re-parses the command line. Arguments containing characters that `cmd.exe` expands even inside quotes (`%`, `!`), double quotes or line breaks are refused for such launchers rather than escaped. Other arguments are quoted following the Microsoft C runtime rules.
 - Input sizes are bounded: names 80 characters, commands 1,024, at most 64 arguments of 4,096 characters and 64 environment variables of 8,192. Names and commands may not contain control characters, arguments no line breaks or NUL characters. Request bodies are limited to 256 KiB and WebSocket messages to 1 MiB.
 
+## Workspace features (v0.2.0)
+
+- **Names are untrusted.** Project, session, profile and layout names are shown as text by React, never as HTML, in the sidebar, tabs, the palette, dialogs and toasts. Exported file names are built from the session name, with every character other than an ASCII letter, a digit, `.`, `-` or `_` replaced by `-`.
+- **Layouts are validated by the daemon** before they are stored: node identifiers, split ratios, at most 8 groups and 32 tabs per group, each session at most once; tabs of unknown sessions are dropped. At most 50 saved layouts. Opening a layout never starts, stops or restarts a process.
+- **Concurrent windows.** Workspace saves carry a revision and a stale save is refused with `409`, so an old tab cannot overwrite a newer workspace. Preferences are changed with merge patches under a lock and validated as a whole (ranges, an allow-list of characters for the font family, at most 64 shortcut overrides with validated names and key combinations).
+- **Find in terminal** runs entirely in the page. The search text is never sent to the daemon, the agent or the logs. Patterns are limited to 200 characters, and regular expressions that can take exponential time (back-references, a repeated group that repeats inside or has alternatives) are refused before they run.
+- **Export** is rendered by the daemon for one session and returned to the signed-in browser as `text/plain`; the browser offers it as a download, so nothing is written to disk without your action. The `.ansi` format keeps only colour and style sequences: cursor movement, window titles, hyperlinks, clipboard and every other control sequence are removed, so viewing the file cannot run anything or change the terminal that shows it. Exporting does not modify the session's history and covers no other session.
+- **Shortcuts and the palette** run the same commands as the buttons. A destructive command (stop, restart, delete) opens the same confirmation from every entry point, and shortcuts are ignored while a dialog is open.
+- **Unread markers and visibility** are derived from output offsets and visibility reports on the authenticated terminal socket; they carry no terminal content.
+
 ## Logs
 
-Logs (`logs/daemon.<date>.log`, seven days kept) record lifecycle events: start-up, sessions starting and ending, errors. They **never contain terminal input or output, tokens or launch codes**. A test types a unique marker into a session with logging at its most verbose setting (`AGENT_BRIDGE_LOG=trace`) and checks that neither the marker nor any credential reaches the log files. Set `AGENT_BRIDGE_LOG` (for example `debug`) to change the level.
+Logs (`logs/daemon.<date>.log`, seven days kept) record lifecycle events: start-up, sessions starting and ending, errors. They **never contain terminal input or output, tokens, launch codes or environment variable values**. A test types a unique marker into a session with logging at its most verbose setting (`AGENT_BRIDGE_LOG=trace`) and checks that neither the marker nor any credential reaches the log files. Set `AGENT_BRIDGE_LOG` (for example `debug`) to change the level.
 
 ## Git
 

@@ -4,14 +4,15 @@ Every test in this repository runs real code against real processes: real pseudo
 
 | Suite | What | Where it runs |
 |---|---|---|
-| Rust | 128 tests (on Windows; a few are specific to one platform) | `cargo test --workspace`, CI on Windows, Linux and macOS |
-| Web unit | 30 Vitest tests | `npm test` in `web/` |
-| End-to-end | 17 Playwright scenarios × 2 browsers | `npm run test:e2e` in `web/` |
-| Terminal fidelity | 7 recordings of real terminal programs | `npm run test:fidelity` in `web/` |
+| Rust | 163 tests (on Windows; a few are specific to one platform) | `cargo test --workspace`, CI on Windows, Linux and macOS |
+| Web unit | 65 Vitest tests | `npm test` in `web/` |
+| End-to-end | 44 Playwright tests × 2 browsers, including the 25 steps of the v0.2.0 acceptance scenario and the reconstruction of terminals against a live one | `npm run test:e2e` in `web/` |
+| Terminal fidelity | 7 recordings of real terminal programs and 2 written by scripts | `npm run test:fidelity` in `web/` |
 | Interface check | a real shell, Vim and optionally a built-in agent started and used from the interface, including Ctrl+C | `node scripts/interface-check.mjs`, CI on Windows, Linux and macOS |
 | Clone check | a public GitHub repository cloned through the API and used by a session | `node scripts/clone-check.mjs`, CI on Windows, Linux and macOS |
 | Real agents | Codex, Claude Code, OpenCode, Gemini CLI | `node scripts/real-agents.mjs`, on demand |
 | Performance | latency, throughput, memory, CPU, clean-up | `node scripts/measure.mjs`, on demand |
+| Workspace performance | tab switches, layout changes, group cycles, reload, frontend memory, scrollback cost | `node scripts/workspace-measure.mjs`, on demand |
 
 ## Running everything
 
@@ -45,10 +46,10 @@ The `bridge-fixture` crate builds a small terminal program that the tests start 
 | Crate | Covers |
 |---|---|
 | `bridge-pty` (35) | Line and raw input, Ctrl+C, colours, Unicode split across reads, cursor movement, alternate screen, resize, large output without stalls, independence of sessions, exit codes, environment overrides and removals, missing working directories, killing whole process trees, programs that ignore hang-ups, hang-ups right after spawning, `.cmd` launchers receiving arguments exactly (Windows), command resolution, Windows command-line quoting and refused batch arguments. |
-| `bridge-core` (46) | Validation, presets, the terminal state engine (output ring, offsets, eviction, snapshots of screens, modes, scrollback, character sets, rows restored without the blank cells at their end), the session runtime (controller rules, answers to terminal queries while no browser is attached, exit reporting, stopping programs that ignore hang-ups, resize, single launch). |
-| `bridge-storage` (8) | Migrations and refusing newer schemas, uniqueness, seeding built-in profiles once, launch snapshots, marking sessions `interrupted` after a restart, workspace state, browser session expiry. |
+| `bridge-core` (71) | Validation, presets, layout trees and their limits, the terminal state engine (output ring, offsets, eviction, snapshots of screens, modes, scrollback, character sets, rows restored without the blank cells at their end, 24-bit colours and intensities written as xterm.js reads them, unfinished synchronized updates), scrollback kept as encoded history up to the configured length and size, rows added below the screen when a terminal grows, export as plain text or text with colours, unread output, the session runtime (controller rules, answers to terminal queries while no browser is attached, exit reporting, stopping programs that ignore hang-ups, resize, single launch). |
+| `bridge-storage` (13) | Migrations and refusing newer schemas, the v0.1.0 upgrade (backup, converted workspace and preferences, roll-back on failure, a real v0.1.0 database), uniqueness, seeding built-in profiles once, launch snapshots, marking sessions `interrupted` after a restart, workspace revisions, preferences, saved layouts, custom order, browser session expiry. |
 | `bridge-git` (11) | Branch, head and remote, detached heads, unborn branches, worktrees, rejecting non-repositories, cloning local repositories without overwriting destinations, URL validation and credential redaction. |
-| `bridge-daemon` (19) | The HTTP API, WebSockets, authentication and the security checks below, terminal streaming with reconnection and control hand-over, restarts, exits, project protection, clean shutdown, requests whose body arrives after the headers being read completely before the answer (otherwise Windows resets the connection), and ten simultaneous sessions of one profile in two projects, each receiving three rounds of input at once and echoing only its own. |
+| `bridge-daemon` (24) | The HTTP API, WebSockets, authentication and the security checks below, workspace saves with revisions, preferences, saved layouts, custom order and favorites kept across a restart, export, unread output, environment values kept out of responses, terminal streaming with reconnection and control hand-over, restarts, exits, project protection, clean shutdown, requests whose body arrives after the headers being read completely before the answer (otherwise Windows resets the connection), and ten simultaneous sessions of one profile in two projects, each receiving three rounds of input at once and echoing only its own. |
 | `bridge-cli` (9) | Starting, status, opening, stopping with confirmation, the daemon surviving the terminal it was started from (the command line runs in a real pseudo-terminal that is then hung up and has its process tree killed), refusing to move a running daemon to another port, reporting a port held by another program, a killed daemon taking its agents down and leaving `interrupted` sessions, logs and stored files free of terminal traffic and secrets. |
 
 ### Security checks
@@ -65,7 +66,7 @@ These tests start a real daemon and talk to it over TCP:
 
 ## Web unit tests
 
-Vitest with jsdom covers the sign-in flow (taking the launch code from the fragment and removing it, storage that throws), the terminal protocol client (frame parsing, ordering of snapshots, output and resizes, gap detection, replay trimming, backpressure, input chunking, view-only clients, reconnection with backoff), the layout model, the profile editor and the status components.
+Vitest with jsdom covers the sign-in flow (taking the launch code from the fragment and removing it, storage that throws), the terminal protocol client (frame parsing, ordering of snapshots, output and resizes, rows added by a resize written before later output, gap detection, replay trimming, backpressure, input chunking, view-only clients, reconnection with backoff, visibility reports), the resize gate (one resize per drag, none while hidden), growing a terminal without pulling history back, the layout model (splitting, moving, closing, presets, limits, validation of stored layouts), workspace saving with revisions and conflicts, the command registry and fuzzy matching, key-binding rules (refused and warned combinations, conflicts), search pattern safety, export file names, saved layouts and the profile editor's handling of environment values.
 
 ## End-to-end tests
 
@@ -74,7 +75,7 @@ Playwright drives the real binary in Chromium and Firefox, with a fresh data dir
 `e2e/persistence.spec.ts` creates two projects with one session each:
 
 1. Moving between projects keeps every session running: typing into each, switching back and forth and collapsing a project leave both processes running with the same process ids and separate output.
-2. Closing the browser keeps agents running and reopening it restores sessions, terminals and the workspace: with both sessions in a Split layout, the whole browser context is closed; the sessions keep their processes and have no viewer left; a separate client types into one of them; a new browser context with the same stored sign-in reopens the Split layout with the same sessions in the same panes, live and in control, showing the output typed before and while the browser was closed.
+2. Closing the browser keeps agents running and reopening it restores sessions, terminals and the workspace: with the two sessions in the two groups of a Split layout, the whole browser context is closed; the sessions keep their processes and have no viewer left; a separate client types into one of them; a new browser context with the same stored sign-in reopens the Split layout with the same sessions in the same groups, live and in control, showing the output typed before and while the browser was closed.
 3. The pages logged no errors.
 
 `e2e/workspace.spec.ts` covers the rest of the interface, in order:
@@ -94,9 +95,19 @@ Playwright drives the real binary in Chromium and Firefox, with a fresh data dir
 13. Stopping Agent Bridge shows the stopped screen and the page recovers when it starts again.
 14. The page logged no errors (any console error in the previous scenarios fails this test; network errors are only tolerated in the two scenarios that deliberately stop the daemon).
 
+`e2e/scenario.spec.ts` walks through the acceptance scenario of v0.2.0 as a person would, in one browser session, with two fixture agents: three sessions created and moved between, process ids unchanged throughout; a tab closed and reopened without its session stopping; the workspace split horizontally and vertically and tabs moved between groups, each session taking its own input; output produced while a session's tab is closed, marked as new; text found in the scrollback; the output exported; terminal settings changed; a layout saved, another opened and the first restored; the browser closed and reopened with the workspace and processes intact; a second browser watching until it takes control, with control exclusive; shortcuts working with the focus in a terminal program that keeps its own keys. A second test copies a database written by v0.1.0 (`crates/bridge-storage/tests/fixtures/v0.1.0.db`) into a fresh data directory, starts the binary on it and checks the backup, every project, agent, session and argument, the converted groups and the converted preferences.
+
+`e2e/reconnect.spec.ts` covers reconnecting at awkward moments: a reload during heavy output restores what the scrollback keeps; quick successive reloads leave one live connection and input reaches the agent once; a reload during a window resize ends at the new window's size; changing the layout while terminals restore keeps their output; closing the group that shows a session keeps it running and frees its connection; control moves between two browsers and a reload does not take it back.
+
+`e2e/resize.spec.ts` counts the resizes that reach the program (the fixture reports each one): switching tabs sends none, dragging a divider sends one per terminal after the drag, maximizing and restoring resize only the maximized terminal.
+
+`e2e/reconstruction.spec.ts` compares rebuilt views with a terminal that never reconnected. A second client follows each session from the start in a headless xterm.js, applying output and resizes as they come, and the test compares its visible rows and size with what the browser shows, row by row, using the DOM renderer so the text can be read. The sessions replay recordings of vim, tmux and less (from `tests/fidelity/`) and a 6,000-line history. It checks the views after a tab change, after moving a tab to another group, maximizing and restoring, after five window sizes and a font size change, after a reload with several sessions running, and that raising the scrollback restores the history kept from then on while lines already dropped do not come back.
+
+`e2e/layouts.spec.ts` saves, replaces after confirmation, reopens, renames and deletes saved layouts, checking that opening one starts and stops nothing. `e2e/search-export.spec.ts` assigns another shortcut to search in the settings and checks that the new one works and the old one no longer does, before and after a reload; it checks that search finds text in the scrollback without anything reaching the agent and that exports are plain or coloured text with a safe file name.
+
 ## Terminal fidelity
 
-A reconnecting browser receives a snapshot instead of the full output history, so the snapshot must rebuild exactly the screen the agent drew. `tests/fidelity/` holds raw output recorded from real programs (vim, less, nano, tmux, top, whiptail and a Python curses program using colours, line drawing and wide characters) at 100 × 30 with `tests/fidelity/record-linux.sh`.
+A reconnecting browser receives a snapshot instead of the full output history, so the snapshot must rebuild exactly the screen the agent drew. `tests/fidelity/` holds raw output recorded from real programs (vim, less, nano, tmux, top, whiptail and a Python curses program using colours, line drawing and wide characters) at 100 × 30 with `tests/fidelity/record-linux.sh`. `truecolor.bin` is the output of `truecolor_demo.py`, which writes 24-bit colours into the scrollback, on the main screen and on an alternate screen erased with a colour, as agents such as OpenCode do; none of the recorded programs uses 24-bit colour. `styles.bin` is the output of `styles_demo.py`: bold and faint text next to each other, underlined inverse selections, and synchronized updates (`?2026`), one of them left unfinished, as Codex draws its screen.
 
 `web/scripts/terminal-fidelity.mjs` cuts each recording at 33 or 34 points (the end, every tenth and 24 seeded random positions, often in the middle of an escape sequence). At each cut it compares, cell by cell (character, width, colours, attributes), cursor, modes, wrap flags and scrollback:
 
@@ -104,13 +115,17 @@ A reconnecting browser receives a snapshot instead of the full output history, s
 - the same against a terminal that was first left in a messy state (alternate screen, mouse modes, scroll region, line-drawing charset, colours) and then reset and restored, as a reconnecting tab does;
 - both again after the rest of the recording is written, to prove that live output continues correctly after a restore.
 
-Result: 7/7 recordings reconstructed faithfully.
+Result: 9/9 recordings reconstructed faithfully.
+
+The 24-bit colour recording was added for v0.2.0 after the real-agent check found that a page rebuilt from a snapshot showed OpenCode in the wrong colours. avt writes such colours as `38:2:r:g:b`, without the colour space that this colon form carries in ITU T.416, and xterm.js reads the first number as the colour space, so every colour lost a channel. Snapshots now write extended colours with semicolons (`38;2;r;g;b`), which every terminal reads the same way. The recording fails without that change.
+
+The styles recording was added for the same reason, after Codex rebuilt from a snapshot showed bold text as bold and faint. avt keeps bold and faint as one intensity, so its dump switches from one to the other without a `22`, while xterm.js keeps both until a `22` clears them. Snapshots now write `22` before each `1` or `2`. They also restore synchronized output when the snapshot is taken in the middle of an update. The recording fails without these changes. A cell that is bold and faint at the same time (`1` and `2` with no `22` between them) is rebuilt with only the last of the two, because avt cannot hold both; none of the agents tested writes that.
 
 The comparison treats an empty cell and a blank one alike, which is what the screen shows. They differ in one respect: xterm.js counts a written space as text when it copies a selection and when it reflows lines after the terminal is narrowed. Unit tests in `bridge-core` therefore check that a snapshot does not write the blank cells at the end of a row, so that a restored screen narrowed later wraps like the original instead of gaining a blank line after every row.
 
 ## Interface check
 
-`scripts/interface-check.mjs` drives the interface the way a person does. In a real browser it signs in with the one-time link and imports a repository through the import dialog, after checking that the dialog refuses a folder that is not a repository and says why. In Settings it checks that a command that does not exist is reported as not found, then adds the system shell as a custom agent (Windows PowerShell on Windows, `sh` elsewhere). It checks that the New session dialog reports a profile whose program is missing and will not start it, then starts the shell from the dialog, types two commands into the terminal pane and waits for their results (a computed value, and the project folder as the working directory), presses Ctrl+C during a 300-second command and checks that the shell stops it, keeps running and answers the next command. If Vim is installed (Git for Windows ships one), it then starts Vim on a file in the project at the pane's size and opens it from the sidebar, so that the pane never resizes it (Git's Vim can drop the first key typed after a resize, see [platform-support.md](platform-support.md#windows)). It waits for Vim's screen on the alternate screen, types insert mode, text, Escape and `:wq`, waiting for each mode change as a person would, and checks the saved file, the exit code and the return to the main screen. In the Quad layout it starts three more shells from the empty panes' own New session buttons, types a different command into each of the four panes and checks that each shows only its own result. It pastes a command into a terminal (the browser's paste event, as Ctrl+V raises it) and checks that it runs, ends a POSIX shell with Ctrl+D, and renames a running session from the sidebar menu, checking that the process is unchanged. Finally it stops the sessions and checks that their processes are gone. With `--agent <id>` it also starts that built-in agent from the same dialog, waits for its first screen and stops it without answering anything. The script prints outcomes only.
+`scripts/interface-check.mjs` drives the interface the way a person does. In a real browser it signs in with the one-time link and imports a repository through the import dialog, after checking that the dialog refuses a folder that is not a repository and says why. In Settings it checks that a command that does not exist is reported as not found, then adds the system shell as a custom agent (Windows PowerShell on Windows, `sh` elsewhere). It checks that the New session dialog reports a profile whose program is missing and will not start it, then starts the shell from the dialog, types two commands into the terminal and waits for their results (a computed value, and the project folder as the working directory), presses Ctrl+C during a 300-second command and checks that the shell stops it, keeps running and answers the next command. If Vim is installed (Git for Windows ships one), it then starts Vim on a file in the project at the group's size and opens it from the sidebar, so that the view never resizes it (Git's Vim can drop the first key typed after a resize, see [platform-support.md](platform-support.md#windows)). It waits for Vim's screen on the alternate screen, types insert mode, text, Escape and `:wq`, waiting for each mode change as a person would, and checks the saved file, the exit code and the return to the main screen. In the Quad layout it starts three more shells from the empty groups' own New session buttons, types a different command into each of the four groups and checks that each shows only its own result. It pastes a command into a terminal (the browser's paste event, as Ctrl+V raises it) and checks that it runs, ends a POSIX shell with Ctrl+D, and renames a running session from the sidebar menu, checking that the process is unchanged. Finally it stops the sessions and checks that their processes are gone. With `--agent <id>` it also starts that built-in agent from the same dialog, waits for its first screen and stops it without answering anything. The script prints outcomes only.
 
 CI runs it without `--agent` on Windows, Linux and macOS (Vim from Git for Windows, `/usr/bin/vim` on the Linux and macOS runners). Results of the runs used for the release are in [DELIVERY.md](../DELIVERY.md).
 
@@ -120,24 +135,37 @@ CI runs it without `--agent` on Windows, Linux and macOS (Vim from Git for Windo
 
 ## Real agents
 
-`scripts/real-agents.mjs` uses a release build and a temporary data directory and repository. For each agent it creates a session through the API, attaches as a browser would, waits for the agent's first screen, checks that the WebSocket client is the controller, resizes to 100 × 30 and waits for the acknowledgement, records the process tree, stops the session and checks that no process is left. It records sizes and timings only, never screen content.
+`scripts/real-agents.mjs` uses a release build and a temporary data directory and repository. For each agent it creates a session through the API at 120 × 32 and attaches as a browser would, following the terminal in a headless xterm.js. Once the agent's first screen has settled it:
 
-Results on Windows 11 (`docs/measurements/real-agents-windows-x64.json`):
+- records the memory of the agent's process tree and of the Agent Bridge daemon separately;
+- sends the arrow keys Down and then Up, in the encoding the agent asked for, and checks whether the agent's own menu or input reacted (its screen changed); if it did not, it types `x` and erases it with Backspace instead. It never sends Enter or any other key that could answer a prompt;
+- resizes the terminal to 100 × 30 and then to 120 × 36, and after each resize attaches a second client that rebuilds the terminal from a snapshot, as a reloaded page does, and compares it cell by cell (characters, colours, attributes), with the cursor, the active screen and the input modes, against the client that followed the agent live;
+- checks that the session is still the same process, stops it and checks that no process is left.
 
-| Agent | First output | Alternate screen | Resize | Processes | Stop | Left over |
-|---|---|---|---|---|---|---|
-| Codex | 36 ms | yes | 100 × 30 | 1 | 14 ms | 0 |
-| Claude Code | 43 ms | no | 100 × 30 | 1 | 493 ms | 0 |
-| OpenCode | 31 ms | yes | 100 × 30 | 2 | 78 ms | 0 |
-| Gemini CLI | not installed on the test machine | | | | | |
+It records sizes, timings, counts and hashes only, never screen content.
 
-The script answers no prompt: each agent stayed at its first screen (an update prompt, a folder-trust question, the main screen) until it was stopped. The screenshot in the README shows the same three agents and a PowerShell session in the Quad layout.
+Results on Windows 11 with the v0.2.0 release build (`docs/measurements/real-agents-windows-x64.json`). The daemon used 18.3 MiB before any session was created.
+
+| Agent | First output | Alternate screen | Memory: agent / daemon | Keys | Rebuilt after each resize | Processes | Stop | Left over |
+|---|---|---|---|---|---|---|---|---|
+| Codex | 32 ms | yes | 50.5 / 19.5 MiB | the screen reacted to the arrows | same, except 84 cells of hyperlinks | 1 | 16 ms | 0 |
+| Claude Code | 44 ms | no | 176.5 / 19.7 MiB | the screen reacted to the arrows | same, except 14 cells of hyperlinks | 1 | 525 ms | 0 |
+| OpenCode | 34 ms | yes | 575.6 / 19.8 MiB | no reaction to the arrows; the typed `x` appeared | identical | 2 | 52 ms | 0 |
+| Gemini CLI | not installed on the test machine | | | | | | | |
+
+The script answers no prompt: each agent stayed at its first screen (an update prompt, a folder-trust question, the main screen) until it was stopped. After OpenCode erased the `x`, its screen was not exactly the one before it was typed; the script only compares hashes, so it cannot say what changed.
+
+This check found three faults in v0.2.0 snapshots before the release, all fixed and now covered by the [fidelity recordings](#terminal-fidelity): 24-bit colours lost a channel (every OpenCode cell differed), text drawn faint next to bold text came back both bold and faint (Codex, Claude Code), and synchronized output was lost when a snapshot was taken in the middle of an update.
+
+The remaining difference is hyperlinks. Codex and Claude Code write some text as OSC 8 hyperlinks. The terminal engine in the daemon (avt) does not keep them, so after a reload or a reconnect that text has the same characters and colours but is no longer a link (no dashed underline, not clickable) until the agent draws it again. v0.1.0 behaved the same way.
 
 ## Performance
 
-`scripts/measure.mjs` runs against release builds with a temporary data directory:
+Two scripts measure release builds with a temporary data directory, using the test fixture as the program in every session. They measure the Agent Bridge daemon process and the page, never the programs it runs; the memory of real agents is reported separately in [real agents](#real-agents).
 
-- **start-up**: time from `agent-bridge start` to a daemon that answers (3 runs);
+`scripts/measure.mjs`:
+
+- **start-up**: time from `agent-bridge start` to a daemon that answers (3 starts);
 - **idle**: resident memory and CPU of the daemon over 10 seconds with no sessions;
 - **10 sessions**: 10 fixture sessions, each with an attached WebSocket viewer, idle for 10 seconds;
 - **keystroke echo**: time from sending one byte over the WebSocket to receiving its echo (200 samples);
@@ -145,19 +173,78 @@ The script answers no prompt: each agent stayed at its first screen (an update p
 - **churn**: 50 cycles of create, attach, stop and delete, with memory before and after and any processes left behind;
 - **shutdown**: `agent-bridge stop` with 10 running sessions.
 
-Results on Windows 11 (`docs/measurements/windows-x64.json`; Intel Core i5-12500H, 16 GB, release build of commit `02f4183`, 9.2 MB binary):
+`scripts/workspace-measure.mjs` drives the interface in a real browser (Edge, with xterm.js's DOM renderer):
 
-| Measure | Result |
-|---|---|
-| Start-up | 104 ms (p50), 130 ms (max) |
-| Idle | 16.2 MiB resident, 0 % CPU |
-| 10 sessions + 10 viewers | 25.2 MiB resident, 0 % CPU |
-| Keystroke echo | 0.21 ms p50, 15.2 ms p95, 16.0 ms p99 |
-| Throughput | 14.2 MiB/s (32 MiB in 2.25 s), 32.2 MiB resident afterwards |
-| Create, stop, delete | 233 ms p50, 264 ms p95 per cycle; 26.6 → 26.9 MiB over 50 cycles; 0 processes left |
-| Stop with 10 sessions | 126 ms, 0 processes left |
+- daemon memory with 1, 4 and 10 sessions;
+- first page load, and the page's JavaScript heap (after a forced garbage collection), DOM nodes and event listeners;
+- 300 switches between 9 sessions, then the terminals in the page and the live terminal connections;
+- 60 cycles of Split, Quad and Single, and (v0.2.0) 60 cycles of splitting a group and closing it;
+- 5 reloads, each until every visible terminal shows its session's content;
+- daemon CPU over 10 seconds with the page open;
+- for each scrollback setting, 4 sessions that print 30,000 coloured lines: daemon memory per session, snapshot size and encoding time, time to show the terminal, page heap.
 
-For comparison, `cargo run --release -p bridge-pty --example pty-baseline` measures the bare pseudo-terminal layer without the daemon, the WebSocket or the terminal engine:
+### v0.2.0 compared with v0.1.0
+
+Both versions were measured on the same machine in the same hour (Windows 11 build 26200, Intel Core i5-12500H, 16 GB, Node.js 24, Edge 158): the published v0.1.0 binary (9.4 MB) and a release build of v0.2.0 (10.1 MB), run alternately five times each with the same fixture build. The table gives the median of the five runs, with the lowest and highest run in brackets. *p* is an exact two-sided Mann–Whitney test over the five runs of each version; with five runs on each side its smallest possible value is 0.008, and a difference with *p* above 0.05 is within the variation between runs. Raw results are in `docs/measurements/v0.2.0-comparison/`. The v0.2.0 build measured here is commit `2d6b7c4` with the version set to 0.2.0; the snapshot colour fix described under [terminal fidelity](#terminal-fidelity) came after these measurements and only changes how 24-bit colours are written into snapshots.
+
+| Metric | v0.1.0 | v0.2.0 | Difference | *p* |
+|---|---|---|---|---|
+| Start-up, p50 of 3 starts | 102 ms (80–112) | 100 ms (79–113) | −2 ms | 0.84 |
+| Idle daemon, working set | 15.2 MiB (15.2–15.3) | 15.4 MiB (15.4–15.4) | +0.2 MiB | 0.008 |
+| Idle daemon, private memory | 6.2 MiB | 6.2 MiB | 0 | 1.00 |
+| Daemon with 1 / 4 / 10 sessions | 19.4 / 22.1 / 27.3 MiB | 19.9 / 22.4 / 27.5 MiB | +0.5 / +0.3 / +0.2 MiB | 0.008 / 0.048 / 0.040 |
+| Daemon with 10 sessions and 10 viewers | 24.3 MiB (24.1–24.5) | 24.1 MiB (22.3–24.3) | −0.2 MiB | 0.14 |
+| Idle daemon CPU, with or without the page | 0 % | 0 % | 0 | 1.00 |
+| Keystroke echo, p50 / p95 | 0.25 / 15.2 ms | 0.24 / 15.2 ms | 0 | 0.89 / 0.69 |
+| Throughput | 12.8 MiB/s (11.2–15.5) | 13.2 MiB/s (12.0–14.0) | +0.4 MiB/s | 0.89 |
+| Create, attach, stop, delete, p50 | 233 ms (220–235) | 234 ms (220–236) | +1 ms | 0.84 |
+| Stop with 10 sessions | 123 ms (117–128) | 123 ms (118–230) | 0 | 0.55 |
+| First page load | 314 ms (294–492) | 358 ms (324–495) | +44 ms | 0.42 |
+| Page heap after load | 4.5 MiB (4.4–4.5) | 4.8 MiB | +0.3 MiB | 0.008 |
+| Tab switch, p50 / p95 | 26.5 / 32.6 ms | 26.6 / 33.5 ms | +0.1 / +0.9 ms | 0.29 / 0.21 |
+| After 300 switches: page heap | 6.3 MiB | 8.1 MiB | +1.8 MiB | 0.008 |
+| After 300 switches: DOM nodes | 581 | 2,594 | +2,013 | 0.008 |
+| After 300 switches: terminal connections | 1 | 7 | +6 | 0.008 |
+| After 300 switches: daemon | 30.8 MiB (30.6–31.1) | 32.6 MiB (32.5–32.7) | +1.8 MiB | 0.008 |
+| Layout change to Split / Quad / Single, p50 | 19.5 / 19.4 / 19.4 ms | 19.3 / 19.6 / 19.3 ms | within 0.2 ms | 0.81 / 0.56 / 0.52 |
+| Page heap after 180 layout changes | 6.3 MiB | 7.9 MiB | +1.6 MiB | 0.008 |
+| Split a group and close it, p50 | not available | 19.6 ms (19.5–19.7) | | |
+| Page heap after 60 group cycles | not available | 8.1 MiB | | |
+| Reload until terminals are live, p50 | 197 ms (133–248) | 188 ms (158–244) | −9 ms | 0.84 |
+| Daemon with the page open | 31.1 MiB (30.8–31.3) | 32.0 MiB (31.7–32.3) | +0.9 MiB | 0.008 |
+
+Start-up, echo, throughput, churn, shutdown, tab switches, layout changes and reloads do not differ beyond the variation between runs. In a single run, throughput (12.0 against 12.8 MiB/s) and reloads (245 against 217 ms) looked slower; with five runs each, neither difference holds.
+
+The differences that do hold come from keeping hidden terminals alive, which v0.2.0 does on purpose so that switching back to a tab does not rebuild it. After the switches the page keeps six hidden terminals, each with its xterm.js instance, DOM and connection: 1.8 MiB more page heap, about 2,000 more DOM nodes, six more connections, and 1.8 MiB more in the daemon for those six clients. The cap of six bounds this whatever the number of tabs. The extra 0.2–0.5 MiB in the daemon and 0.3 MiB in the page at start come from the new code (layouts, preferences, unread tracking, the palette and search). The first page load did not differ significantly (*p* = 0.42).
+
+### Long runs
+
+To look for leaks, the workspace measurement was also run with 1,500 switches, 200 layout cycles and 200 group cycles, and then with 3,000 and 6,000 switches (`v0.2.0-soak-1500.json`, `v0.2.0-switches-3000.json`, `v0.2.0-switches-6000.json`).
+
+| Switches | Page heap | DOM nodes | Listeners | Connections | Daemon | Switch p50 / p95 |
+|---|---|---|---|---|---|---|
+| 300 | 8.1 MiB | 2,594 | 482 | 7 | 32.6 MiB | 26.6 / 27.3 ms |
+| 1,500 | 8.9 MiB | 2,594 | 482 | 7 | 32.8 MiB | 26.6 / 29.4 ms |
+| 3,000 | 8.9 MiB | 2,594 | 482 | 7 | 32.6 MiB | 26.6 / 27.6 ms |
+| 6,000 | 9.0 MiB | 2,594 | 482 | 7 | 32.0 MiB | 26.7 / 27.7 ms |
+
+DOM nodes, listeners, connections, daemon memory and switch time stay flat. The page heap grows by 0.8 MiB between 300 and 1,500 switches and then stays level up to 6,000, which is the behaviour of warm-up (compiled code and caches), not of a leak. Over 200 layout cycles and 200 group cycles the heap stayed at 8.6 MiB. No page logged an error.
+
+### Scrollback
+
+Four sessions printing 30,000 coloured lines each, median of five runs. *Memory per session* is the growth of the daemon's private memory divided by four. *Open* is the time from clicking the session to its content on screen in the page.
+
+| Scrollback | Memory per session | Snapshot | Encoding | Open | Page heap |
+|---|---|---|---|---|---|
+| v0.1.0 (2,000 lines, fixed) | 5.9 MiB | 168 KiB | 2.8 ms | 36 ms | 5.1 MiB |
+| v0.2.0, 2,000 lines | 3.0 MiB | 168 KiB | 3.1 ms | 36 ms | 5.5 MiB |
+| v0.2.0, 5,000 lines (default) | 3.9 MiB | 418 KiB | 1.9 ms | 62 ms | 6.2 MiB |
+| v0.2.0, 10,000 lines | 4.5 MiB | 833 KiB | 2.6 ms | 92 ms | 7.3 MiB |
+| v0.2.0, 25,000 lines | 6.4 MiB | 2,078 KiB | 4.6 ms | 164 ms | 10.4 MiB |
+
+v0.1.0 kept its 2,000 lines as emulator cells. v0.2.0 keeps the last 1,000 lines as cells and older lines as encoded text, so the default 5,000 lines cost less daemon memory than v0.1.0's 2,000, and 25,000 lines cost about as much. The snapshot, the time to show a terminal and the page's memory grow with the number of lines kept, because the whole scrollback is sent to the page when a terminal is first shown or rebuilt.
+
+For comparison, `cargo run --release -p bridge-pty --example pty-baseline` measures the bare pseudo-terminal layer without the daemon, the WebSocket or the terminal engine (measured for v0.1.0; v0.2.0 only changed how this layer prints environment variables in debug output):
 
 | Bare ConPTY | Result |
 |---|---|
@@ -170,4 +257,6 @@ Measurements have not yet been taken on Linux or macOS.
 
 ## Screenshots of the interface
 
-Take screenshots at the browser's native scale (`--force-device-scale-factor=2` with `viewport: null` in Playwright). Playwright's `deviceScaleFactor` emulation scales the page but not the WebGL drawing buffer, which produces oversized or blank terminals in captures; that is an artefact of emulation, not of real high-density displays.
+`scripts/screenshots.mjs` takes the screenshots in `docs/images` from a release build with a temporary data directory, demo repositories, the system shell and the test fixture, so nothing from the machine's own projects, agents or settings appears. It captures the workspace with two groups and a new-output marker, the command palette, find in terminal, and the terminal and shortcut settings. Run it with `node scripts/screenshots.mjs [--out docs/images] [--channel msedge]`; `AGENT_BRIDGE_BIN` and `BRIDGE_FIXTURE_BIN` select the binaries (by default `target/release`, then `target/debug`).
+
+Take other screenshots at the browser's native scale (`--force-device-scale-factor=2` with `viewport: null` in Playwright). Playwright's `deviceScaleFactor` emulation scales the page but not the WebGL drawing buffer, which produces oversized or blank terminals in captures; that is an artefact of emulation, not of real high-density displays.

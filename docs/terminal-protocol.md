@@ -29,7 +29,7 @@ The server answers with `Sec-WebSocket-Protocol: agent-bridge.v1` only; the toke
 |---|---|---|
 | `attached` | `client_id`, `controller`, `status`, `pid`, `cols`, `rows` | First message after the handshake. |
 | `resize` | `cols`, `rows` | The terminal was resized. It is sent after all output produced at the old size, so the client can apply it in order. |
-| `control` | `controller` | This client gained or lost control. |
+| `control` | `controller` | This client gained or lost control, for example because another client took it or because this client became visible while the controller was hidden. |
 | `status` | `status: "stopping"` | A stop was requested. |
 | `exit` | `status`, `exit_code`, `exit_signal` (and `error` for stored sessions) | The process ended and all its output has been sent. The server then closes with code 1000. |
 | `error` | `code`, `message` | A request was refused, for example `not_controller` when a view-only client types or resizes, or `invalid_message`. |
@@ -43,6 +43,7 @@ When Agent Bridge shuts down, the socket is closed with code 1001.
 - **Text frames**:
   - `{"type": "resize", "cols": C, "rows": R}`: resize the PTY (controller only). Sizes are clamped to 2–1000 columns and 1–500 rows.
   - `{"type": "take_control"}`: become the controller.
+  - `{"type": "visibility", "visible": true|false}`: whether this client's view is on screen. See [visibility and control](#visibility-and-control).
   - `{"type": "resync"}`: ask for a fresh snapshot.
   - `{"type": "ping"}`.
 
@@ -55,12 +56,24 @@ Client messages are limited to 1 MiB.
 
 The snapshot reproduces everything a terminal needs to continue exactly where the agent is: scrollback, the primary and alternate screen buffers, colours and attributes, cursor position, shape and visibility, saved cursors, scrolling regions, tab stops, character sets, and the input modes that change what keys send (application cursor keys and keypad, bracketed paste, mouse tracking and encoding, focus reporting). Sequences xterm.js does not implement (`DECRSPS`, `CTC`, 8-bit C1 controls) are rewritten into equivalents it understands. Blank cells at the end of a row are not written, so a restored row holds only its text, as the original did: copying a selection gives no trailing spaces, and narrowing the terminal later reflows it like the original. The one exception is the bottom row of a completely full screen, which keeps its blank cells.
 
+### Visibility and control
+
+A session has at most one controller, the client whose input and resizes reach the program. A client that attaches becomes the controller if there is none or if the controller is hidden. When the controller detaches, control passes to the first remaining client that is on screen, or else to the oldest remaining client.
+
+Each client reports whether its view is on screen with `visibility`. A client counts as on screen from the moment it attaches until it says otherwise. The daemon uses this in two ways:
+
+- **Control follows the screen.** A client that becomes visible takes control if the current controller is hidden, and a controller that becomes hidden hands control to a visible client if there is one. A visible controller keeps control until another client sends `take_control`.
+- **Unread output.** Output produced while at least one client of the session is on screen counts as seen. Output produced while none is sets the session's `unread` flag, which is announced on the event stream and cleared when a client becomes visible or the session is marked seen (`POST /api/v1/sessions/{id}/seen`).
+
+The web interface sends `visibility: true` as soon as a view is shown and `visibility: false` only after the view has stayed hidden for 300 ms, so a view that is unmounted and mounted again while the layout changes never looks hidden and never loses control. It sends `resize` only from the controlling view, only while that view is on screen, only when the size differs from the session's current size, and not while a divider is being dragged.
+
 ### Flow control and bounded memory
 
 - Each session keeps the latest **1 MiB** of output in a ring. A client reads from the ring at its own offset, at most 4 × 64 KiB per turn before the server checks for other events. The daemon never buffers output per client.
 - If a client falls so far behind that its offset has left the ring, it gets a **new snapshot** instead of the lost bytes. A slow tab therefore costs no memory and cannot slow the agent or other tabs.
 - The browser checks every frame's offset. A repeated range is trimmed; a gap triggers a `resync`.
 - The browser also limits what is waiting to be drawn by xterm.js. If more than 4 MiB of output (not counting a snapshot) is queued, it stops writing, waits until the queue drains to 1 MiB, and asks for a `resync`. A flooding agent therefore cannot freeze the page.
+- The browser applies a snapshot's reset and every `resize` at their place in the stream. When a terminal on the main screen grows, the browser, like the daemon, keeps the scrollback where it was and adds the new rows below the screen, which is what ConPTY does; output that arrived after the resize is written only once those rows are in place.
 
 ### Reconnecting
 
@@ -75,8 +88,12 @@ The server sends JSON messages:
 | `hello` | `version` |
 | `session_updated` | `session`, the same object `GET /api/v1/sessions/{id}` returns |
 | `session_deleted` | `id` |
-| `projects_changed` | |
+| `session_activity` | `id`, `unread`: the session's unread flag changed |
+| `projects_changed` | Projects were added, removed, renamed, reordered or starred. |
 | `profiles_changed` | |
+| `workspace_changed` | `revision`: the saved workspace has a new revision. |
+| `preferences_changed` | `preferences`: the full preferences after a change. |
+| `layouts_changed` | Saved layouts were created, renamed or deleted. |
 | `resync` | The client missed events and should reload its lists. |
 | `shutdown` | Agent Bridge is stopping; the socket then closes with code 1001. |
 
@@ -96,17 +113,41 @@ All endpoints are under `/api/v1`, take and return JSON, and require a token exc
 | `POST /shutdown` | Stop Agent Bridge and every session. |
 | `GET, POST /projects` | List projects; import a local repository (`{"path"}`). |
 | `POST /projects/clone` | Clone a repository (`{"url", "parent", "name"?}`). |
-| `GET, PATCH, DELETE /projects/{id}` | Read; rename (`{"name"}`); remove from Agent Bridge (files are kept; `?stop_sessions=true` stops its sessions first). |
+| `GET, PATCH, DELETE /projects/{id}` | Read; rename or star (`{"name"?, "favorite"?}`); remove from Agent Bridge (files are kept; `?stop_sessions=true` stops its sessions first). |
+| `PUT /projects/order` | Set the order of all projects (`{"ids": [...]}`). |
+| `PUT /projects/{id}/sessions/order` | Set the order of a project's sessions (`{"ids": [...]}`). |
 | `GET, POST /agents` | List profiles with availability; create one. |
 | `GET /agents/presets` | Built-in presets. |
 | `POST /agents/validate` | Resolve a command without saving it. |
 | `GET, PUT, DELETE /agents/{id}` | Read, replace, delete a profile. |
+| `GET /agents/{id}/environment` | The values of the profile's environment variables. |
 | `POST /agents/{id}/validate` | Re-check a profile's command. |
 | `GET, POST /sessions` | List sessions; create one (`{"project_id", "profile_id", "name"?, "cols"?, "rows"?}`). |
 | `GET, PATCH, DELETE /sessions/{id}` | Read; rename (`{"name"}`); delete (refused while active). |
 | `POST /sessions/{id}/stop` | Stop and wait for the exit. |
 | `POST /sessions/{id}/restart` | Restart (`?cols=&rows=`). |
-| `GET, PUT /workspace` | Layout, panes, pane sizes, collapsed projects, preferences. |
+| `POST /sessions/{id}/seen` | Clear the session's `unread` flag. |
+| `GET /sessions/{id}/export` | The session's scrollback and screen as text (`?format=text\|ansi&scope=all\|visible`). |
+| `GET, PUT /workspace` | The layout tree, selected project, collapsed projects and recent sessions, with a `revision`. |
+| `GET, PATCH /preferences` | Terminal preferences, stop confirmation and shortcuts. `PATCH` takes a JSON merge patch. |
+| `GET, POST /layouts` | List saved layouts; save one (`{"name", "layout"}`). |
+| `GET, PATCH, DELETE /layouts/{id}` | Read; rename or replace (`{"name"?, "layout"?}`); delete. |
 | `GET /fs/directories?path=` | List subdirectories for the folder picker (no file contents). |
 
 Errors are `{"error": {"code", "message"}}` with an appropriate HTTP status. API responses are sent with `Cache-Control: no-store`.
+
+### Sessions
+
+A session object has the stored session (`id`, `project_id`, `agent_profile_id`, `name`, `launch_configuration`, `cwd`, `status`, `process_id`, exit details, timestamps, `position`) plus `unread` and `live`, which is `null` unless the session's process is running and otherwise holds `clients` (attached terminal sockets), `controlled`, `cols` and `rows`.
+
+### Environment variables
+
+Profile and session responses list environment variable **names** only: `env` maps each name to `null`. The values are returned by `GET /agents/{id}/environment` alone. When a profile is created or replaced, each variable is either a string (the new value) or `null` (keep the stored value; refused with `422` if the variable has no stored value). A variable left out of the request is removed. The values are stored in the database in plain text, as in v0.1.0; see [security.md](security.md).
+
+### Workspace revisions
+
+`GET /workspace` returns a `revision`. A `PUT` must carry the revision it was based on. If the stored workspace has changed since, the request is refused with `409 Conflict` and the client should load the newer workspace. Every accepted change increases the revision and is announced with `workspace_changed`. The layout is validated before it is stored (at most 8 groups and 32 tabs per group, split ratios between 0.1 and 0.9, each session in at most one tab), and tabs of sessions that no longer exist are dropped.
+
+### Export
+
+`GET /sessions/{id}/export` renders the session's terminal state in the daemon. `format=text` (the default) gives plain text; `format=ansi` keeps only SGR colour and style sequences. `scope=all` (the default) covers the scrollback the daemon still holds and the screen; `scope=visible` covers the screen only. The response is `text/plain; charset=utf-8` with `X-Agent-Bridge-Lines` and `X-Agent-Bridge-Truncated` (`true` when older lines had already been dropped by the scrollback limit). The daemon never writes the file itself; the browser offers it as a download.

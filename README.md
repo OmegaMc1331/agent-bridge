@@ -4,7 +4,7 @@
 
 Agent Bridge runs your command-line coding agents (Codex, Claude Code, OpenCode, Gemini CLI or any other terminal program) in real terminals on your computer, and lets you work with all of them side by side from one local web page.
 
-![Agent Bridge running Codex, Claude Code, OpenCode and a PowerShell session in the Quad layout](docs/images/workspace.png)
+![Agent Bridge with two groups of tabs: a PowerShell session and a build in one, two more sessions in the other, and a dot on a tab that has new output](docs/images/workspace.png)
 
 Each agent runs exactly as it would in your own terminal: its own process, its own login, its own configuration, its own permission prompts. Agent Bridge does not talk to any AI provider, does not read or rewrite what agents say, does not coordinate them, and never types for you.
 
@@ -12,9 +12,12 @@ Each agent runs exactly as it would in your own terminal: its own process, its o
 
 - **Real terminals.** Every session is a pseudo-terminal (ConPTY on Windows, a Unix PTY elsewhere) rendered with xterm.js: colours, the alternate screen, mouse, bracketed paste and resizing all work.
 - **Sessions that outlive the browser.** Close the tab or the whole browser, reload, open a second window: agents keep running and every view comes back exactly as it was, scrollback included.
-- **Single, Split and Quad layouts** to watch and drive up to four agents at once, with resizable panes.
+- **Tabs and groups.** Open sessions as tabs, split the workspace into up to eight groups side by side or stacked, drag tabs between them, maximize one, and save arrangements you use often. Closing a tab or changing the layout never stops an agent. A dot marks a tab whose session printed something while you were not looking.
+- **Keyboard first, without taking keys from your agents.** A command palette lists every action, and shortcuts use combinations that terminal programs leave alone. `Ctrl+C`, `Ctrl+R` and `Alt` keys still reach the agent.
+- **Find and export.** Search a terminal's scrollback (plain text, case, whole word or regular expression) and save it as plain or coloured text.
+- **Your terminal settings.** Theme, font, size, spacing, cursor and how much scrollback Agent Bridge keeps, applied at once to every terminal and window.
 - **Projects are Git repositories** you import from disk or clone. Agent Bridge shows the branch and never pulls, resets or commits.
-- **One controller per session.** Any number of tabs can watch; one types. Taking control is explicit.
+- **One controller per session.** Any number of windows can watch; one types and sizes the terminal. Taking control is explicit.
 - **Clean stops.** Stopping a session ends the agent and everything it started. After a crash, sessions are marked *interrupted* and are never relaunched behind your back.
 - **Local and locked down.** One small native binary with the interface built in. No account, no cloud service, no telemetry, nothing loaded from the internet. It listens on `localhost` only, needs a sign-in token for every request, and checks Host and Origin headers against DNS rebinding and cross-site requests. See [security](docs/security.md).
 
@@ -24,11 +27,11 @@ Download the archive for your platform from the [latest release](https://github.
 
 | Platform | Archive |
 |---|---|
-| Windows x64 | `agent-bridge-v0.1.0-x86_64-pc-windows-msvc.zip` |
-| Linux x64 | `agent-bridge-v0.1.0-x86_64-unknown-linux-gnu.tar.gz` |
-| Linux arm64 | `agent-bridge-v0.1.0-aarch64-unknown-linux-gnu.tar.gz` |
-| macOS Apple silicon | `agent-bridge-v0.1.0-aarch64-apple-darwin.tar.gz` |
-| macOS Intel | `agent-bridge-v0.1.0-x86_64-apple-darwin.tar.gz` |
+| Windows x64 | `agent-bridge-v0.2.0-x86_64-pc-windows-msvc.zip` |
+| Linux x64 | `agent-bridge-v0.2.0-x86_64-unknown-linux-gnu.tar.gz` |
+| Linux arm64 | `agent-bridge-v0.2.0-aarch64-unknown-linux-gnu.tar.gz` |
+| macOS Apple silicon | `agent-bridge-v0.2.0-aarch64-apple-darwin.tar.gz` |
+| macOS Intel | `agent-bridge-v0.2.0-x86_64-apple-darwin.tar.gz` |
 
 ```sh
 sha256sum -c SHA256SUMS --ignore-missing          # Linux
@@ -36,7 +39,7 @@ shasum -a 256 -c SHA256SUMS --ignore-missing      # macOS
 ```
 
 ```powershell
-Get-FileHash agent-bridge-v0.1.0-x86_64-pc-windows-msvc.zip -Algorithm SHA256   # Windows
+Get-FileHash agent-bridge-v0.2.0-x86_64-pc-windows-msvc.zip -Algorithm SHA256   # Windows
 ```
 
 The binaries are not code-signed: Windows SmartScreen may warn on first run, and macOS quarantines downloaded files (`xattr -d com.apple.quarantine agent-bridge` after checking the checksum).
@@ -52,8 +55,16 @@ agent-bridge
 starts Agent Bridge in the background if it is not running, waits until it is ready, opens the workspace in your browser and returns. Then:
 
 1. **Add a project**: import a Git repository from your disk or clone one.
-2. **Start a session**: pick an agent. It starts in the project folder, in a terminal sized to the pane.
-3. **Arrange**: choose Single, Split or Quad and put sessions in panes. Rename, stop, restart or delete sessions from their menu.
+2. **Start a session**: pick an agent. It starts in the project folder and opens as a tab.
+3. **Arrange**: split the workspace, drag tabs between groups, or pick Single, Split or Quad. Rename, stop, restart or delete sessions from their menu.
+
+Press `Ctrl+Shift+P` (`Cmd+Shift+P` on macOS) for every command. [Workspace](docs/workspace.md) and [keyboard shortcuts](docs/keyboard-shortcuts.md) describe the rest.
+
+![The command palette filtered to the split commands, each with its shortcut](docs/images/command-palette.png)
+
+`Ctrl+Shift+F` searches the terminal you are in, scrollback included, without anything reaching the agent.
+
+![The search bar over a PowerShell terminal, with one match of “token” highlighted](docs/images/terminal-search.png)
 
 | Command | |
 |---|---|
@@ -70,6 +81,10 @@ starts Agent Bridge in the background if it is not running, waits until it is re
 | `--no-browser` | Print a single-use sign-in link instead of opening a browser. |
 
 The workspace is at <http://localhost:7432>. Opening it needs the sign-in link that the command line opens for you; if a page says you are not signed in, run `agent-bridge open`. In a terminal, select text and press Ctrl+Shift+C (Cmd+C on macOS) to copy.
+
+### Upgrading from v0.1.0
+
+Replace the binary and start it. The first start makes a full copy of the database next to it (`agent-bridge.db.schema-1.<time>.backup`) and then upgrades it; projects, agents, sessions and your layout are kept. Stop v0.1.0 first (`agent-bridge stop`). See [migration](docs/migration-v0.2.0.md), including how to go back.
 
 ## Supported agents
 
@@ -96,7 +111,7 @@ Agents run in the Agent Bridge daemon, not in the browser:
 - Closing the terminal you started `agent-bridge` from does not stop the daemon either.
 - `agent-bridge stop` ends every session cleanly and keeps its last screen, which stays visible until you restart or delete the session.
 - If the daemon dies (a crash, a kill, a reboot), its sessions lose their terminal. On Windows the agents end with it. On Linux and macOS they receive `SIGHUP`, which ends almost every program, but a program that ignores it can keep running ([details](docs/platform-support.md#after-a-crash-on-linux-and-macos)). On the next start the sessions are marked *interrupted*, keep their last saved screen and are **never relaunched automatically**; restart them when you want.
-- The workspace (layout, panes, pane sizes, collapsed projects, preferences) is saved and restored.
+- The workspace (groups, tabs, sizes, the selected project, collapsed projects) and your preferences are saved by the daemon and restored in every window. Two windows never overwrite each other's changes silently: a window that is behind reloads the newer workspace.
 
 All of it is stored locally in `%LOCALAPPDATA%\AgentBridge` on Windows, `~/Library/Application Support/AgentBridge` on macOS and `~/.local/share/agent-bridge` on Linux (or `AGENT_BRIDGE_HOME`). Terminal input and output are never written to the logs. See [session lifecycle](docs/session-lifecycle.md).
 
@@ -121,6 +136,10 @@ cargo build --release -p agent-bridge
 
 needs Rust 1.94+, Node.js 24+ and a C compiler. [CONTRIBUTING.md](CONTRIBUTING.md) covers the development workflow, the dev server and the checks to run. Reference documentation:
 
+- [Workspace: tabs, groups, palette, search, export, saved layouts](docs/workspace.md)
+- [Keyboard shortcuts](docs/keyboard-shortcuts.md)
+- [Terminal preferences and scrollback](docs/terminal-preferences.md)
+- [Migrating from v0.1.0](docs/migration-v0.2.0.md)
 - [Architecture](docs/architecture.md)
 - [Agent profiles](docs/agent-profiles.md)
 - [Session lifecycle](docs/session-lifecycle.md)
@@ -136,10 +155,14 @@ needs Rust 1.94+, Node.js 24+ and a C compiler. [CONTRIBUTING.md](CONTRIBUTING.m
 - On Windows, ConPTY adds up to one frame (about 16 ms) to keystroke echo and caps output at roughly 14 MiB/s.
 - On Windows, programs built on MSYS2, such as Git Bash and Git's Vim, can lose the first key typed after a terminal resize; this comes from their runtime ([details](docs/platform-support.md#windows)).
 - On Linux and macOS, if the daemon is killed, an agent that ignores `SIGHUP` can outlive it.
+- Hyperlinks written by agents (Codex and Claude Code use them) are not kept across a reload or a reconnect: the text stays, with its colours, but is no longer a link until the agent draws it again.
+- A cell that is both bold and faint comes back with only one of the two after a reload or a reconnect.
 - Sessions do not survive the daemon: after a crash or a reboot they are *interrupted* and must be restarted by hand.
-- A reconnecting browser gets the last 2,000 lines of scrollback.
+- Scrollback is limited to the number of lines chosen in the settings (5,000 by default, at most 25,000) and to about 8 MiB per session. It is not a complete record of a session: older lines are dropped.
+- A window keeps up to six hidden terminals ready; a tab hidden longer than that is rebuilt from the daemon when shown again, which takes a moment for a long scrollback.
+- Firefox keeps `Ctrl+Shift+P` for a private window; use the palette button or another shortcut there.
 - One user on one machine: no remote access, no sharing, and the interface is in English only.
-- Profile environment variables are stored in plain text in the local database.
+- Profile environment variables are stored in plain text in the local database. The API returns their values only to the profile editor, but that is not encryption.
 - Binaries are not signed or notarized; there is no Windows on Arm build yet; Safari is untested.
 
 ## Contributing

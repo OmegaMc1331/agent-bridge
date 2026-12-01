@@ -11,7 +11,7 @@ Agents are ordinary command-line programs. Agent Bridge starts each one in its o
  browser tab ──HTTP/WebSocket (127.0.0.1)──┐
  browser tab ──────────────────────────────┤
                                            ▼
- agent-bridge (CLI) ──HTTP──►  daemon ── SQLite (projects, profiles, sessions, workspace)
+ agent-bridge (CLI) ──HTTP──►  daemon ── SQLite (projects, profiles, sessions, workspace, layouts)
                                  │
                                  ├── session runtime ── PTY ── codex
                                  ├── session runtime ── PTY ── claude
@@ -25,8 +25,8 @@ Agents are ordinary command-line programs. Agent Bridge starts each one in its o
 | Crate | Role |
 |---|---|
 | `bridge-pty` | Spawns a program in a pseudo-terminal: ConPTY plus a Job Object on Windows, `portable-pty` with session and process-group signalling on Unix. Resolves commands on `PATH`, launches `.cmd`/`.bat` scripts safely, and hangs up or kills a whole process tree. |
-| `bridge-core` | The domain model (projects, agent profiles, sessions, launch configurations), input validation, the built-in agent presets, the terminal state engine (an `avt` emulator plus an output ring and snapshot encoder), and the session runtime that ties a PTY to that engine. |
-| `bridge-storage` | SQLite through SQLx: migrations, projects, profiles, sessions, terminal snapshots, workspace state, browser sessions. |
+| `bridge-core` | The domain model (projects, agent profiles, sessions, launch configurations, the workspace layout tree, saved layouts, preferences), input validation, the built-in agent presets, the terminal state engine (an `avt` emulator, encoded history, an output ring, the snapshot encoder and the exporter), and the session runtime that ties a PTY to that engine. |
+| `bridge-storage` | SQLite through SQLx: migrations with a backup before each upgrade, projects, profiles, sessions, terminal snapshots, the workspace with its revision, preferences, saved layouts, browser sessions. |
 | `bridge-git` | A hardened wrapper around the `git` command line for inspecting repositories and cloning. |
 | `bridge-daemon` | The Axum server: REST API, WebSocket endpoints, authentication, the security middleware, embedded web assets, session supervision, single-instance lock and discovery file. |
 | `bridge-cli` (package `agent-bridge`) | The `agent-bridge` binary: command-line parsing, daemon discovery, detached start-up, readiness handshake, stop, status and the browser sign-in link. |
@@ -53,16 +53,26 @@ A session is one run of one agent profile in one project. When it is created, th
 Each live session has a `SessionRuntime` (in `bridge-core`) with three threads: one reads the PTY, one writes keyboard input to it, one waits for the process to exit. Output goes into a `TerminalState`:
 
 - an **output ring** that keeps the most recent 1 MiB of raw output, addressed by absolute byte offset since the session started;
-- an **`avt` emulator** that keeps the screen, 2,000 lines of scrollback, both screen buffers, cursor and modes;
-- a **mode tracker** for input modes the emulator does not model (application cursor keys, bracketed paste, mouse tracking and encodings, focus events, keypad mode).
+- an **`avt` emulator** that keeps the screen, the most recent 1,000 lines of scrollback, both screen buffers, cursor and modes;
+- an **encoded history** of older lines, which the emulator hands over as they scroll out of its own scrollback. Each line is stored as text with the escape codes for its colours and attributes, up to the scrollback chosen in the settings and at most 8 MiB per session (see [terminal-preferences.md](terminal-preferences.md#scrollback));
+- a **mode tracker** for input modes the emulator does not model (application cursor keys, bracketed paste, mouse tracking and encodings, focus events, keypad mode);
+- an **unread marker**: the offset up to which output was produced while a client was on screen. Output past it sets the session's `unread` flag.
 
-A browser that attaches gets a **snapshot** (escape sequences that rebuild the whole terminal state in a freshly reset xterm.js), followed by live output from the snapshot's offset. A browser that falls behind by more than the ring holds gets a new snapshot instead of the missing bytes. See [terminal-protocol.md](terminal-protocol.md).
+When the terminal grows taller on the main screen, the emulator would pull lines back from the scrollback onto the screen. ConPTY does not: it adds the rows below and repaints its own screen from the top. Agent Bridge follows ConPTY, in the daemon and in the browser, so that no history is overwritten by the repaint.
+
+A browser that attaches gets a **snapshot** (escape sequences that rebuild the whole terminal state, history included, in a freshly reset xterm.js), followed by live output from the snapshot's offset. A browser that falls behind by more than the ring holds gets a new snapshot instead of the missing bytes. Each attached client says whether it is on screen; that decides who controls the session and whether output counts as seen. See [terminal-protocol.md](terminal-protocol.md).
+
+**Export** renders the same state (history and screen) as plain text or as text with colour codes only, in the daemon, on request.
 
 Session states and transitions are described in [session-lifecycle.md](session-lifecycle.md).
 
 ## Persistence
 
-SQLite (WAL mode, foreign keys on) holds projects, agent profiles, sessions with their launch snapshots, the latest terminal snapshot of each session, the workspace layout and preferences, and hashes of browser session tokens. Terminal snapshots are saved every 15 seconds while output changes and when a session ends, so a session's last screen is still shown after it exits or after Agent Bridge restarts.
+SQLite (WAL mode, foreign keys on) holds projects (with their order and favorite flag), agent profiles, sessions with their launch snapshots and order, the latest terminal snapshot of each session, the workspace with its revision, the preferences, the saved layouts, and hashes of browser session tokens. Terminal snapshots are saved every 15 seconds while output changes and when a session ends, so a session's last screen is still shown after it exits or after Agent Bridge restarts.
+
+The schema is versioned. Before upgrading an existing database, the daemon writes a full copy of it next to the original (`VACUUM INTO`); each migration then runs in one transaction. A database with a newer schema than the binary knows is refused. See [migration-v0.2.0.md](migration-v0.2.0.md).
+
+**The workspace** (the layout tree, the selected project, collapsed projects and recently opened sessions) is a single document with a revision number. A save based on an older revision is refused, so one window cannot silently overwrite a change made in another; every accepted save is announced on the event stream. **Preferences** are a separate document updated with JSON merge patches, so two windows changing different settings do not overwrite each other. Project and session order and favorites are columns of their tables, not workspace state, because they describe the data rather than one window.
 
 Nothing is stored outside the data directory, and nothing is sent anywhere else.
 
@@ -74,7 +84,8 @@ Projects are Git working trees on the local disk. Agent Bridge runs the `git` ex
 
 The interface is a single-page React application with zustand stores:
 
-- `api/` is the REST client, the sign-in flow, the event stream (`/ws/v1/events`, which pushes session, project and profile changes), and WebSocket helpers.
-- `features/terminals/` holds `TerminalConnection` (protocol, sequencing, backpressure, reconnects), `TerminalView` (xterm.js with the fit, Unicode 11 and WebGL addons, falling back to the DOM renderer) and the workspace grid with its Single, Split and Quad layouts.
-- `features/projects`, `features/sessions` and `features/agents` hold the sidebar, dialogs, profile editor and settings.
-- `stores/` holds application state and the layout model. The workspace (layout, panes, pane sizes, collapsed projects, preferences) is saved to the daemon a short moment after each change.
+- `api/` is the REST client, the sign-in flow, the event stream (`/ws/v1/events`, which pushes changes to sessions, projects, profiles, the workspace, preferences and saved layouts), and WebSocket helpers.
+- `features/terminals/` holds `TerminalConnection` (protocol, sequencing, backpressure, reconnects, visibility reports), the terminal registry, groups, tabs, the split tree, the find bar and the export dialog. The registry keeps one xterm.js instance (with the fit, Unicode 11, search and WebGL addons, falling back to the DOM renderer) per open tab. A terminal is moved into a group's terminal area when its tab is shown and detached from the page, still connected, when it is hidden; at most six hidden terminals are kept, the least recently shown beyond that are released and rebuilt from a snapshot when shown again.
+- `features/commands/` holds the command registry shared by the palette and the shortcuts, the fuzzy matcher and the key-binding rules.
+- `features/projects`, `features/sessions`, `features/agents`, `features/layouts` and `features/settings` hold the sidebar, dialogs, profile editor, saved layouts and settings.
+- `stores/` holds application state and the pure layout model (split, move, close, presets, validation). The workspace is saved to the daemon a short moment after each change with the revision it was based on; a conflict loads the newer version. See [workspace.md](workspace.md).

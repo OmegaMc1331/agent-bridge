@@ -9,15 +9,15 @@ Agent Bridge has a deliberately narrow scope: it runs independent command-line a
 | Path | |
 |---|---|
 | `crates/bridge-pty` | Pseudo-terminals and process trees (ConPTY and Job Objects on Windows, Unix PTYs elsewhere). |
-| `crates/bridge-core` | Domain model, validation, presets, terminal state engine, session runtime. |
-| `crates/bridge-storage` | SQLite persistence. |
+| `crates/bridge-core` | Domain model (including the workspace layout tree, saved layouts and preferences), validation, presets, terminal state engine, export, session runtime. |
+| `crates/bridge-storage` | SQLite persistence and migrations. A v0.1.0 database used by the migration tests is in `tests/fixtures/`. |
 | `crates/bridge-git` | The hardened `git` wrapper. |
 | `crates/bridge-daemon` | HTTP and WebSocket server, authentication, session supervision. |
 | `crates/bridge-cli` | The `agent-bridge` binary. |
 | `crates/bridge-fixture` | Terminal program used by the tests. |
 | `web/` | The interface (React, TypeScript, Vite, Tailwind, xterm.js). |
 | `tests/fidelity/` | Recorded terminal sessions for the fidelity check. |
-| `scripts/` | Performance and real-agent measurements. |
+| `scripts/` | Performance, workspace performance and real-agent measurements, the interface check and the screenshots in `docs/images`. |
 | `docs/` | Design and reference documentation. |
 
 [docs/architecture.md](docs/architecture.md) explains how the pieces fit.
@@ -88,7 +88,10 @@ npm run test:fidelity     # when you touch the terminal engine
 - **Tests use real processes.** Use `bridge-fixture` for terminal behaviour and real `git` repositories in temporary folders. Do not mock the PTY, the database or the network.
 - **No `unwrap()` outside tests.** Clippy denies it; handle the error or use `expect` with a reason where a failure is truly impossible. Also denied: `todo!`, `unimplemented!`, `dbg!`.
 - **No shells, no string-built command lines.** Programs start from argument vectors. Arguments that cannot be passed safely are refused, not escaped on a best-effort basis.
-- **Never log terminal input or output**, tokens or launch codes, at any level.
+- **Never log terminal input or output**, tokens, launch codes or environment variable values, at any level.
+- **Destructive actions keep their confirmation** from every entry point: a new command in the palette or a new shortcut must open the same confirmation as the button.
+- **Schema changes are new migrations.** Never edit a migration that has been released; add one, keep every row, and extend the migration tests with a database written by the previous release.
+- **Shortcuts** must leave terminal programs their keys: no combination with a single modifier or with only `Alt+Shift`, and not the terminal's copy and paste keys (`bindingProblem` in `web/src/features/commands/keys.ts` refuses them).
 - **Never add arguments to agents** or anything that answers their prompts.
 - **Interface:** no `innerHTML` or `dangerouslySetInnerHTML` (ESLint enforces it), no resources from other origins, keyboard reachable controls with accessible names.
 - **Keep it small.** New dependencies need a good reason; the release binary is about 9 MB and the daemon idles around 16 MB.

@@ -1,0 +1,346 @@
+#!/usr/bin/env node
+import { execFileSync, spawnSync } from "node:child_process";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { createRequire } from "node:module";
+import { createServer } from "node:net";
+import os from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { parseArgs } from "node:util";
+
+const { values: options } = parseArgs({
+  options: {
+    out: { type: "string", default: "docs/images" },
+    channel: { type: "string" },
+  },
+});
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const require = createRequire(join(root, "web", "package.json"));
+const { chromium } = require("@playwright/test");
+
+const windows = process.platform === "win32";
+const suffix = windows ? ".exe" : "";
+const shell = windows
+  ? {
+      name: "PowerShell",
+      command: "powershell",
+      args: [
+        "-NoLogo",
+        "-NoProfile",
+        "-NoExit",
+        "-Command",
+        "function prompt { 'PS ' + (Split-Path -Leaf (Get-Location)) + '> ' }",
+      ],
+      env: {},
+    }
+  : {
+      name: "Bash",
+      command: "bash",
+      args: ["--norc", "--noprofile"],
+      env: { PS1: "\\W $ " },
+    };
+
+function binary(name, override) {
+  if (override) return resolve(override);
+  const targets = [process.env.CARGO_TARGET_DIR, join(root, "target")].filter(
+    Boolean,
+  );
+  for (const profile of ["release", "debug"]) {
+    for (const target of targets) {
+      const candidate = join(target, profile, `${name}${suffix}`);
+      if (existsSync(candidate)) return candidate;
+    }
+  }
+  throw new Error(
+    `no build of ${name}; run cargo build -p agent-bridge -p bridge-fixture first`,
+  );
+}
+
+function freePort() {
+  return new Promise((done, fail) => {
+    const server = createServer();
+    server.once("error", fail);
+    server.listen(0, "127.0.0.1", () => {
+      const { port } = server.address();
+      server.close(() => done(port));
+    });
+  });
+}
+
+const bridge = binary("agent-bridge", process.env.AGENT_BRIDGE_BIN);
+const fixture = binary("bridge-fixture", process.env.BRIDGE_FIXTURE_BIN);
+const out = resolve(root, options.out);
+const port = await freePort();
+const home = realpathSync.native(
+  mkdtempSync(join(os.tmpdir(), "agent-bridge-shots-")),
+);
+const env = { ...process.env, AGENT_BRIDGE_HOME: join(home, "data") };
+delete env.AGENT_BRIDGE_PORT;
+const run = (...args) =>
+  spawnSync(bridge, args, { env, encoding: "utf8", timeout: 60_000 });
+const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
+
+function git(cwd, args) {
+  execFileSync(
+    "git",
+    [
+      "-c",
+      "user.name=Agent Bridge Demo",
+      "-c",
+      "user.email=demo@agent-bridge.invalid",
+      "-c",
+      "init.defaultBranch=main",
+      "-c",
+      "commit.gpgsign=false",
+      ...args,
+    ],
+    { cwd, stdio: "pipe" },
+  );
+}
+
+function repository(name, commits) {
+  const path = join(home, name);
+  mkdirSync(path, { recursive: true });
+  git(path, ["init", "--quiet"]);
+  for (const [file, message] of commits) {
+    writeFileSync(join(path, file), `${message}\n`);
+    git(path, ["add", "."]);
+    git(path, ["commit", "--quiet", "-m", message]);
+  }
+  return path;
+}
+
+async function api(token, method, path, body) {
+  const response = await fetch(`http://127.0.0.1:${port}${path}`, {
+    method,
+    headers: {
+      Authorization: `Bearer ${token}`,
+      ...(body === undefined ? {} : { "Content-Type": "application/json" }),
+    },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const text = await response.text();
+  if (!response.ok)
+    throw new Error(`${method} ${path} failed (${response.status}): ${text}`);
+  return text ? JSON.parse(text) : null;
+}
+
+function typeHidden(token, sessionId, text) {
+  const socket = new WebSocket(
+    `ws://127.0.0.1:${port}/ws/v1/sessions/${sessionId}`,
+    ["agent-bridge.v1", `auth.${token}`],
+  );
+  return new Promise((typed, fail) => {
+    socket.onerror = () => fail(new Error("terminal socket failed"));
+    socket.onmessage = (event) => {
+      if (typeof event.data !== "string") return;
+      if (JSON.parse(event.data).type !== "attached") return;
+      socket.send(JSON.stringify({ type: "visibility", visible: false }));
+      socket.send(new TextEncoder().encode(text));
+      setTimeout(() => {
+        socket.close();
+        typed();
+      }, 300);
+    };
+  });
+}
+
+async function shoot(page, name) {
+  await sleep(400);
+  await page.screenshot({ path: join(out, `${name}.png`) });
+  console.log(`${name}.png`);
+}
+
+const group = (id, tabs, active = tabs[0] ?? null) => ({
+  type: "group",
+  id,
+  tabs,
+  active,
+});
+
+let browser;
+try {
+  const started = run("start", "--port", String(port));
+  if (started.status !== 0)
+    throw new Error(`agent-bridge start failed: ${started.stderr}`);
+  const link = /(http:\/\/localhost:\d+\/#launch=[0-9a-f]+)/.exec(
+    run("--no-browser", "--port", String(port)).stdout,
+  )?.[1];
+  if (!link) throw new Error("no sign-in link");
+
+  const repos = {
+    api: repository("payments-api", [
+      ["README.md", "Initial commit"],
+      ["server.rs", "Add the HTTP server"],
+      ["auth.rs", "Check tokens on every request"],
+      ["limits.rs", "Limit request bodies to 1 MiB"],
+    ]),
+    web: repository("storefront", [
+      ["README.md", "Initial commit"],
+      ["cart.tsx", "Show the cart total"],
+    ]),
+    docs: repository("handbook", [["README.md", "Initial commit"]]),
+  };
+
+  mkdirSync(out, { recursive: true });
+  browser = await chromium.launch({ channel: options.channel });
+  const context = await browser.newContext({
+    viewport: { width: 1440, height: 900 },
+    deviceScaleFactor: 1,
+    colorScheme: "dark",
+  });
+  const page = await context.newPage();
+  await page.goto(link);
+  await page.getByTestId("welcome").waitFor();
+  const token = await page.evaluate(() =>
+    window.localStorage.getItem("agent-bridge.token"),
+  );
+
+  await api(token, "POST", "/api/v1/agents", {
+    id: "shell",
+    name: shell.name,
+    command: shell.command,
+    args: shell.args,
+    env: shell.env,
+  });
+  await api(token, "POST", "/api/v1/agents", {
+    id: "build-log",
+    name: "Build log",
+    command: fixture,
+    args: ["history", "18", "build"],
+  });
+  await api(token, "POST", "/api/v1/agents", {
+    id: "echo",
+    name: "Echo",
+    command: fixture,
+    args: ["lines"],
+  });
+
+  const projects = {};
+  for (const [key, path] of Object.entries(repos))
+    projects[key] = await api(token, "POST", "/api/v1/projects", { path });
+  const start = (project, profile, name) =>
+    api(token, "POST", "/api/v1/sessions", {
+      project_id: project.id,
+      profile_id: profile,
+      name,
+      cols: 100,
+      rows: 30,
+    });
+  const shellSession = await start(
+    projects.api,
+    "shell",
+    "Review auth changes",
+  );
+  const build = await start(projects.api, "build-log", "Build and test");
+  const echo = await start(projects.web, "echo", "Cart total fix");
+  const notes = await start(projects.docs, "echo", "Release notes");
+  await api(token, "PATCH", `/api/v1/projects/${projects.api.id}`, {
+    favorite: true,
+  });
+
+  const workspace = await api(token, "GET", "/api/v1/workspace");
+  await api(token, "PUT", "/api/v1/workspace", {
+    ...workspace,
+    layout: {
+      root: {
+        type: "split",
+        id: "split-1",
+        direction: "horizontal",
+        ratio: 0.56,
+        children: [
+          group("group-1", [shellSession.id, build.id]),
+          group("group-2", [echo.id, notes.id]),
+        ],
+      },
+      focused_group: "group-1",
+      maximized_group: null,
+    },
+    selected_project: projects.api.id,
+    recent_sessions: [shellSession.id, echo.id, build.id],
+  });
+
+  await page.reload();
+  const terminals = page.getByTestId("terminal");
+  await terminals.first().waitFor();
+  await page.waitForFunction(
+    () =>
+      [...document.querySelectorAll('[data-testid="terminal"]')].every(
+        (element) => element.getAttribute("data-phase") === "live",
+      ),
+    undefined,
+    { timeout: 30_000 },
+  );
+  await sleep(windows ? 2500 : 800);
+  await terminals.first().click();
+  for (const line of [
+    "git --no-pager log --oneline",
+    "git status --short --branch",
+  ]) {
+    await page.keyboard.type(line);
+    await page.keyboard.press("Enter");
+    await sleep(900);
+  }
+  await terminals.nth(1).click();
+  await page.keyboard.type("checkout totals now round per line");
+  await page.keyboard.press("Enter");
+  await typeHidden(
+    token,
+    notes.id,
+    "draft the v0.2.0 notes" + String.fromCharCode(13),
+  );
+  await page
+    .getByTestId("tab")
+    .filter({ hasText: "Release notes" })
+    .getByTestId("unread")
+    .waitFor();
+  await terminals.first().click();
+  await shoot(page, "workspace");
+
+  await page.keyboard.press(
+    process.platform === "darwin" ? "Meta+Shift+F" : "Control+Shift+F",
+  );
+  const search = page.getByTestId("terminal-search");
+  await search.waitFor();
+  await search.getByRole("textbox", { name: "Find in terminal" }).fill("token");
+  await search.getByTestId("search-count").filter({ hasText: /of/ }).waitFor();
+  await shoot(page, "terminal-search");
+  await page.keyboard.press("Escape");
+
+  await page.keyboard.press(
+    process.platform === "darwin" ? "Meta+Shift+P" : "Control+Shift+P",
+  );
+  await page.getByTestId("command-palette").waitFor();
+  await page.keyboard.type("split");
+  await shoot(page, "command-palette");
+  await page.keyboard.press("Escape");
+
+  await page.getByRole("button", { name: "Settings" }).click();
+  await page.getByRole("dialog", { name: "Settings" }).waitFor();
+  await shoot(page, "terminal-preferences");
+  await page
+    .getByRole("dialog", { name: "Settings" })
+    .getByRole("button", { name: "Shortcuts" })
+    .click();
+  await shoot(page, "keyboard-shortcuts");
+  await page.keyboard.press("Escape");
+
+  await context.close();
+} finally {
+  await browser?.close();
+  run("stop", "--yes");
+  rmSync(home, {
+    recursive: true,
+    force: true,
+    maxRetries: 5,
+    retryDelay: 500,
+  });
+}

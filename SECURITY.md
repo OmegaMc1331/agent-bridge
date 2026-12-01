@@ -6,7 +6,8 @@ Agent Bridge gives a web page control over terminals that can run anything your 
 
 | Version | Supported |
 |---|---|
-| 0.1.x | Yes |
+| 0.2.x | Yes |
+| 0.1.x | No; please update to 0.2 |
 
 Fixes are released as new patch versions; please update to the latest one.
 
@@ -32,7 +33,9 @@ In scope, for example:
 - tokens, launch codes, terminal content or environment secrets leaking into logs, URLs, files or other users' reach;
 - running a program or arguments other than those in the profile, including through `.cmd` launchers, `PATH` lookup, Git or crafted repositories;
 - processes surviving a stop that Agent Bridge claims to clean up;
-- path traversal or file disclosure through the static files, the folder picker or projects.
+- path traversal or file disclosure through the static files, the folder picker or projects;
+- terminal output, session or layout names, exported files or search patterns executing code in the page or in a terminal that displays an export;
+- a shortcut, the command palette or a saved layout stopping, restarting or deleting a session without the confirmation the interface asks for.
 
 Out of scope: software already running under the same user account (it can read the data directory directly), what the agents themselves do with the permissions you grant them, and denial of service by the local user against their own instance.
 
