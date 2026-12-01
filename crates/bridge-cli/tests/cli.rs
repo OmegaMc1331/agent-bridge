@@ -451,7 +451,9 @@ fn type_into_session(port: u16, session_id: &str, token: &str, line: &str) {
             Err(tungstenite::Error::Io(error))
                 if matches!(
                     error.kind(),
-                    std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+                    std::io::ErrorKind::WouldBlock
+                        | std::io::ErrorKind::TimedOut
+                        | std::io::ErrorKind::Interrupted
                 ) => {}
             Err(error) => panic!("terminal socket failed: {error}"),
         }

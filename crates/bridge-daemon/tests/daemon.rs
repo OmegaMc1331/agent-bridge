@@ -193,7 +193,9 @@ fn close_gracefully(socket: &mut Socket) {
             Err(tungstenite::Error::Io(error))
                 if matches!(
                     error.kind(),
-                    std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+                    std::io::ErrorKind::WouldBlock
+                        | std::io::ErrorKind::TimedOut
+                        | std::io::ErrorKind::Interrupted
                 ) => {}
             Err(error) => panic!("the server did not complete the close handshake: {error}"),
         }
@@ -237,7 +239,9 @@ impl Terminal {
             Err(tungstenite::Error::Io(error))
                 if matches!(
                     error.kind(),
-                    std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+                    std::io::ErrorKind::WouldBlock
+                        | std::io::ErrorKind::TimedOut
+                        | std::io::ErrorKind::Interrupted
                 ) => {}
             Err(tungstenite::Error::AlreadyClosed) => self.closed = true,
             Err(error) => panic!("socket error: {error}"),
