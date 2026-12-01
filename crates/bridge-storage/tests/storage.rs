@@ -531,6 +531,64 @@ async fn a_database_written_by_version_0_1_0_is_upgraded_without_loss() {
 }
 
 #[tokio::test]
+async fn a_failed_upgrade_leaves_the_version_0_1_0_database_as_it_was() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("agent-bridge.db");
+    std::fs::copy(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/v0.1.0.db"),
+        &path,
+    )
+    .unwrap();
+    let options = sqlx::sqlite::SqliteConnectOptions::new().filename(&path);
+    let pool = sqlx::SqlitePool::connect_with(options.clone())
+        .await
+        .unwrap();
+    sqlx::raw_sql("CREATE TABLE layouts (blocking INTEGER)")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let projects_before: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM projects")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    pool.close().await;
+
+    assert!(Database::open(&path).await.is_err());
+    assert_eq!(backups(dir.path()).len(), 1);
+
+    let pool = sqlx::SqlitePool::connect_with(options).await.unwrap();
+    let version: i64 = sqlx::query_scalar("SELECT MAX(version) FROM schema_migrations")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let position_columns: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM pragma_table_info('projects') WHERE name = 'position'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let projects_after: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM projects")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(version, 1);
+    assert_eq!(position_columns, 0);
+    assert_eq!(projects_after, projects_before);
+    sqlx::raw_sql("DROP TABLE layouts")
+        .execute(&pool)
+        .await
+        .unwrap();
+    pool.close().await;
+
+    let database = Database::open(&path).await.unwrap();
+    assert_eq!(
+        i64::try_from(database.list_projects().await.unwrap().len()).unwrap(),
+        projects_before
+    );
+    database.close().await;
+}
+
+#[tokio::test]
 async fn browser_sessions_expire() {
     let (database, _dir) = open().await;
     database.insert_browser_session("aa", 1, 100).await.unwrap();

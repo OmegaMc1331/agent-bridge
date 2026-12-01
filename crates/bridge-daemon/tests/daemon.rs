@@ -1255,6 +1255,25 @@ fn named_layouts_and_custom_order() {
     );
     assert_eq!(foreign_now["project_id"], beta["id"]);
     assert_eq!(foreign_now["status"], "running");
+
+    let daemon = Daemon::start_in(daemon.stop());
+    let (_, projects) = daemon.cli("GET", "/api/v1/projects", None);
+    let projects = projects.as_array().expect("projects");
+    let names: Vec<&str> = projects
+        .iter()
+        .map(|project| project["name"].as_str().expect("name"))
+        .collect();
+    assert_eq!(names, ["beta", "alpha"]);
+    assert_eq!(projects[1]["favorite"], true);
+    let (_, sessions) = daemon.cli("GET", "/api/v1/sessions", None);
+    let ids: Vec<&Value> = sessions
+        .as_array()
+        .expect("sessions")
+        .iter()
+        .filter(|session| session["project_id"] == alpha["id"])
+        .map(|session| &session["id"])
+        .collect();
+    assert_eq!(ids, [&two["id"], &one["id"]]);
 }
 
 fn session_unread(daemon: &Daemon, token: &str, id: &str) -> bool {
