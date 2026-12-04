@@ -4,7 +4,7 @@ All notable changes to Agent Bridge are documented here. The format follows [Kee
 
 ## [Unreleased]
 
-## [0.2.2] - 2026-12-01
+## [0.2.2] - 2026-12-05
 
 Installer Hardening. The installers and uninstallers no longer get in each other's way, recover from interruptions, and never delete the only copy of a working binary. Agent Bridge itself is unchanged; updating from v0.2.0 or v0.2.1 keeps all data. See [docs/installer-transactions.md](docs/installer-transactions.md) and the [audit](docs/v0.2.2-audit.md).
 
