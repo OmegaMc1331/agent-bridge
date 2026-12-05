@@ -142,5 +142,5 @@ Every cell marked yes runs natively on that target. All runs are on GitHub's hos
 - Real agents were not part of the qualification; paid model calls are not repeated to test a terminal.
 - Hosted runners have no GPU. The WebGL renderer is exercised by Firefox on macOS, not on Windows.
 - An intermittent fault rarer than the number of repetitions can still exist.
-- After the heavy scenarios, the daemon's resident memory still rose over ten rounds of session cycles on Linux (45 to 60 MiB on x86_64, 43 to 54 MiB on ARM64) and slightly on macOS Intel, with the handle count flat; it fell on Windows and macOS Apple silicon. Forty rounds started after a light load levelled off at 22–23 MiB on Linux (run 47545981767). Whether the growth after heavy scenarios also levels off was not measured beyond ten rounds.
+- After the heavy scenarios, the daemon's resident memory does not return to its starting level. On Linux it rose in steps of about 1.5 MiB during session cycles, then levelled off: 67.7 MiB on x86_64 and 63.2 MiB on ARM64 over the last 14 of 40 rounds, with the handle count flat (run 47547698957). It fell during the cycles on Windows and macOS Apple silicon. The cause of the steps was not determined.
 - Measurements on shared runners vary from run to run; a difference above 10% is a signal to investigate, not proof of a regression.
