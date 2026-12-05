@@ -35,6 +35,7 @@ const { values: options } = parseArgs({
     profile: { type: "string", default: "release" },
     "memory-bound-mb": { type: "string", default: "128" },
     cycles: { type: "string", default: "5" },
+    record: { type: "boolean", default: false },
     out: { type: "string" },
   },
 });
@@ -580,7 +581,22 @@ async function verify(session, kind, count, clients, problems) {
   return { retained: checked.retained, firstRetained: checked.first, truncated: history.truncated };
 }
 
-async function burst(kind, count, { id, name, prepare, during, after, record = false }) {
+function traceGaps(client, kind, problems, metrics) {
+  const gaps = problems.map((problem) => /^line (\d+) follows line (\d+)$/.exec(problem)).filter(Boolean);
+  if (gaps.length === 0) return;
+  const stream = client.streamed();
+  metrics.cursorHomes = stream.split("\x1b[H").length - 1;
+  metrics.missingLines = 0;
+  metrics.missingButStreamed = 0;
+  for (const [, next, previous] of gaps) {
+    for (let index = Number(previous) + 1; index < Number(next); index += 1) {
+      metrics.missingLines += 1;
+      if (stream.includes(`${kind} ${String(index).padStart(7, "0")}`)) metrics.missingButStreamed += 1;
+    }
+  }
+}
+
+async function burst(kind, count, { id, name, prepare, during, after, record = options.record }) {
   const problems = [];
   const metrics = { kind, lines: count };
   const opened = [];
@@ -610,6 +626,7 @@ async function burst(kind, count, { id, name, prepare, during, after, record = f
       problems.push("the replay buffer outgrew its limit");
     }
     Object.assign(metrics, await verify(session, kind, count, tracked, problems));
+    if (record) traceGaps(main, kind, problems, metrics);
     if (after) await after({ session, main, clients, problems, metrics, diag });
   } catch (error) {
     problems.push(String(error.message ?? error));
@@ -860,22 +877,6 @@ async function resizeUnderLoad() {
           100,
         ).catch((error) => problems.push(error.message));
         metrics.resizeMessages = main.messages.filter((message) => message.type === "resize").length;
-      },
-      after: async ({ main, problems, metrics }) => {
-        const gaps = problems
-          .map((problem) => /^line (\d+) follows line (\d+)$/.exec(problem))
-          .filter(Boolean);
-        if (gaps.length === 0) return;
-        const stream = main.streamed();
-        metrics.cursorHomes = stream.split("\x1b[H").length - 1;
-        metrics.missingLines = 0;
-        metrics.missingButStreamed = 0;
-        for (const [, next, previous] of gaps) {
-          for (let index = Number(previous) + 1; index < Number(next); index += 1) {
-            metrics.missingLines += 1;
-            if (stream.includes(`ascii ${String(index).padStart(7, "0")}`)) metrics.missingButStreamed += 1;
-          }
-        }
       },
     }),
   ];
