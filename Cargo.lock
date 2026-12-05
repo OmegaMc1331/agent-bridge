@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "agent-bridge"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "anyhow",
  "bridge-core",
@@ -228,7 +228,7 @@ dependencies = [
 
 [[package]]
 name = "bridge-core"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "avt",
  "bridge-fixture",
@@ -246,7 +246,7 @@ dependencies = [
 
 [[package]]
 name = "bridge-daemon"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "anyhow",
  "axum",
@@ -278,7 +278,7 @@ dependencies = [
 
 [[package]]
 name = "bridge-fixture"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "libc",
  "serde_json",
@@ -287,7 +287,7 @@ dependencies = [
 
 [[package]]
 name = "bridge-git"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "bridge-pty",
  "dunce",
@@ -299,7 +299,7 @@ dependencies = [
 
 [[package]]
 name = "bridge-pty"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "anyhow",
  "avt",
@@ -314,7 +314,7 @@ dependencies = [
 
 [[package]]
 name = "bridge-storage"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "bridge-core",
  "serde_json",
