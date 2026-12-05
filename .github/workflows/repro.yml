@@ -1,0 +1,125 @@
+name: Reproductions
+
+on:
+  push:
+    branches: [runtime-exp3]
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+
+jobs:
+  web:
+    name: Web interface
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - run: npm run build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-dist
+          path: web/dist
+          retention-days: 3
+
+  scenario:
+    name: Scenario steps with viewer logs (${{ matrix.os }})
+    needs: web
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash
+    env:
+      AGENT_BRIDGE_LOG: info,bridge_core=debug,bridge_daemon=debug
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-dist
+          path: web/dist
+      - run: cargo build -p agent-bridge -p bridge-fixture --locked
+      - working-directory: web
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+      - name: Repeat
+        working-directory: web
+        run: |
+          set -o pipefail
+          mkdir -p ../failures
+          failed=0
+          for run in $(seq 60); do
+            export EXP_LOG_DIR="$RUNNER_TEMP/logs-$run"
+            if npx playwright test e2e/scenario.spec.ts --project=chromium --reporter=list > run.log 2>&1; then
+              echo "RUN $run pass"
+            else
+              failed=$((failed + 1))
+              echo "RUN $run fail"
+              grep -E "^  [0-9]+\) |Error:|Expected|Received" run.log | head -8
+              cp run.log "../failures/run-$run.log"
+              cp -r "$EXP_LOG_DIR" "../failures/logs-$run" || true
+              [ -d test-results ] && cp -r test-results "../failures/results-$run"
+            fi
+          done
+          echo "SCENARIO failed=$failed of 60"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: scenario-${{ matrix.os }}
+          path: failures
+          retention-days: 7
+
+  stalled:
+    name: S-05 with a million lines (${{ matrix.os }})
+    needs: web
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-dist
+          path: web/dist
+      - run: cargo build --release --locked -p agent-bridge -p bridge-fixture
+      - working-directory: web
+        run: npm ci
+      - name: Repeat
+        run: |
+          for run in 1 2 3; do
+            node scripts/runtime-qualification.mjs --scenarios S-01,S-05,S-10 --loads 1000000 --kinds ascii,unicode,ansi || true
+          done
