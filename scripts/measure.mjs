@@ -76,12 +76,13 @@ class TerminalClient {
         snapshotReceived();
       }
       this.bytes += payload.length;
-      this.text = (this.text + this.decoder.decode(payload, { stream: true })).slice(-16384);
+      const text = this.text + this.decoder.decode(payload, { stream: true });
       this.waiters = this.waiters.filter(({ needle, done }) => {
-        if (!this.text.includes(needle)) return true;
+        if (!text.includes(needle)) return true;
         done();
         return false;
       });
+      this.text = text.slice(-16384);
     };
   }
 
