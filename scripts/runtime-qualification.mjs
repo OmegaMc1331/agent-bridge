@@ -34,6 +34,7 @@ const { values: options } = parseArgs({
     kinds: { type: "string", default: KINDS.join(",") },
     profile: { type: "string", default: "release" },
     "memory-bound-mb": { type: "string", default: "128" },
+    cycles: { type: "string", default: "5" },
     out: { type: "string" },
   },
 });
@@ -47,6 +48,10 @@ const FLOW_HIGH = 8 * 1024 * 1024;
 const FLOW_LOW = 1024 * 1024;
 const COLS = 100;
 const ROWS = 30;
+const CYCLE_SESSIONS = 8;
+const CYCLE_HANDLE_SLACK = 8;
+// Tokio keeps an idle blocking thread for 10 seconds; samples wait until those have exited.
+const SETTLED_MS = 12_000;
 
 const LONG_TAIL = "0123456789abcdefghijklmnopqrstuvwxyz".repeat(8);
 const PAYLOAD = {
@@ -217,8 +222,9 @@ function normalize(lines) {
 }
 
 class TerminalClient {
-  constructor(sessionId, { mirror = true } = {}) {
+  constructor(sessionId, { mirror = true, record = false } = {}) {
     this.sessionId = sessionId;
+    this.stream = record ? [] : null;
     this.messages = [];
     this.controller = false;
     this.snapshots = 0;
@@ -262,7 +268,9 @@ class TerminalClient {
       if (this.next !== null && offset !== this.next) this.gaps += 1;
       this.next = offset + data.length;
       this.received += data.length;
-      this.tail = (this.tail + this.decoder.decode(data, { stream: true })).slice(-8192);
+      const text = this.decoder.decode(data, { stream: true });
+      this.tail = (this.tail + text).slice(-8192);
+      this.stream?.push(text);
       this.enqueue({ kind: "data", data });
     } else if (payload[0] === 2) {
       this.snapshots += 1;
@@ -341,6 +349,10 @@ class TerminalClient {
 
   seen(text) {
     return this.tail.includes(text) || this.rendered().includes(text);
+  }
+
+  streamed() {
+    return this.stream ? this.stream.join("") : "";
   }
 
   rendered() {
@@ -568,7 +580,7 @@ async function verify(session, kind, count, clients, problems) {
   return { retained: checked.retained, firstRetained: checked.first, truncated: history.truncated };
 }
 
-async function burst(kind, count, { id, name, prepare, during, after }) {
+async function burst(kind, count, { id, name, prepare, during, after, record = false }) {
   const problems = [];
   const metrics = { kind, lines: count };
   const opened = [];
@@ -577,7 +589,7 @@ async function burst(kind, count, { id, name, prepare, during, after }) {
   let session = null;
   try {
     session = await start(kind, count, opened);
-    const main = await new TerminalClient(session.id).open();
+    const main = await new TerminalClient(session.id, { record }).open();
     clients.push(main);
     const tracked = [["the client that started the output", main]];
     if (prepare) await prepare({ session, main, clients, tracked, problems, metrics });
@@ -829,6 +841,7 @@ async function resizeUnderLoad() {
     await burst("ascii", heaviest, {
       id: "S-08",
       name: `20 resizes during ${heaviest} lines`,
+      record: true,
       during: async ({ session, main, problems, metrics, done }) => {
         for (let step = 0; step < 20 && !main.seen(done); step += 1) {
           const [cols, rows] = sizes[step % sizes.length];
@@ -848,8 +861,71 @@ async function resizeUnderLoad() {
         ).catch((error) => problems.push(error.message));
         metrics.resizeMessages = main.messages.filter((message) => message.type === "resize").length;
       },
+      after: async ({ main, problems, metrics }) => {
+        const gaps = problems
+          .map((problem) => /^line (\d+) follows line (\d+)$/.exec(problem))
+          .filter(Boolean);
+        if (gaps.length === 0) return;
+        const stream = main.streamed();
+        metrics.cursorHomes = stream.split("\x1b[H").length - 1;
+        metrics.missingLines = 0;
+        metrics.missingButStreamed = 0;
+        for (const [, next, previous] of gaps) {
+          for (let index = Number(previous) + 1; index < Number(next); index += 1) {
+            metrics.missingLines += 1;
+            if (stream.includes(`ascii ${String(index).padStart(7, "0")}`)) metrics.missingButStreamed += 1;
+          }
+        }
+      },
     }),
   ];
+}
+
+async function resourceCycles(rounds) {
+  const problems = [];
+  const handles = [];
+  const rss = [];
+  const ids = new Set();
+  for (let round = 0; round < rounds; round += 1) {
+    const opened = [];
+    const clients = [];
+    try {
+      for (let index = 0; index < CYCLE_SESSIONS; index += 1) {
+        const session = await start("ascii", 1000, opened);
+        ids.add(session.id);
+        const main = await new TerminalClient(session.id).open();
+        const watcher = await new TerminalClient(session.id, { mirror: false }).open();
+        clients.push(main, watcher);
+        await begin(main, "ascii");
+        await main.waitFor("ascii DONE 1000", budget(1000));
+        main.close();
+        watcher.drop();
+      }
+    } catch (error) {
+      problems.push(String(error.message ?? error));
+    } finally {
+      await finish(opened, clients, problems);
+    }
+    await sleep(SETTLED_MS);
+    const sample = processSample(daemonPid, { handles: true });
+    handles.push(sample.handles);
+    rss.push(mib(sample.rss));
+  }
+  const left = (await api("GET", "/api/v1/sessions")).filter((session) => ids.has(session.id));
+  if (left.length > 0) problems.push(`${left.length} deleted sessions are still listed`);
+  if (handles.length > 2 && handles.every((value) => value !== null)) {
+    const growth = handles.at(-1) - handles[1];
+    if (growth > CYCLE_HANDLE_SLACK) {
+      problems.push(`the daemon gained ${growth} handles after the first round: ${handles.join(" -> ")}`);
+    }
+  }
+  return {
+    id: "cycles",
+    name: `${rounds} rounds of ${CYCLE_SESSIONS} sessions started, watched and deleted`,
+    ok: problems.length === 0,
+    problems,
+    metrics: { handles: handles.join(">"), rssMiB: rss.join(">") },
+  };
 }
 
 async function inputUnderLoad() {
@@ -919,22 +995,25 @@ async function main() {
   await sleep(1000);
   const baseline = processSample(daemonPid, { handles: true });
   const results = [];
+  const record = (result) => {
+    result.ok = result.problems.length === 0;
+    results.push(result);
+    const metrics = Object.entries(result.metrics)
+      .filter(([, value]) => typeof value !== "object")
+      .map(([key, value]) => `${key}=${value}`)
+      .join(" ");
+    console.log(`${result.ok ? "PASS" : "FAIL"} ${result.id} ${result.name} | ${metrics}`);
+    for (const problem of result.problems) console.log(`     ${problem}`);
+  };
   for (const id of selected) {
     const runner = RUNNERS[id];
     if (!runner) throw new Error(`unknown scenario ${id}`);
-    for (const result of await runner()) {
-      result.ok = result.problems.length === 0;
-      results.push(result);
-      const metrics = Object.entries(result.metrics)
-        .filter(([, value]) => typeof value !== "object")
-        .map(([key, value]) => `${key}=${value}`)
-        .join(" ");
-      console.log(`${result.ok ? "PASS" : "FAIL"} ${result.id} ${result.name} | ${metrics}`);
-      for (const problem of result.problems) console.log(`     ${problem}`);
-    }
+    for (const result of await runner()) record(result);
   }
+  const cycleRounds = Number(options.cycles);
+  if (cycleRounds > 0) record(await resourceCycles(cycleRounds));
   for (const id of profiles) await api("DELETE", `/api/v1/agents/${id}`).catch(() => undefined);
-  await sleep(1500);
+  await sleep(SETTLED_MS);
   const end = processSample(daemonPid, { handles: true });
   const resources = {
     handlesBefore: baseline.handles,
@@ -959,7 +1038,13 @@ async function main() {
   return {
     machine: machine(),
     version,
-    parameters: { scenarios: selected, loads, kinds, profile: options.profile },
+    parameters: {
+      scenarios: selected,
+      loads,
+      kinds,
+      profile: options.profile,
+      cycles: Number(options.cycles),
+    },
     results,
     resources: { ...resources, ok: resourceProblems.length === 0, problems: resourceProblems },
   };
