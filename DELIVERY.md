@@ -1,260 +1,344 @@
-# Agent Bridge v0.2.1 — Delivery report
+# Agent Bridge v0.2.2 — Delivery report
 
-Release: **Agent Bridge v0.2.1 — Installation & Distribution**, built on v0.2.0 without changing its daemon, terminal engine or interface.
+Release: **Agent Bridge v0.2.2 — Installer Hardening**, built on v0.2.1 without changing the daemon, the terminal engine, the API or the interface. Only the four installer scripts, their tests, the workflows and the documentation changed; the Rust crates and the web package changed only their version number. After publication, one function of the daemon was fixed on `main` (`4ae95f5`) for a race that a daemon test exposed intermittently; it is not in the v0.2.2 binaries.
 
-## Summary
+## Executive summary
 
-v0.2.1 makes Agent Bridge installable with one command and no build tools:
+v0.2.1 installed and updated Agent Bridge with one command, but its installers and uninstallers did not coordinate: an uninstaller could remove the binary and its backup during an update, `install.sh` decided before taking its lock, leftovers were deleted by name, and a binary that printed its version but failed was accepted. v0.2.2 makes every installer and uninstaller operation on a directory one journaled transaction under one lock:
 
-```powershell
-irm https://raw.githubusercontent.com/OmegaMc1331/agent-bridge/main/install.ps1 | iex
-```
+- **One lock per install directory**, taken before anything is read, by the installers and the uninstallers alike, so different spellings of the directory meet at the same lock. On Linux and macOS it is held by whoever creates its owner file, an exclusive creation made by the shell: qualification showed that `mkdir`, the usual shell lock, is not exclusive on Ubuntu 25.10 and later (F-13). A lock is taken over only when its owner provably ended (process start time, machine, PID namespace, boot); otherwise it is reported and kept.
+- **A journal** records each binary replacement (files, SHA-256 of the previous and new binaries, phase). Any interrupted installation, update or rollback is finished or undone by the next installer or uninstaller, under the lock. A file is removed only when the journal names it and its contents match.
+- **Decisions are made under the lock**: the installed version, the version comparison and the running check are read after it is taken.
+- **The binary is checked by exit code and output**, before, after staging and after the replacement.
+- **`PATH` changes take turns** through a per-user lock (startup files) or a named mutex (the Windows user `PATH`).
+- **Interruptions are tested for real**: `Ctrl+C` on Windows PowerShell 5.1 and PowerShell 7, `SIGINT`, `SIGTERM`, `SIGHUP` and `SIGKILL` on Linux and macOS, at every step.
+- **Release provenance**: each archive and `SHA256SUMS` carries a GitHub build provenance attestation, verified after publication by the release workflow; the installers still require the SHA-256 check and need no GitHub CLI.
+- **Native macOS Intel qualification**: the macOS Intel build runs on an Intel Mac runner before publication, and the installer suites run there.
 
-```sh
-curl -fsSL https://raw.githubusercontent.com/OmegaMc1331/agent-bridge/main/install.sh | sh
-```
+**Result.** v0.2.2 was qualified on `b9a4513` (CI run [47450560851](https://github.com/OmegaMc1331/agent-bridge/actions/runs/47450560851) and the qualification jobs of release run [47453659885](https://github.com/OmegaMc1331/agent-bridge/actions/runs/47453659885), all green), tagged, and published on 2026-12-05 with five archives, `SHA256SUMS` and their attestations. One check after publication failed: on `macos-15-intel` the published uninstaller left a `PATH` line, because the installer, run a second time with its output piped into `grep -q`, had left its startup-file lock behind (F-15, caused by how bash 3.2 handles a failed write). The archives are not affected. The scripts that the one-line commands download from `main` were fixed in `949c585`; the failed check, run again against them, passed, and the published check, now run with `~/.local/bin` removed from `PATH` on every runner, passed on all five (run [47458759863](https://github.com/OmegaMc1331/agent-bridge/actions/runs/47458759863)). Every critical criterion is PASS; the decision is in [GO/NO-GO](#gono-go).
 
-The installers pick the archive for the system from the latest stable GitHub release (or a version you name), verify it against that release's `SHA256SUMS`, check its contents and run the new binary before installing it into a user directory, keep the previous binary until the new one has started, and add the directory to `PATH` once. They update by being run again, never downgrade without an explicit request, refuse to touch a running Agent Bridge, and never read or change user data. Two uninstallers remove only what the installers created.
+## Baseline
 
-At the tag, the Rust crates are unchanged apart from the version number (a daemon test was fixed on `main` afterwards). The only interface change since v0.2.0 is the workspace save fix made on `main` after that release (see the changelog).
-
-**Result:** v0.2.1 is published at <https://github.com/OmegaMc1331/agent-bridge/releases/tag/v0.2.1> and the one-line commands install it. 19 criteria pass and 2 are partial, none of them critical: AC-03 (the macOS Intel archive and Rosetta were only selected, never run) and AC-15 (Ctrl+C cleanup is not tested on Windows). No integrity, binary replacement, data or running-daemon criterion failed. The first tag run stopped before publishing because of a fault in the new release workflow; with the user's approval the unpublished `v0.2.1` tag was moved to the fixed commit (see [Release](#release)).
-
-## Architecture
-
-| Piece | Role |
+| Item | Value |
 |---|---|
-| `install.sh` | POSIX `sh` installer for Linux and macOS (dash, bash, ksh, BusyBox, zsh in `sh` mode). Needs `curl`, `tar`, `gzip` and `sha256sum` or `shasum`. |
-| `install.ps1` | Windows installer for Windows PowerShell 5.1 and PowerShell 7, runnable through `irm \| iex`, as a script block with parameters, or as a file. Uses .NET `HttpClient` with the system proxy, and `System.IO.Compression` for the zip. |
-| `uninstall.sh`, `uninstall.ps1` | Remove the binary, leftovers of an interrupted installation and the `PATH` change the installer recorded; keep the data directory. |
-| `scripts/package-release.sh` | Builds a release archive (one folder with the binary, `README.md`, `CHANGELOG.md`, `LICENSE`). Used by the release workflow and by CI to package the candidate, so CI tests archives of the published layout. |
-| `scripts/fetch-release.sh` | Downloads and verifies a published release archive (CI uses v0.2.0 for the update tests). |
-| `tests/installers/` | A local GitHub stand-in (`server.mjs`), archive writers (`archives.mjs`), stub binaries and real-release loading (`fixtures.mjs`), the harness (`harness.mjs`), the 40 tests (`installers.test.mjs`), the multi-shell runner (`run.sh`) and the post-publication checks (`public.sh`, `public.ps1`). |
+| v0.2.0 | `a5e4d27` |
+| v0.2.1 | `cb79942` (release run [46673673094](https://github.com/OmegaMc1331/agent-bridge/actions/runs/46673673094)) |
+| `main` at the start | `c78179f` (CI run [46691231072](https://github.com/OmegaMc1331/agent-bridge/actions/runs/46691231072), green) |
+| Scripts audited | `install.sh`, `uninstall.sh`, `install.ps1`, `uninstall.ps1` at `c78179f` |
+| Work branch | `v0.2.2`, from `c78179f`; `6063f8b` (the daemon test fix made after v0.2.1) is part of its history |
 
-Installation flow (both installers):
+The v0.2.2 test suites were also run against the `c78179f` scripts (`INSTALLER_SCRIPT_DIR`) to tell real faults from test mistakes; see [docs/v0.2.2-audit.md](docs/v0.2.2-audit.md).
 
-1. Validate every option (SemVer version, absolute directory, flag values) before any network access.
-2. Detect the system and processor: `uname`, `sysctl` (Rosetta), `sw_vers`, glibc through `getconf`/`ldd`; on Windows `PROCESSOR_ARCHITEW6432`, the registry, then `PROCESSOR_ARCHITECTURE`. Refuse Windows on ARM64 and 32-bit Windows, musl, glibc older than 2.35, macOS older than 11 and other systems, before downloading anything.
-3. Read `releases/latest` (or `releases/tags/<tag>`) from `api.github.com`. Drafts and pre-releases are never chosen as latest. On a rate limit (403 with `x-ratelimit-remaining: 0`, or 429) fall back to the `github.com/.../releases/latest` redirect. The tag is checked against SemVer; the archive name is built from the tag and the target, never taken from the response.
-4. Compare with the installed version (`agent-bridge --version`) by SemVer precedence: same version → nothing to do; newer installed → refuse unless `--allow-downgrade` is given or the user answers yes at the prompt (never without a terminal).
-5. Refuse while Agent Bridge runs (`agent-bridge status --json` with the user's `AGENT_BRIDGE_HOME`, plus a process check for the installed binary).
-6. Take a lock file in the install directory (a stale lock whose process no longer exists is taken over).
-7. Download `SHA256SUMS` and the archive from `github.com/OmegaMc1331/agent-bridge/releases/download/<tag>/` over HTTPS (TLS 1.2+, `--proto =https`, no redirect to HTTP) into a private temporary directory.
-8. Require exactly one well-formed line for the archive in `SHA256SUMS`, and a matching SHA-256.
-9. List the archive; refuse absolute paths, `..`, links, special files, entries outside the expected folder, or a missing binary; extract only the binary.
-10. Run the extracted binary's `--version` and require the expected version.
-11. Copy it next to the installed binary under a temporary name, move the old binary to a backup, move the new one in place, run `--version` on it; on failure put the backup back. Remove the backup and the lock.
-12. Add the directory to `PATH` if needed (Windows: user `PATH` in `HKCU\Environment`, value kind kept, `WM_SETTINGCHANGE` broadcast, entry recorded under `HKCU\Software\AgentBridge\Installer`; Unix: one marked line in the startup file of the user's shell), print how to start, and exit.
+## Findings
 
-## Commands and options
+The brief listed F-01 to F-07; the audit added F-08 to F-12, qualification found F-13 and F-14, and the checks after publication found F-15. Each was reproduced, confirmed by reading the code, or refuted before it was fixed.
 
-| `install.sh` | `install.ps1` | Environment variable |
+| ID | Finding | Reproduction | Root cause | Fix | Evidence | Limitations |
+|---|---|---|---|---|---|---|
+| F-01 | Install and uninstall at the same time | **Reproduced** on both systems: an uninstaller run during a v0.2.1 update removed the binary and its backup; the update then reported success with no binary left | Only the installers took a lock; the uninstallers deleted `.old`/`.new` whatever their state | One lock for every operation, inside the install directory, taken before anything is read; the uninstallers recover under it | TC-02, TC-03, TC-10 (the baseline fails TC-02) | A copy of the v0.2.1 uninstaller kept by a user still takes no lock |
+| F-02 | `install.sh` decides before its lock | **Reproduced** for `install.sh` (a silent downgrade 0.3.0 → 0.2.1 reported as an update); **refuted** for `install.ps1` (it locked first) | Version read, compared and running check made before the lock | Lock, recover, then read and decide; running check under the lock | TC-04 (the baseline `install.sh` fails it) | Release metadata is still read before the lock; the decision is made after, from state read under it |
+| F-03 | Interrupted Windows installation not fully recoverable | **Confirmed by code**; the consequence reproduced through F-04 | The backup was restored only when the binary was missing, unchecked, and otherwise deleted | Journaled transaction; `Ctrl+C` and forced termination tested at every step on PS 5.1 and PS 7 | `interrupt.test.mjs`, R05–R08, R11, R20 | — |
+| F-04 | `.old`/`.new` deleted without knowing their role | **Reproduced** on both systems: the only working copy deleted, a failing binary installed and reported as installed | Leftovers identified by name and removed on every run | Removal only when the journal names the file and the binary in place has the expected SHA-256; a v0.2.1 backup is put back only when the binary is missing and the backup reports a version; anything else is kept and listed | R13, R14 | Files that neither the journal nor a v0.2.1 layout explain are kept, so they may need removing by hand |
+| F-05 | No provenance for release archives | **Confirmed** (absent) | — | `actions/attest-build-provenance` in the publish job (after qualification), `id-token: write` and `attestations: write` for that job only; a job verifies every asset with `gh attestation verify` after publication | Each of the five archives and `SHA256SUMS` has a GitHub build provenance attestation (SLSA v1), created by the publish job of release run [47453659885](https://github.com/OmegaMc1331/agent-bridge/actions/runs/47453659885), verified after publication by its job "Verify the published archives and their provenance" and locally with `gh attestation verify` (signer workflow `release.yml@refs/tags/v0.2.2`, source commit `b9a4513`). | An attestation says where and how an archive was built; it is not a code signature or a notarization |
+| F-06 | macOS Intel binary never run | **Confirmed** | Cross-compiled with `smoke: false`, selection tested only by simulation | The release runs it on `macos-15-intel` (checked to be x86-64 and not translated), with the installer suites; CI builds it natively there | Release run [47453659885](https://github.com/OmegaMc1331/agent-bridge/actions/runs/47453659885): "Run the macOS Intel build on an Intel Mac" passed on `macos-15-intel` (`uname -m` is `x86_64`, not translated, Intel Core i7-8700B) and "Installers on x86_64-apple-darwin" passed (every installer suite with each shell, the real v0.2.0 and v0.2.1 Intel archives). CI run [47450560851](https://github.com/OmegaMc1331/agent-bridge/actions/runs/47450560851) built the binary natively there and ran the installer suites: 113 passed, 0 failed, 10 skipped with each shell. | GitHub's Intel runners are virtual machines on Intel hardware; no physical Mac was used |
+| F-07 | Four scripts share logic without a check | **Confirmed** | Standalone scripts by design | `contract.test.mjs` requires the shared functions of each pair to be identical, checks names and the documentation link in all four, and that none sources a file or needs a toolchain | `contract.test.mjs` | No generator: `uninstall.sh` and `install.sh` stay hand-maintained, checked by the contract test |
+| F-08 | A binary that exits with an error is accepted | **Reproduced** on both systems | Only the output was checked | Exit code 0 and the exact `agent-bridge <version>` line, at each check | R09 (the baseline fails it) | — |
+| F-09 | Lock owner judged by `kill -0` alone | **Confirmed by code** | A process number is not an identity (`EPERM`, reuse) | Owner record with start time, machine, PID namespace and boot; only a provably ended owner is taken over | TC-07, TC-08 | Start times are known to the second on macOS and to the clock tick on Linux: a number reused within that time keeps the lock held (the installer refuses, never takes over) |
+| F-10 | Concurrent `PATH` changes can lose an update | **Confirmed by code**; not reproduced | Read-modify-write without coordination | Per-user lock for startup files, named mutex for the user `PATH` | TC-06 | — |
+| F-11 | Interrupted PowerShell installer exits 0 | **Reproduced** | PowerShell drops an `exit` from a `finally` while stopping a `[CmdletBinding()]` script | The interruption is recorded and the outermost `finally` exits 130 | Interruption suite (the baseline: `0 !== 130`) | Through `irm \| iex`, `$LASTEXITCODE` is set to 130 instead, checked by reading the code |
+| F-12 | Duplicate or mistyped release metadata | **Theoretical**; fails safe with the real API | First match taken; `[bool]"false"` is true | Each key required once with its type | `installers.test.mjs` metadata tests | — |
+| F-13 | `mkdir` is not exclusive on Ubuntu 25.10 and later | **Reproduced** on the `ubuntu-26.04` runner: two `mkdir d` at once both succeeded in 149 of 400 tries (uutils coreutils 0.10.0), none of 400 with GNU coreutils or on macOS; TC-01 alone failed 132 of 200 times with bash and 57 with dash, with colliding transactions (a damaged journal, a backup that could not be put back) | The lock relied on the `mkdir` utility, whose uutils implementation checks for the directory and then creates it | The lock is held by whoever creates its `owner` file with `set -C` (`O_EXCL`, made by the shell); a takeover uses a `set -C` marker and renames its record | TC-01 alone 200 times per shell (dash, bash, ksh, BusyBox, zsh) on Ubuntu 26.04: 0 failures | v0.2.1 has the same fault; a v0.2.1 installer still uses `mkdir` alone |
+| F-14 | With zsh 5.8 as `sh`, an interruption can end with an unrelated error and exit code 1 | **Reproduced** in the release workflow on Ubuntu 22.04 (zsh 5.8.1): `SIGINT` while reading the release, during the last running check, or while the uninstaller checks the binary ended with `could not reach GitHub` / `could not tell whether Agent Bridge is running` and exit 1 instead of 130 (all three in two release runs); zsh 5.9 and the other shells passed | A trace and small scripts on Ubuntu 22.04 and 24.04: the trap runs in the shell itself, and in zsh 5.8 its `exit 130`, when it interrupts a function, takes effect only when that function returns; the rest of the function called `die`, whose `exit 1` replaced the pending 130 | The traps call `on_signal`, which records the status before exiting; `die` exits with a recorded status instead of reporting an error | The three tests on Ubuntu 22.04 x64 and ARM64 in the release qualification | With zsh 5.8, the rest of the interrupted function still runs before the script stops; v0.2.1 has the same code |
+| F-15 | A startup-file lock left behind when the installer's output is no longer read | **Reproduced** after publication: the published check on `macos-15-intel` failed, then the lock was left on every traced `macos-15-intel` and `macos-latest` runner, its record starting with "Updating PATH... " | With `SIGPIPE` ignored, a failed `printf` in bash 3.2 (macOS `/bin/sh`) keeps its text and writes it with the shell's next output, here the lock record, so `drop_lock` no longer found `pid=<its process>` and left the lock | The output helpers check each write; after a failed one, standard output goes to `/dev/null` (`949c585`) | A new test (output read only up to the first line, `SIGPIPE` ignored) fails with the v0.2.2 scripts and passes in every shell; the published check passed on the five runners with the startup files changed (run [47458759863](https://github.com/OmegaMc1331/agent-bridge/actions/runs/47458759863)) | The v0.2.2 archives do not contain the scripts; the tag keeps the unfixed scripts, `main` has the fix |
+
+## Transaction model
+
+Full description: [docs/installer-transactions.md](docs/installer-transactions.md).
+
+| State | What happens | On failure |
 |---|---|---|
-| `--version <v>` | `-Version <v>` | `AGENT_BRIDGE_INSTALL_VERSION` |
-| `--install-dir <dir>` | `-InstallDir <dir>` | `AGENT_BRIDGE_INSTALL_DIR` |
-| `--no-modify-path` | `-NoModifyPath` | `AGENT_BRIDGE_INSTALL_NO_MODIFY_PATH=1` |
-| `--allow-downgrade` | `-AllowDowngrade` | `AGENT_BRIDGE_INSTALL_ALLOW_DOWNGRADE=1` |
-| `--non-interactive` | `-NonInteractive` | `AGENT_BRIDGE_INSTALL_NON_INTERACTIVE=1` |
-| `--verbose` | `-Verbose` | `AGENT_BRIDGE_INSTALL_VERBOSE=1` |
-| `--help` | `-Help` | |
+| Idle | Lock taken; an earlier interrupted operation recovered; installed version read (exit code 0 and a valid version); decision made; Agent Bridge must not run | Stops; nothing changed |
+| Downloaded | Archive and `SHA256SUMS` downloaded into a private temporary directory | Stops; temporary directory removed |
+| Verified | SHA-256 must match; archive layout checked; the binary must print `agent-bridge <version>` with exit code 0 | Stops; nothing changed |
+| Preparing | Journal written, phase `prepared` | Stops; nothing changed |
+| Staged | New binary copied next to the old one, its SHA-256 checked, run from there | Rolled back |
+| BackupCreated | Linux and macOS: old binary copied to its backup name and checked | Rolled back |
+| Replacing | Running check again; one `rename` on Linux and macOS, two on Windows | Rolled back |
+| Validating | Installed binary: exact output, exit code 0, expected SHA-256 | Rolled back, previous binary restored |
+| Committed | Journal phase `committed`; backup then journal removed (a Windows backup still running is kept with the journal for the next run) | — |
+| RollingBack | Recovery of its own transaction | RecoveryRequired |
+| RecoveryRequired | Journal and backup kept; message with a link to manual recovery; the next run retries first | — |
 
-Exit codes: `0` installed, updated or nothing to do; `1` failure (nothing changed, or the previous binary was put back); `2` invalid option; `130`/`143`/`129` interrupted (`install.sh`). Under `irm | iex`, `install.ps1` sets `$LASTEXITCODE` instead of exiting, so the PowerShell window stays open.
+Atomicity is claimed only where it exists: the Linux and macOS replacement is one `rename`, the journal is replaced by `rename`; the Windows replacement is two renames, and the transaction as a whole is journaled and recoverable, **not atomic**. No disk flush is made; recovery compares SHA-256 values and refuses when they do not match the journal.
 
-Uninstall:
+The daemon race: Agent Bridge does not take the installer lock, so it can be started between the last running check and the replacement. The installers never stop or restart it. A start during preparation makes the update stop and restore the previous binary; a start after the last check keeps running the previous version, and the installer says so and prints the stop command. Closing the window would need the daemon to take the lock, a change v0.2.2 does not make, so the window remains, also when updating from older versions.
 
-```powershell
-irm https://raw.githubusercontent.com/OmegaMc1331/agent-bridge/main/uninstall.ps1 | iex
-```
+## Concurrency, recovery and interruption results
 
-```sh
-curl -fsSL https://raw.githubusercontent.com/OmegaMc1331/agent-bridge/main/uninstall.sh | sh
-```
+Each test holds a real installer or uninstaller at a chosen step with stub binaries that wait on a barrier file, then starts the competing operation. They ran in CI and the release workflow on every platform in [Platform qualification](#platform-qualification), with each POSIX shell on Linux and macOS.
 
-## Directories
+| ID | Scenario | Result |
+|---|---|---|
+| TC-01 | install against install; two updates started together | PASS: the second stops before reading anything and the directory is unchanged; two updates started together end with one complete installation. Before the F-13 fix this failed on Ubuntu 26.04 (see below); after it, the test run alone 200 times with each of dash, bash, ksh, BusyBox `sh` and zsh on Ubuntu 26.04 failed 0 times (run [46759957229](https://github.com/OmegaMc1331/agent-bridge/actions/runs/46759957229)), against 132 of 200 with bash and 57 of 200 with dash before. |
+| TC-02 | install against uninstall; uninstall against uninstall | PASS: the uninstaller stops with the installation staged or replaced and changes no file; the second uninstaller stops |
+| TC-03 | update against uninstall | PASS: the backup is byte for byte unchanged; the update finishes |
+| TC-04 | stale decision | PASS: the installed version is read again under the lock; an explicit older version asks again; an installer that has read the version keeps the lock until it acts |
+| TC-05 | path aliases | PASS: `//`, `/./`, `/../`, a symbolic link, and on Windows letter case, `/`, a trailing `\`, `..`, a junction, all meet the same lock (directory named `Agent Bridge ünïcødé`) |
+| TC-06 | shared `PATH` | PASS: every line of `.bashrc` and, on Windows in CI, every entry of the user `PATH` survives two installations and an uninstallation |
+| TC-07 | stale lock | PASS: a lock of an ended process, or of a reused process number, is taken over; a Windows lock file left behind does not block |
+| TC-08 | unknown owner | PASS: a held lock is never removed; damaged, foreign, recordless and startup-file locks of unknown owner are reported and kept; a v0.2.1 lock is respected while its process runs |
+| TC-09 | daemon start race | PASS: a start during preparation stops the update and restores the binary; a start after the last check is reported, not stopped; on Windows the backup still running is kept with the journal and removed by the next run |
+| TC-10 | recovery against uninstall and install | PASS: an uninstaller or installer during a recovery stops without touching the only copy; an uninstaller after a killed installer recovers first, then uninstalls |
 
-| | Windows | Linux | macOS |
-|---|---|---|---|
-| Binary | `%LOCALAPPDATA%\AgentBridge\bin\agent-bridge.exe` | `~/.local/bin/agent-bridge` | `~/.local/bin/agent-bridge` |
-| Data (never touched by the scripts) | `%LOCALAPPDATA%\AgentBridge` | `~/.local/share/agent-bridge` | `~/Library/Application Support/AgentBridge` |
-| `PATH` | user `PATH` | `~/.bashrc`, `~/.bash_profile`, `~/.zshrc`, `~/.config/fish/conf.d/agent-bridge.fish` or `~/.profile`, by shell | same |
+| ID | Recovery scenario | Result |
+|---|---|---|
+| R01–R04 | Interrupted before or during the download, after it, after the checksum | PASS (`interrupt.test.mjs`: nothing changed, temporary directory removed) |
+| R05 | After staging | PASS: undone, then done again |
+| R06 | After the backup | PASS: previous binary kept or restored |
+| R07 | During the replacement | PASS: backup put back |
+| R08 | After the replacement | PASS: restored before validation; kept once committed; a first installation removed |
+| R09 | Validation fails | PASS: a binary that prints its version but exits with an error is never installed |
+| R10 | The restore fails | PASS: the backup is kept with its journal (read-only directory; held open on Windows); the next run restores it |
+| R11 | Interrupted during rollback | PASS: the rollback is finished |
+| R12 | Interrupted installation found by the uninstaller | PASS: recovered first, then uninstalled |
+| R13 | Unexpected files | PASS: kept and listed; an unfinished journal file is discarded |
+| R14 | The backup is the only good copy | PASS: restored; kept when the binary is damaged; nothing changed when files or journal do not match |
+| R15 | Stale lock | PASS (TC-07, TC-08) |
+| R16 | Permissions | PASS: the uninstaller refuses a directory it cannot write and keeps the binary |
+| R17 | Full disk | PASS on Linux (2 MB tmpfs in CI): the previous binary stays |
+| R18 | Binary held open on Windows | PASS: not replaced, not removed |
+| R19 | `PATH` cannot be changed | PASS: the binary stays installed; the installer says what to add |
+| R20 | Interrupted twice | PASS: the next run finishes the recovery |
 
-Temporary files during an installation: a private directory under the system temporary directory (removed on exit, and after Ctrl+C, which is tested on Linux and macOS), and in the install directory `.agent-bridge-install.lock`, the new binary under a temporary name and the backup of the old one (removed at the end).
+Interruptions (`interrupt.test.mjs`) at each of seven steps (reading the release, downloading the archive, downloading the checksums, checking the binary, staging, the last running check, validating the replaced binary) and during the uninstaller's check:
+
+| Interruption | Where | Result |
+|---|---|---|
+| `Ctrl+C` | Windows PowerShell 5.1 and PowerShell 7 (real console, `windows-latest`) | PASS: previous installation untouched, exit code 130, nothing left behind, next run succeeds |
+| `SIGINT`, `SIGTERM`, `SIGHUP` | Linux x64, Linux ARM64, macOS Apple silicon, macOS Intel, every shell | PASS: same, exit codes 130, 143, 129 |
+| Forced termination (`SIGKILL`, `Stop-Process`) | All of the above | PASS: binary, backup and journal as expected for the step; the next run recovers; no lock left that blocks it |
 
 ## Acceptance criteria
 
-The v0.2.1 brief's AC-01 to AC-21 table could not be recovered word for word when this report was written, so the criteria below restate them from the brief's requirements, in the brief's order. "Executed" means a test ran and passed on the named system; "implemented" means the code exists but was not run there.
-
-Criteria about integrity, binary replacement, user data and a running daemon are marked **critical**: a failure there blocks a stable release. Test names refer to `tests/installers/installers.test.mjs`.
+Criteria are quoted from the brief. All are critical except AC-22 and AC-23. Test names refer to `tests/installers/`.
 
 | ID | Criterion | Status | Evidence |
 |---|---|---|---|
-| AC-01 | One command installs Agent Bridge on Windows (Windows PowerShell 5.1 and PowerShell 7) without Rust, Node.js, a clone or administrator rights, and `agent-bridge` works afterwards | PASS | "installs the latest release with a verified checksum", "works through irm \| iex and a script block", "installs the release candidate, which starts and stops" on PS 5.1 and 7 in CI and the release workflow; after publication, `tests/installers/public.ps1` ran `irm \| iex` from the Raw URL against the published release on `windows-latest` under Windows PowerShell 5.1 and PowerShell 7 (installed 0.2.1, `agent-bridge` found in the same session, started, second run reported it installed, uninstaller refused while running, stopped, uninstalled, database kept, user `PATH` restored), and the same commands were run on the development machine with a scratch directory and no `PATH` change |
-| AC-02 | One command installs Agent Bridge on Linux and macOS with any POSIX `sh`, and `agent-bridge` works afterwards | PASS | The same tests with dash, bash, ksh, BusyBox and zsh on Linux, and with `sh`, dash, bash, ksh and zsh on macOS; after publication, `tests/installers/public.sh` ran `curl \| sh` from the Raw URL against the published release on Ubuntu 26.04 x64, Ubuntu 24.04 ARM64 and macOS 26 on Apple silicon (installed 0.2.1, found by a new interactive shell, started, second run reported it installed, uninstaller refused while running, stopped, uninstalled, database kept, no startup-file line left) |
-| AC-03 | The five release targets are detected, including Rosetta | PARTIAL | "selects the archive for each supported platform" (all five targets and Rosetta, simulated `uname`, `sysctl`, `getconf`, `ldd`, `sw_vers`); installed and run for real on Windows x64, Linux x64, Linux ARM64 (release workflow) and macOS Apple silicon. **macOS Intel and Rosetta: selection only, never run on that hardware.** |
-| AC-04 | Unsupported systems are refused with a clear message before anything is downloaded; no Windows ARM64 | PASS | "refuses unsupported systems before downloading anything" (no request reaches the server), "refuses Windows on ARM64 and 32-bit Windows". The glibc and macOS minimums are in docs/installation.md and docs/platform-support.md. |
-| AC-05 | The latest stable release is used (no draft or pre-release), or the exact version asked for; archive and `SHA256SUMS` come from that release; no version written into the scripts; no binary from `main` | PASS | "installs a specific version, with or without the v prefix", "skips drafts and pre-releases unless a pre-release is asked for", "reports a release that does not exist", "reads pretty-printed release metadata" (a release body containing decoy `tag_name`, `draft` and asset names is not misread). Download addresses are built from the release tag only. |
-| AC-06 | HTTP errors, rate limits and interrupted downloads are reported; TLS is always verified and cannot be turned off | PASS | "reports HTTP errors from the API and the downloads", "falls back to github.com when the API rate limit is reached", "reports an interrupted download". TLS: by construction (`curl --proto =https --proto-redir =https --tlsv1.2`, .NET `HttpClient` with default certificate checks, no option touching either) and the post-publication runs over real HTTPS; no test uses an invalid certificate. The only non-HTTPS address accepted is the test server variable, limited to `127.0.0.1`/`localhost`. |
-| AC-07 | SHA-256 verification is mandatory; a missing, ambiguous, malformed or mismatched checksum is refused (**critical**) | PASS | "refuses a checksum that does not match", "refuses a missing, duplicated or malformed checksum"; nothing is installed in each case (`assertNothingInstalled`). There is no option to skip the check. |
-| AC-08 | A damaged archive, dangerous paths, links, a missing binary or a binary that does not run are refused (**critical**) | PASS | "refuses a damaged archive even when its checksum matches", "refuses archives with paths outside their folder, links or no binary" (absolute paths, `..`, symbolic and hard links, missing binary), "refuses a binary that does not run on this system". |
-| AC-09 | Windows: `%LOCALAPPDATA%\AgentBridge\bin`, user `PATH` only and without duplicates, current session updated, no administrator rights, no execution policy, Defender or SmartScreen change | PASS | "adds the directory to the user PATH once and removes it on uninstall" (CI, PS 5.1 and 7: the directory added once, the value kind `REG_EXPAND_SZ` and unexpanded entries kept, a second installation changes nothing, the uninstaller removes only its own entry and keeps one it did not add); the current session's `PATH` is checked by the post-publication script, which runs `agent-bridge` in the same PowerShell session right after `irm \| iex`; "refuses a directory it cannot write to, without asking for administrator rights". Nothing in the scripts calls `Set-ExecutionPolicy`, `Start-Process -Verb RunAs`, Defender or SmartScreen settings. |
-| AC-10 | Linux and macOS: `~/.local/bin` by default, `PATH` set up once per shell (bash, zsh, fish, `sh`) or the exact command printed, honest about the parent shell, no `sudo` | PASS | "adds the directory to PATH once, in the startup file of the user's shell" (a login shell then finds `agent-bridge`), "uses the startup file of zsh, fish or a POSIX shell", "updates a startup file through its symbolic link", "leaves startup files alone when PATH already has the directory or when asked to". A shell script cannot change the shell that runs it, so the installer says so and prints the `export PATH=…` command (`set -gx PATH …` for fish) for the current terminal. No `sudo` in the scripts. |
-| AC-11 | Options for version, directory, no `PATH` change, non-interactive, verbose and help; validated; no injection; no arbitrary URL | PASS | "prints help and rejects invalid options" (exit 2, no request made), "installs into a directory named …" (spaces, non-ASCII), "works through irm \| iex and a script block" (environment variables and parameters). No option takes a URL. |
-| AC-12 | Updates: same version does nothing, an older one is updated, a newer one is never downgraded implicitly; an explicit downgrade warns and needs authorization; SemVer comparison | PASS | "does not reinstall the version that is already installed" (no archive downloaded), "updates an older installation", "never downgrades without an explicit request and confirmation" (refused without a terminal, accepted with `--allow-downgrade`, warning about the database); SemVer precedence including pre-releases in both scripts. |
-| AC-13 | A running Agent Bridge is detected and never stopped, killed or replaced; the exact message is printed (**critical**) | PASS | "never replaces or stops a running Agent Bridge" (the real v0.2.1 binary running: installer and uninstaller refuse with "Agent Bridge is currently running. / Stop your active sessions and run: / agent-bridge stop / Then run the installer again.", the daemon still answers afterwards, the binary unchanged; the stop command is printed as `agent-bridge stop` when the directory is on `PATH`, otherwise with the binary's full path), "finds a running Agent Bridge started with another AGENT_BRIDGE_HOME and port" (found through the process list). |
-| AC-14 | Replacement is transactional: backup, atomic swap, check, rollback of the binary only (**critical**) | PASS | "puts the previous binary back when the new one fails after replacing it" (the old binary is back and runs, exit 1), "refuses to overwrite a file that is not Agent Bridge", "installs into a custom directory next to other programs" (other files untouched). |
-| AC-15 | Concurrent installations are locked out; an interruption leaves nothing behind | PARTIAL | "refuses a second installation into the same directory at the same time", "takes over a lock left by an installer that no longer runs", "cleans up when the installer is interrupted" (SIGINT to the process group during the download: exit 130, no binary, no lock, no temporary file). **On Windows, cleanup after Ctrl+C relies on `try/finally` and was not tested**; the lock was tested there. |
-| AC-16 | User data is kept across an update; the scripts never migrate the database (**critical**) | PASS | "updates the published v0.2.0 and keeps every piece of user data": real v0.2.0 started, a preference changed through its API, update to the v0.2.1 candidate, every data file byte-identical, v0.2.1 starts on it and reads the preference back. Passed on Windows (PS 5.1, PS 7), Linux and macOS. The scripts never open the data directory. |
-| AC-17 | The uninstaller removes only what the installer created, keeps data, refuses while Agent Bridge runs, and never deletes a custom directory recursively | PASS | "uninstalls, keeps user data and can install again", "installs into a custom directory next to other programs" (uninstall removes only `agent-bridge`), "refuses to overwrite a file that is not Agent Bridge" (the uninstaller refuses it too), the user `PATH` and startup-file tests (only the marked entries removed), and the two running-daemon tests. |
-| AC-18 | No telemetry, no secrets in output, nothing downloaded is evaluated, readable scripts; download-inspect-run and commit pinning documented; no signing claim | PASS | Code review of the four scripts (requests go only to GitHub; no `eval`/`Invoke-Expression`; metadata parsed, never executed); docs/installation.md "Trust model" and docs/security.md "Installers" state that checksums are not signatures and that the binaries are not signed or notarized. |
-| AC-19 | Every scenario of the brief is tested, on real Windows PowerShell 5.1 and PowerShell 7 and several POSIX shells; ShellCheck and PSScriptAnalyzer pass without arbitrarily disabled rules; local fixtures kept apart from real downloads | PASS | See [Test results](#test-results). Two analyzer rules are suppressed, each with a justification next to it: `PSAvoidUsingWriteHost` in the installer and uninstaller ("reports its progress to the person running it") and `PSAvoidUsingInvokeExpression` in `tests/installers/public.ps1` ("runs the documented one-line commands exactly as people do"). Fixture releases are produced in memory by `fixtures.mjs` and served on `127.0.0.1`; real archives are read only from `INSTALLER_CANDIDATE_DIR` and `INSTALLER_PREVIOUS_DIR`. |
-| AC-20 | CI runs the installer tests and keeps the v0.2.0 suites; the release workflow tests the candidate before publishing and the published release afterwards; no credentials | PASS | CI: `installer-lint` and `installers` jobs next to every v0.2.0 job (run 46627012826). Release: run [46673673094](https://github.com/OmegaMc1331/agent-bridge/actions/runs/46673673094) on the tag: five builds with a start-and-stop check of four of them, installer qualification of the built archives on Windows x64, Ubuntu 22.04 x64, Ubuntu 22.04 ARM64 and macOS 26 before the publish job, then the post-publication installs on Windows (PS 5.1 and 7), Linux x64, Linux ARM64 and macOS on Apple silicon. Tests use no token; the post-publication jobs download anonymously. |
-| AC-21 | v0.2.1 is published with its five archives and `SHA256SUMS`; the public commands install v0.2.1; English documentation; commits carry only the user's identity | PASS | Release published by the workflow on 2026-12-01 at 15:22 UTC, not a draft or pre-release, with the five archives and `SHA256SUMS` (all five verified after download, see [Release](#release)). `api.github.com/.../releases/latest` returns `v0.2.1`, and the installers run from the Raw URLs installed 0.2.1 (Windows (PS 5.1 and 7), Linux x64, Linux ARM64 and macOS on Apple silicon in the workflow, Windows 11 locally). Documentation is in English. Every commit since v0.2.0 has the configured identity and no trailer (see [Git audit](#git-audit)). |
+| AC-01 | Installers and uninstallers use a common exclusive locking contract. | PASS | All four scripts take `.agent-bridge-install.lock` in the install directory before reading anything; `contract.test.mjs` requires the lock, journal and recovery functions of `install.sh`/`uninstall.sh` and of `install.ps1`/`uninstall.ps1` to be identical and the names and documentation link to agree. Exclusivity: an `O_EXCL` owner file on Linux and macOS (F-13), a file opened without sharing on Windows. TC-01 run alone 200 times with each of five shells on Ubuntu 26.04: 0 failures (run [46759957229](https://github.com/OmegaMc1331/agent-bridge/actions/runs/46759957229)). |
+| AC-02 | Concurrent installation and uninstallation cannot corrupt the installation. | PASS | TC-02 holds an installation at each step and starts an uninstaller: it is refused and no file changes; TC-01 for two installations. Before the F-13 fix, two installations started together on Ubuntu 26.04 could both proceed (see F-13); the fixed lock passed TC-01 1,000 times out of 1,000 there (200 per shell). |
+| AC-03 | Concurrent update and uninstallation cannot destroy a transaction backup. | PASS | TC-03 (backup byte-identical while an uninstaller is refused), TC-10 (an uninstaller during a recovery never touches the only copy). |
+| AC-04 | Installation decisions are based on state revalidated under the lock. | PASS | TC-04, three tests: version read again under the lock, explicit older version asks again, the lock kept from reading to acting. The baseline `install.sh` fails it. |
+| AC-05 | Path aliases cannot bypass installation locking. | PASS | TC-05 on Linux, macOS and Windows (spellings listed above, directory name with spaces and non-ASCII letters). |
+| AC-06 | Stale locks are recovered safely without removing active locks. | PASS | TC-07 (ended owner, reused process number, Windows lock file left), TC-08 (held lock never removed; damaged, foreign, recordless, unknown startup-file locks reported and kept; v0.2.1 lock respected). Takeover renames a record under an exclusive `breaking` marker; the lock is never left without an owner. |
+| AC-07 | Failed binary replacement preserves a recoverable previous binary. | PASS | R07, R08, R09 (failing binary rolled back), R10, R17 (full disk), R18 (held open on Windows). |
+| AC-08 | Interrupted installation transactions can be recovered safely. | PASS | R05–R08, R11, R12, R20 and the forced-termination tests at every step on every platform: the next installer or uninstaller recovers under the lock. |
+| AC-09 | Failed rollback does not destroy the remaining recovery backup. | PASS | R10 (restore blocked by a read-only directory or, on Windows, by another program: backup and journal kept, next run restores), R14 (backup kept when the files do not match the journal). |
+| AC-10 | Windows PowerShell 5.1 interruption scenarios are tested. | PASS | Real `Ctrl+C` in a console at seven steps and in the uninstaller, plus forced termination at each step, on `windows-latest` with Windows PowerShell 5.1 (CI and release workflow). |
+| AC-11 | PowerShell 7 interruption scenarios are tested. | PASS | The same tests with PowerShell 7. |
+| AC-12 | Unix interruption and recovery scenarios are tested. | PASS | `SIGINT`, `SIGTERM`, `SIGHUP` and `SIGKILL` at each step, then a second run, on Linux x64 (Ubuntu 26.04 in CI, 22.04 in the release), Linux ARM64 (Ubuntu 24.04 in CI, 22.04 in the release), macOS Apple silicon and macOS Intel, with each shell. The release runners' zsh 5.8 exposed F-14 (exit code 1 after `SIGINT`), fixed in `f0dac74`. |
+| AC-13 | Installers never silently stop or kill Agent Bridge sessions. | PASS | The scripts contain no call that stops, kills or restarts Agent Bridge; "never replaces or stops a running Agent Bridge" (the real binary running: installer and uninstaller refuse, the daemon still answers); TC-09. |
+| AC-14 | Daemon startup races are mitigated and remaining limitations are documented. | PASS | Two running checks, the second just before the replacement; TC-09 (three tests); the remaining window is documented in docs/installer-transactions.md and docs/v0.2.2-audit.md, including updates from older versions. The daemon was not changed. |
+| AC-15 | User data remains intact during installation, update, rollback and uninstall. | PASS | `upgrade.test.mjs` fingerprints the data directory of real v0.2.0 and v0.2.1 installations through update, reinstallation, downgrade and uninstallation; the interruption tests compare it after each interruption. The scripts never open it. |
+| AC-16 | Concurrent PATH modifications do not lose existing user entries. | PASS | TC-06: startup files on Linux and macOS; the real user `PATH` on Windows in CI (`INSTALLER_TEST_USER_PATH=1`), unexpanded entries and the value kind kept. |
+| AC-17 | SHA-256 verification remains mandatory. | PASS | "refuses a checksum that does not match", "refuses a missing, duplicated or malformed checksum"; no option skips the check. |
+| AC-18 | Unsafe archive entries and invalid metadata are rejected safely. | PASS | Archive tests (absolute paths, `..`, symbolic and hard links, special files, missing binary) and metadata tests (duplicated or mistyped `tag_name`, `draft`, `prerelease`; invalid SemVer). |
+| AC-19 | Real upgrades from v0.2.0 and v0.2.1 are tested. | PASS | `upgrade.test.mjs` with the published v0.2.0 and v0.2.1 archives updated to the candidate, then reinstalled, implicitly downgraded (refused), explicitly downgraded and uninstalled, on Windows (PS 5.1 and 7), Linux x64, Linux ARM64, macOS Apple silicon and macOS Intel. Passed in CI run [47450560851](https://github.com/OmegaMc1331/agent-bridge/actions/runs/47450560851) and in the qualification jobs of release run [47453659885](https://github.com/OmegaMc1331/agent-bridge/actions/runs/47453659885). |
+| AC-20 | The public one-line installation commands remain functional. | PASS | After publication, release run [47453659885](https://github.com/OmegaMc1331/agent-bridge/actions/runs/47453659885) ran the documented commands (`curl -fsSL .../install.sh | sh`, `irm .../install.ps1 | iex` and the uninstallers) on `windows-latest` (Windows PowerShell 5.1 and PowerShell 7), `ubuntu-latest`, `ubuntu-24.04-arm`, `macos-latest` and `macos-15-intel`. The check on `macos-15-intel` failed (F-15). The fix (`949c585`) is on `main`, where the commands download the scripts from; that job, run again (attempt 2), passed. With `~/.local/bin` removed from `PATH`, so that the startup files are changed and restored, the check passed on all five runners (run [47458759863](https://github.com/OmegaMc1331/agent-bridge/actions/runs/47458759863)). Locally on Windows 11, `irm | iex` with Windows PowerShell 5.1 into a scratch directory passed install, checksum, version, second run and uninstall, leaving the user `PATH` and the registry unchanged. |
+| AC-21 | All valid product regression suites pass. | PASS | See [Regression results](#regression-results). Every suite passed on the released commit. After publication, one daemon test failed intermittently, because of a race in the daemon present since v0.2.1. It was fixed on `main` in `4ae95f5` and shown by 240 runs under load (34 failures before the fix, 0 after); CI on the fix: every Rust suite passed. Two other jobs failed intermittently, unrelated to the changes made after publication and with causes not found: an end-to-end test on Windows, first seen before v0.2.1, and the test stub on macOS (see [Regression results](#regression-results)). |
+| AC-22 | Native macOS Intel qualification is completed or accurately documented as unavailable. | PASS | Release run [47453659885](https://github.com/OmegaMc1331/agent-bridge/actions/runs/47453659885): "Run the macOS Intel build on an Intel Mac" passed on `macos-15-intel` (`uname -m` is `x86_64`, not translated, Intel Core i7-8700B) and "Installers on x86_64-apple-darwin" passed (every installer suite with each shell, the real v0.2.0 and v0.2.1 Intel archives). CI run [47450560851](https://github.com/OmegaMc1331/agent-bridge/actions/runs/47450560851) built the binary natively there and ran the installer suites: 113 passed, 0 failed, 10 skipped with each shell. |
+| AC-23 | Artifact provenance attestations are implemented or their blocker is documented. | PASS | Each of the five archives and `SHA256SUMS` has a GitHub build provenance attestation (SLSA v1), created by the publish job of release run [47453659885](https://github.com/OmegaMc1331/agent-bridge/actions/runs/47453659885), verified after publication by its job "Verify the published archives and their provenance" and locally with `gh attestation verify` (signer workflow `release.yml@refs/tags/v0.2.2`, source commit `b9a4513`). |
+| AC-24 | Installer scripts remain autonomous and require no build toolchain. | PASS | "the scripts run on their own, without other scripts or a build toolchain" (`contract.test.mjs`): no sourcing, no Python, Node.js, Rust or Cargo; `uninstall.sh` duplicates the shared functions instead of loading them. |
+| AC-25 | All new commits comply with the requested Git attribution rules. | PASS | See [Git audit](#git-audit). |
+| AC-26 | Release artifacts, checksums and public installation commands are verified. | PASS | See [Release](#release). |
+| AC-27 | Documentation accurately describes transactional guarantees and limitations. | PASS | docs/installer-transactions.md (states, journal, what is and is not atomic, locks, recovery, manual recovery, daemon race), docs/v0.2.2-audit.md, docs/installation.md, docs/security.md, docs/testing.md, docs/platform-support.md, README and CHANGELOG; the false `mkdir` claim found during qualification was corrected, and the zsh 5.8 behaviour (F-14) is described with its remaining limit. |
 
-## Test results
+## Platform qualification
 
-CI run [46627012826](https://github.com/OmegaMc1331/agent-bridge/actions/runs/46627012826) on `fa43a78`: all 16 jobs passed. The tagged commit `cb79942` differs from `fa43a78` only in the release workflow (see [Release](#release)). Attempt 2 only re-ran `End-to-end (macos-latest)`, which GitHub had cancelled before it started ("The job was not acquired by Runner of type hosted even after multiple attempts"); it passed.
+*Native* means run on a processor of that architecture; *emulated* means run through Rosetta; *simulated* means the installer is made to believe it runs on another system (replaced `uname`, `sysctl`), without running the binary; *cross-compiled* means built on another architecture.
+
+| Platform | Binary | Installer qualification |
+|---|---|---|
+| Windows x64 (`windows-latest`) | Built and run natively | Windows PowerShell 5.1 and PowerShell 7: every suite, real `Ctrl+C`, the real user `PATH`, real v0.2.0 and v0.2.1 upgrades. `install.sh` under Git Bash with Linux simulated. |
+| Linux x64 (`ubuntu-latest`, Ubuntu 26.04, uutils coreutils, zsh 5.9; release: `ubuntu-22.04`, zsh 5.8) | Built and run natively | `sh` (dash), bash, ksh, BusyBox `sh`, zsh in `sh` mode; signals; full disk on a 2 MB tmpfs; real upgrades. |
+| Linux ARM64 (`ubuntu-24.04-arm` in CI, `ubuntu-22.04-arm` in the release, GNU coreutils) | Built and run natively | Same shells and tests. |
+| macOS Apple silicon (`macos-latest`) | Built and run natively | `/bin/sh`, bash, dash, ksh, zsh in `sh` mode; real upgrades; and `install.sh` run by a `/bin/sh` emulated under Rosetta, which must still choose the Apple silicon archive (the stand-in release offers only that one). |
+| macOS Intel (`macos-15-intel`) | Release build cross-compiled on Apple silicon and run natively on the Intel runner (checked: `uname -m` is `x86_64`, `sysctl.proc_translated` is not 1, the processor brand is Intel); CI also builds it natively there | Every installer suite natively, with the Intel candidate and the real v0.2.0 and v0.2.1 Intel archives; after publication, the published release was installed and uninstalled there with the one-line commands (the first check failed on F-15; it passed after the fix). |
+
+The Rust and end-to-end suites run on Windows, Linux x64 and macOS Apple silicon; they were not run on Linux ARM64 or macOS Intel. Real-agent runs and performance figures remain Windows-only, as in v0.2.1. GitHub's macOS Intel runners are virtual machines on Intel hardware; no physical Intel Mac was used.
+
+## Regression results
+
+On `b9a4513`, the released commit: CI run [47450560851](https://github.com/OmegaMc1331/agent-bridge/actions/runs/47450560851), 20 jobs, all passed, plus the qualification jobs of release run [47453659885](https://github.com/OmegaMc1331/agent-bridge/actions/runs/47453659885). The fix made after publication (`949c585`) changed only the two shell scripts, their tests and the documentation; CI run [47458429858](https://github.com/OmegaMc1331/agent-bridge/actions/runs/47458429858) on it: every job passed except `Rust (ubuntu-latest)`, where the daemon test `output_missed_by_hidden_views_stays_unread_until_seen` timed out (a race in the daemon present since v0.2.1, fixed in `4ae95f5`; see [Regression results](#regression-results)); the installer jobs passed with the new F-15 test: 115 passed, 0 failed, 9 skipped per shell on Linux x64 and ARM64, 114 passed, 0 failed, 10 skipped per shell on macOS Apple silicon and Intel (35 under Rosetta), and on Windows 92 passed, 0 failed, 18 skipped with each PowerShell and 70 passed, 0 failed, 54 skipped under Git Bash.
 
 | Suite | Result |
 |---|---|
-| Rust (`cargo test --workspace --locked`) | Windows 163, Linux 153, macOS 152 passed, 0 failed (platform-specific tests differ) |
-| Minimum Rust version | passed |
-| Web unit, lint, type check, format, build | 69 passed; all clean |
-| Playwright end-to-end, Chromium/Edge and Firefox | 88 passed on Windows, Linux and macOS |
-| Terminal fidelity | 9/9 recordings reconstructed faithfully |
-| Release binaries | built and checked on Windows, Linux and macOS, then packaged with `scripts/package-release.sh` as release candidates |
-| Installer lint | ShellCheck 0.10 (`install.sh`, `uninstall.sh`, test scripts) and PSScriptAnalyzer 1.25.0 (all `.ps1`, every rule, severity Information and above): no findings |
-| Installers, Linux x64 (Ubuntu 24.04) | 37 passed, 3 skipped, 0 failed with each of `sh` (dash), bash, ksh, BusyBox `sh` and `zsh --emulate sh` |
-| Installers, macOS on Apple silicon (macOS 26) | 37 passed, 3 skipped, 0 failed with each of `sh`, dash, bash, ksh and `zsh --emulate sh` |
-| Installers, Windows x64 (Windows Server 2025) | `install.ps1` on Windows PowerShell 5.1: 32 passed, 8 skipped; on PowerShell 7: 32 passed, 8 skipped; `install.sh` under Git for Windows with dash, Linux simulated: 30 passed, 10 skipped |
+| Rust (`cargo fmt --check`, `cargo clippy -D warnings`, `cargo test --workspace --locked`) | Passed on Windows, Linux x64 and macOS Apple silicon: 163, 153 and 152 tests passed, 0 failed |
+| PTY (`bridge-pty`, real pseudo-terminals) | Included above: passed on Windows (ConPTY), Linux and macOS |
+| Security (`bridge-daemon`: DNS rebinding, origins, CORS, path traversal, loopback only, token handling, secrets kept out of logs) | Included above: passed on the three systems |
+| Minimum Rust version (`cargo check`) | Passed with Rust 1.94.1 |
+| Frontend (`npm run lint`, `typecheck`, `format:check`, Vitest, `build`) | Passed: lint, typecheck, format check, Vitest (69 tests in 13 files), build |
+| End-to-end (Playwright, interface check with a real shell, clone check) | Passed on Windows, Linux and macOS: 88 Playwright tests on each, with the interface and clone checks |
+| Terminal fidelity | 9 PASS, 0 FAIL |
+| Installer lint (ShellCheck, PSScriptAnalyzer) | Passed |
+| Installers | Linux x64 (Ubuntu 26.04) and Linux ARM64: 114 passed, 0 failed, 9 skipped with each of `sh` (dash), bash, ksh, BusyBox `sh` and zsh. macOS Apple silicon and macOS Intel: 113 passed, 0 failed, 10 skipped with each of `/bin/sh`, dash, bash, ksh and zsh, plus 34 passed under Rosetta on Apple silicon. Windows: Windows PowerShell 5.1 and PowerShell 7 92 passed, 0 failed, 17 skipped each; Git Bash 70 passed, 0 failed, 53 skipped. On `949c585`, which adds the F-15 test, one test more passed per shell on Linux and macOS, and it was skipped on Windows (CI run [47458429858](https://github.com/OmegaMc1331/agent-bridge/actions/runs/47458429858)). |
 
-Skipped tests are those that do not apply: on Linux and macOS the three `install.ps1`-only tests; on Windows with `install.ps1` the eight `install.sh`-only tests (startup files, symbolic links, platform matrix, stale lock, interruption by signal); under Git for Windows also the PowerShell, real-binary and user `PATH` tests, which the PowerShell runs cover. The four real-binary tests (candidate start and stop, update of the published v0.2.0 with data kept, running daemon, daemon with another `AGENT_BRIDGE_HOME` and port) ran on all three systems.
+Local runs on the development machine (Windows 11): the installer suites with Windows PowerShell 5.1 (84 passed, 0 failed, 25 skipped as Unix-only or CI-only) and with dash under Git Bash (70 passed, 0 failed, 53 skipped), then the contract, concurrency and recovery suites again after each fix. `cargo clippy` and `cargo test` were started locally but stopped by the system for lack of memory; they were not restarted, and the Rust results above come from CI. Once, a local Git Bash run stopped for 180 seconds at "Updating PATH..." in R05 or R08; seven traced runs did not reproduce it and no CI run showed it. The harness now prints the process tree of a run that does not finish, so a recurrence can be diagnosed. TC-09 "started after the last check", slow under Git Bash in CI (66.6 s and 62 s), took 7 to 13 s locally with bash and with dash.
 
-The 40 installer tests (`tests/installers/installers.test.mjs`) cover: latest release with verified checksum; help and invalid options (an unknown option, versions that are not SemVer or carry shell metacharacters, a relative directory, a bad flag value, a non-loopback test-server address), refused before any request; a named version with or without `v`; a missing release; drafts and pre-releases; the same version (no download of the archive); an update; a refused and an explicit downgrade; a wrong, missing, duplicated or malformed checksum; a damaged archive with a matching checksum; archives with absolute paths, `..`, links or no binary; a binary that does not run; HTTP 500 from the API, 502 from an archive and 404 for `SHA256SUMS`; an interrupted download; the rate-limit fallback (403 with no remaining requests); pretty-printed metadata; directories with spaces and with non-ASCII characters; a custom directory shared with other programs (only Agent Bridge's file touched); rollback when the installed binary fails; refusing to overwrite another program; a read-only directory without asking for administrator rights; a concurrent installation; a stale lock; Ctrl+C (SIGINT to the process group) leaving nothing behind; archive selection for the five targets and Rosetta; unsupported systems (Windows ARM64 and x86, Linux riscv64 and armv7l, a 32-bit userland on ARM64, glibc 2.31, musl, macOS 10.15, FreeBSD, and Git Bash pointed to `install.ps1`), all refused before any request; `irm | iex` and script-block use; the user `PATH` on Windows added once, broadcast and removed by the uninstaller; startup files per shell (bash, zsh, fish, `sh`), through a symbolic link, and left alone when not needed or with `--no-modify-path`; uninstall keeping data and reinstalling; and the four real-binary tests above.
+Two test-fixture faults were found during qualification and fixed in `2ff15d7`; neither changed the installers. The Unix stub binary waited at a barrier in a loop of foreground `sleep 0.05`; under bash 3.2, the `/bin/sh` of macOS, such a loop survived `SIGINT` 3 times in 300, so the interrupted installer waited for it until the 180 s timeout, whereas the real binary ends on `SIGINT`. The stub now traps `SIGINT`, ends by it and waits with `wait`. And a barrier timeout now prints the processes still running.
 
-Local runs on the development machine (Windows 11 Home build 26200, Intel Core i5-12500H) with the v0.2.1 Windows candidate and the published v0.2.0:
+After publication, `Rust (ubuntu-latest)` failed on `949c585`, a commit that changed no Rust code: `output_missed_by_hidden_views_stays_unread_until_seen` timed out waiting for the first `session_activity` event of a new session. The cause is in the daemon, unchanged since v0.2.1. The task that turns the unread state into events took the state it first saw as already announced, so when the session printed before the task ran, the change to unread was never announced. Run 240 times on a runner with every processor busy (run [47459759460](https://github.com/OmegaMc1331/agent-bridge/actions/runs/47459759460)), the test failed 34 times with that code and never with the fix (`4ae95f5`, one function in `crates/bridge-daemon/src/sessions.rs`). The failed job was not re-run. The v0.2.2 binaries contain the race; the fix is on `main` for the next release.
 
-| Suite | Result |
+CI on `4ae95f5` (run [47460795256](https://github.com/OmegaMc1331/agent-bridge/actions/runs/47460795256)) passed every Rust suite, the daemon test included, and showed two other intermittent failures. Neither job was re-run, and the cause of neither was found. In `End-to-end (windows-latest)`, the Chromium test "a reload in the middle of heavy output restores what the scrollback keeps" timed out after 60 s, and the daemon's own screen then showed line 65,914 of the 100,000-line burst; the same test passed in Firefox in 4.5 s in that job. The same symptom (line 68,988) appeared on 2026-12-01 in CI run [46569616088](https://github.com/OmegaMc1331/agent-bridge/actions/runs/46569616088), at `7c2a55a`, before v0.2.1. In `Installers (macos-latest)`, the test "SIGINT while staging the new binary leaves the previous installation as it was" with `/bin/sh` reached the 180 s run timeout. The process list showed the installer waiting for the stub binary it was running, and the stub still in its pause loop, so the stub had not ended on `SIGINT`. The real binary ends on it, and the installer correctly waits for a binary it runs. This is the stub fault fixed in `2ff15d7` (3 hangs in 300 before that fix, none in 300 after it), so that fix made it rarer without removing it. An attempt to measure it was inconclusive (see the CI history).
+
+## Upgrade verification
+
+`tests/installers/upgrade.test.mjs` uses the published v0.2.0 and v0.2.1 archives (downloaded and checked against their release's `SHA256SUMS` by `scripts/fetch-release.sh`) and the v0.2.2 candidate built by the same run:
+
+| Scenario | Result |
 |---|---|
-| `install.ps1`, Windows PowerShell 5.1.26100 | 31 passed, 9 skipped (the user `PATH` test is skipped locally so as not to change the machine's `PATH`; it ran in CI) |
-| `install.sh` with dash under Git for Windows | 30 passed, 10 skipped |
-| PSScriptAnalyzer 1.25.0, ShellCheck 0.10 | no findings |
+| Fresh installation of the candidate, start and stop | PASS ("installs the release candidate, which starts and stops") |
+| v0.2.0 installed and started, a project, profile, session, layout and preferences created through its API, stopped, updated to the candidate | PASS: "updated from 0.2.0 to 0.2.2", the data directory byte-identical, the candidate starts and returns the same projects, profiles, sessions, layouts and preferences |
+| v0.2.1 updated to the candidate, the same checks | PASS |
+| The candidate run again | PASS: "Agent Bridge 0.2.2 is already installed", the binary unchanged |
+| Implicit downgrade to v0.2.1 | PASS: refused ("refusing to replace 0.2.2 with the older 0.2.1"), the binary unchanged |
+| Explicit downgrade (`--allow-downgrade`, `-AllowDowngrade`) | PASS: database warning, v0.2.1 installed and reporting its version; updated again afterwards |
+| Uninstallation, then reinstallation | PASS: binary removed, data directory kept, reinstalled candidate starts on it |
 
-These local runs were made before the last two test-only commits (`247601f`, `fa43a78`); after them the four real-binary tests were run again locally and passed. PowerShell 7 is not installed on that machine; it was tested in CI only.
+These ran on Windows (PS 5.1 and 7), Linux x64, Linux ARM64, macOS Apple silicon and macOS Intel in CI and in the release qualification. After publication, the published v0.2.2 itself was installed and uninstalled with the one-line commands on the five release runners (see [Release](#release)).
 
-## Platform results
+## Security and provenance
 
-| Platform | Archive | Installer tested at run time | How |
-|---|---|---|---|
-| Windows x64 | `x86_64-pc-windows-msvc.zip` | **Yes** | CI (`windows-latest`, PS 5.1 and 7), the release workflow before publication, the published release with `irm \| iex` after publication, and locally on Windows 11 (PS 5.1) |
-| Windows ARM64, 32-bit Windows | none | Refusal tested | simulated processor; refused before any download |
-| Linux x64 | `x86_64-unknown-linux-gnu.tar.gz` | **Yes** | CI (Ubuntu 24.04, five shells), the release workflow on Ubuntu 22.04 (glibc 2.35, the documented minimum), the published release with `curl \| sh` after publication |
-| Linux ARM64 | `aarch64-unknown-linux-gnu.tar.gz` | **Yes** (release workflow) | the release workflow's installer job on `ubuntu-22.04-arm` and the post-publication job on `ubuntu-24.04-arm`; not in CI on every change |
-| macOS Apple silicon | `aarch64-apple-darwin.tar.gz` | **Yes** | CI (macOS 26, five shells), the release workflow before publication, the published release after publication |
-| macOS Intel | `x86_64-apple-darwin.tar.gz` | **No** | archive selection only, with a simulated `uname`/`sysctl`; the binary is cross-compiled and was never run on an Intel Mac |
-| macOS under Rosetta | `aarch64-apple-darwin.tar.gz` | Selection only | simulated `sysctl.proc_translated=1`; picks the native Apple silicon archive |
-| musl, glibc < 2.35, macOS < 11, FreeBSD, other processors | none | Refusal tested | simulated; refused before any download |
-
-## Migration and update
-
-- **From v0.2.0 (manual install) to v0.2.1:** stop Agent Bridge (`agent-bridge stop`) and run the one-line command. A v0.2.0 binary already in the install directory (for example `~/.local/bin/agent-bridge`) is recognised and updated. A manual copy elsewhere is left alone: remove it, or install over it with `--install-dir`. On Windows the installer prints a note when another `agent-bridge` comes first on `PATH`; on Linux and macOS, `command -v agent-bridge` shows which one runs.
-- **Database:** v0.2.1 has no new migration; the v0.2.0 database is used as it is. The installers never open, copy or upgrade it. CI installs the published v0.2.0, starts it, changes a preference through its API and stops it, then updates to the candidate: the database and every other data file are byte-identical afterwards (logs and the daemon's runtime files excluded), and v0.2.1 starts on the same data and reads the preference back.
-- **From v0.1.0:** run the command; v0.2.1 upgrades the v0.1.0 database itself on first start, after a full backup, as v0.2.0 does ([migration](docs/migration-v0.2.0.md)).
-- **Going back:** `--version v0.2.0 --allow-downgrade` reinstalls the v0.2.0 binary. Its database is unchanged between v0.2.0 and v0.2.1, so v0.2.0 opens it. The scripts never restore an older database.
-
-## Security
-
-- Downloads only from `api.github.com` and `github.com` for `OmegaMc1331/agent-bridge`; no option sets a URL or host. TLS 1.2 or newer with certificate checks; HTTPS only, including redirects. No option weakens TLS or skips the checksum.
-- The checksum proves integrity against the same release's `SHA256SUMS`, not authenticity: the binaries are not signed or notarized, and the documentation says so.
-- Nothing downloaded is evaluated: release metadata is parsed with fixed patterns (`install.sh`) or `ConvertFrom-Json` (`install.ps1`), and only the Agent Bridge binary is run (`--version`, `status --json`).
-- No telemetry; the only requests are to GitHub, with the user agent `agent-bridge-installer`. Verbose output shows URLs, HTTP statuses and paths; there are no secrets to show (no token is used or read).
-- No administrator rights, `sudo`, system directory, system `PATH`, execution policy, Defender, SmartScreen or Gatekeeper change.
-- [docs/security.md](docs/security.md#installers) and [docs/installation.md](docs/installation.md#trust-model) document the trust model, downloading and reading the script before running it, and pinning the script to a commit.
-
-## Rollback
-
-- **During an installation:** if the installed binary does not start after the swap, the backup is moved back and the installer exits with `1` ("did not start; Agent Bridge X was restored"). Tested by installing a release whose binary fails only at its installed path.
-- **After a release:** `install.sh --version v0.2.0 --allow-downgrade` / `-Version v0.2.0 -AllowDowngrade`. The release itself can be withdrawn by marking it as a pre-release or deleting it on GitHub; the installers then pick the previous stable release.
-
-## Known limitations
-
-- No Windows on ARM64 build, no 32-bit Windows, no musl (Alpine) build; Linux needs glibc 2.35 or newer.
-- macOS on Intel: the archive is built (cross-compiled) and selected by `install.sh`, but no installer or binary test runs on an Intel Mac; GitHub's Intel macOS runners were not used.
-- Binaries are not signed or notarized; `SHA256SUMS` comes from the same release as the archives.
-- An update requires stopping Agent Bridge and its sessions.
-- On Linux and macOS, `PATH` changes apply to new terminals; the installer prints the command for the current one.
-- On Linux and macOS, only one install directory is tracked: a second one is uninstalled with `--install-dir`.
+- SHA-256 verification is unchanged and mandatory: no option skips it, a missing, duplicated, malformed or mismatched line is refused (`installers.test.mjs`).
+- Archive checks are unchanged: one folder, no links, no special files, no path outside it; release metadata now requires each key once with its type (F-12).
+- TLS settings are unchanged; the installers still use only GitHub addresses built from the release tag.
+- Provenance: Each of the five archives and `SHA256SUMS` has a GitHub build provenance attestation (SLSA v1), created by the publish job of release run [47453659885](https://github.com/OmegaMc1331/agent-bridge/actions/runs/47453659885), verified after publication by its job "Verify the published archives and their provenance" and locally with `gh attestation verify` (signer workflow `release.yml@refs/tags/v0.2.2`, source commit `b9a4513`). The attestations are documented in docs/security.md and docs/installation.md as build provenance, not as Authenticode signing or Apple notarization; no key or secret was added to the repository; users do not need the GitHub CLI to install.
+- No telemetry, no `eval` or `Invoke-Expression` of downloaded content; the installers never read or change the data directory, agent configurations or other programs' files.
 
 ## Git audit
 
-Commits between `v0.2.0` (`a5e4d27`) and `v0.2.1` (`cb79942`), all by the repository's configured identity `OmegaMc1331 <104301205+OmegaMc1331@users.noreply.github.com>` as author and committer; the identity and the Git configuration were not changed:
+Commits after `c78179f`, all with the repository's configured identity `OmegaMc1331 <104301205+OmegaMc1331@users.noreply.github.com>` as author and committer; the identity and the Git configuration were not changed:
 
 | Commit | Change |
 |---|---|
-| `1f15d25`, `7c2a55a`, `e555b93`, `db4b3d2` | Made on `main` after v0.2.0 and described in its report: a scenario test fix, the v0.2.0 report, the workspace save fix (now in the v0.2.1 changelog) and the report update. |
-| `14e1eea` | Add cross-platform installation scripts (`install.sh`, `install.ps1`). |
-| `f9cdb0e` | Add uninstall scripts. |
-| `9b80b28` | Test installers in CI: the local GitHub stand-in, the 40 tests, the multi-shell runner, the post-publication scripts, the CI and release workflow jobs, `scripts/package-release.sh` and `scripts/fetch-release.sh`. |
-| `98f5dbc` | Document quick installation: README, docs/installation.md, platform support, security, testing. |
-| `b2a90da` | Prepare v0.2.1 release: version 0.2.1 in Cargo and the web package, changelog. |
-| `df1affc` | Fix found by CI: in `install.ps1` the PATH step's local `$state` hid `$State` (PowerShell names ignore case), so adding the directory to the user `PATH` failed after the binary was installed. |
-| `7ffc7ef` | Test fixes found by CI: permissions restored before the sandbox is removed, the interruption sent to the process group, sandboxes under their long path (Windows 8.3 names made the rollback test's stub miss its trigger), PowerShell 7 run even when 5.1 fails. |
-| `247601f` | Test fix: the stand-in server held a download after 1024 bytes, more than the test archives, so the interruption came too late. |
-| `fa43a78` | Test fix: the real-binary tests take a free port from the system instead of a random one. |
-| `cb79942` | Release workflow fix: the Windows archive is uploaded by its relative path. |
+| `ee41445` | Serialize and journal installer operations: one lock for the four scripts, the journal, recovery, revalidation under the lock, exit-code checks, `PATH` turn-taking, exit 130 after `Ctrl+C`, strict metadata. |
+| `bda2bd1` | Qualify concurrent installer operations: the split suites (`concurrency`, `recovery`, `interrupt`, `upgrade`, `contract`), barriers in the stub binaries, the stand-in server's holds. |
+| `723267b` | Run every installer suite on each release platform: Linux ARM64 and macOS Intel in CI, the small file system, Rosetta, the real v0.2.0 and v0.2.1 archives. |
+| `d700b48` | Add release provenance attestations: the attestation step, the Intel Mac job, the provenance verification job. |
+| `22e4dbe` | Document installer transactions. |
+| `2e6cdb8` | Record the v0.2.2 installer audit. |
+| `b3ec210` | Prepare v0.2.2 release: version 0.2.2, changelog. |
+| `56bebff` | Recognize ended lock owners in every shell (ksh and zsh print "no such process" in lower case; a lock is released only by its owner and keeps its record when it cannot be removed); approved verbs for two PowerShell helpers. |
+| `94eb03e` | Test fixes found by CI: process start-time resolution in TC-07, the temporary directory of a killed installer in TC-10, both installers' output in TC-01. |
+| `924f50c` | Claim installer locks with an exclusive file creation (F-13). |
+| `dde3a3f` | Document the exclusive lock claim. |
+| `cd38894` | List ksh among the macOS test shells (documentation). |
+| `f0dac74` | Exit with the signal's code after an interruption under zsh 5.8 (F-14). |
+| `2ff15d7` | Make the test stub end on SIGINT and report stuck barriers: the macOS `/bin/sh` race in the stub, the process list when a barrier is never reached, longer barriers under Git Bash. |
+| `b9a4513` | Date the v0.2.2 release (CHANGELOG only). |
+| `949c585` | Keep failed output writes out of lock records (F-15, found after publication): the output helpers send standard output to `/dev/null` after a failed write; a test with the output no longer read. |
+| `0fce991` | Run the published check with `~/.local/bin` off `PATH`, so that it changes and restores the startup files on every runner; the `SIGPIPE` condition of F-15 stated in the changelog and audit. |
+| `4ae95f5` | Announce a new session's first unread output: the daemon's activity task compared the first unread state with a read start instead of taking it as announced (an intermittent daemon test failure, see [Regression results](#regression-results)). |
+| this commit | Report the v0.2.2 delivery (this file). |
 
-After the tag, on `main`: `6063f8b` makes a daemon test wait for the event socket's `hello` before creating a session (a race found by CI on `cb79942`, see below), and this report.
+- No co-author trailer, "generated by" line or AI attribution in any commit message (`git log --format='%(trailers)' c78179f..` is empty, and no message mentions an assistant or a generator).
+- No secret, token, e-mail address or local path added (`git diff c78179f..` searched for token formats, key headers, the user's paths and addresses).
+- Up to the release (`b9a4513`), the Rust sources, the web interface and the daemon are unchanged; only the version numbers in `Cargo.toml`, `Cargo.lock`, `web/package.json` and `web/package-lock.json` changed. After it, `4ae95f5` changed one function of the daemon (`crates/bridge-daemon/src/sessions.rs`) to fix the race behind an intermittent test.
+- No force push, no history rewrite; `main` moved forward only. No existing tag or release was moved or deleted, and no published asset was replaced; one job of the release run was re-run after the F-15 fix.
+- Seven throwaway branches, `stress-tc01`, `stress-tc01-b`, `signal-exp`, `pathlock-exp`, `public-check-exp`, `daemon-race-exp` and `stub-sigint-exp`, carried extra workflows on top of the work branch. They ran TC-01 hundreds of times and compared `mkdir` with `set -C` (F-13). They traced zsh 5.8 traps, counted sleep loops surviving `SIGINT` on macOS and sampled the Windows runner (F-14 and the test fixes). After publication, they traced the lock left behind and tried its fix and the updated published check (F-15), and they ran the intermittent daemon test 240 times with and without its fix. They were deleted after use; nothing from them was merged.
 
-- No co-author trailer, "generated by" line or AI attribution in any of these commits, the tag message or the release notes (`git log --format='%(trailers)' v0.2.0..main` is empty). The pre-v0.2.0 history is unchanged, including the v0.1.0 commits with trailers described in the v0.2.0 report.
-- No secret, token, personal path or e-mail address added since v0.2.0 (`git diff v0.2.0..main` searched for token formats, key headers and local paths).
-- `main` only moved forward; nothing was force-pushed to it. `v0.1.0` and `v0.2.0` are unchanged.
-- **The `v0.2.1` tag was moved once.** It was first created on `fa43a78` (tag object `77d5a6f`). Its release run, [46630892309](https://github.com/OmegaMc1331/agent-bridge/actions/runs/46630892309), failed at the upload of the Windows archive, so nothing was published: no release, no assets. Because a tag run uses the workflow file of the tagged commit, a re-run would have failed the same way. The user was asked and chose to move the tag: after a dry run of the fixed workflow on `main` passed ([46631643860](https://github.com/OmegaMc1331/agent-bridge/actions/runs/46631643860): five builds and the installer jobs on all four runners), the remote tag was deleted and recreated, annotated, on `cb79942` (tag object `58baf02`).
-
-CI history during the work (each failure was investigated before anything was changed):
+CI history on the work branch. Each failure was investigated before anything changed. Jobs were re-run twice, never to get a pass without a change: once when no runner was acquired, and once after the F-15 fix.
 
 | Run | Commit | Result |
 |---|---|---|
-| [46619930692](https://github.com/OmegaMc1331/agent-bridge/actions/runs/46619930692) | `b2a90da` | Every v0.2.0 job passed; the installer jobs failed: the `$state` bug (`df1affc`), and the test faults fixed in `7ffc7ef`. |
-| [46623927376](https://github.com/OmegaMc1331/agent-bridge/actions/runs/46623927376) | `7ffc7ef` | Windows passed; Linux and macOS failed only the interruption test (`247601f`). |
-| [46625901975](https://github.com/OmegaMc1331/agent-bridge/actions/runs/46625901975) | `247601f` | Linux failed one real-binary test on a port already in use (`fa43a78`); the rest was cancelled by the next push. |
-| [46627012826](https://github.com/OmegaMc1331/agent-bridge/actions/runs/46627012826) | `fa43a78` | All 16 jobs passed (macOS end-to-end re-run once: no runner was available). |
-| [46631637396](https://github.com/OmegaMc1331/agent-bridge/actions/runs/46631637396) | `cb79942` | All passed except `output_missed_by_hidden_views_stays_unread_until_seen` on Linux: the test created a session before the daemon had subscribed the new event socket, so the session's first event could be missed. The daemon subscribes before sending `hello`; the test now waits for it (`6063f8b`, after the tag; the daemon code is unchanged). |
-| [46675493426](https://github.com/OmegaMc1331/agent-bridge/actions/runs/46675493426) | `6063f8b` | 15 of 16 jobs passed, including Rust on Linux with the fix; the Linux end-to-end job was re-run once after its Playwright system packages failed to download from the Ubuntu mirror. `Installers (macos-latest)` was not given a runner in three attempts; the installer code is unchanged since `fa43a78`, where that job passed, and the release workflow ran the installers on macOS. |
+| [46743592699](https://github.com/OmegaMc1331/agent-bridge/actions/runs/46743592699) | `b3ec210` | Rust, web, fidelity, end-to-end (Linux, Windows), all release binaries including native macOS Intel, and the Windows installer job passed. Failed: the installer lint (PSScriptAnalyzer `PSUseShouldProcessForStateChangingFunctions` on two helpers) and the Linux and macOS installer jobs: ksh and zsh print "no such process" in lower case, so an ended owner was taken for an unknown one; a lock that could not be removed (read-only directory) lost its record; TC-07 started the reusing process within the start-time resolution; TC-10 expected a killed installer to clean its temporary directory; one TC-01 failure with bash. `End-to-end (macos-latest)` got no runner. Fixed in `56bebff` and `94eb03e`. |
+| [46743600875](https://github.com/OmegaMc1331/agent-bridge/actions/runs/46743600875) | `b3ec210` | Release dry run: the same Unix installer failures; the Intel Mac job and the Windows installers passed. |
+| [46754049812](https://github.com/OmegaMc1331/agent-bridge/actions/runs/46754049812) | `94eb03e` | Everything passed except TC-01 on Ubuntu 26.04 with bash, BusyBox and zsh; the installer jobs passed natively on `macos-15-intel`, on Linux ARM64 and on Windows. `Installers (macos-latest)` was cancelled when the next run started. |
+| [46754053964](https://github.com/OmegaMc1331/agent-bridge/actions/runs/46754053964) | `94eb03e` | Release dry run: the macOS arm64 build got no runner ("The job was not acquired by Runner of type hosted even after multiple attempts"); nothing after it ran. |
+| [46756178767](https://github.com/OmegaMc1331/agent-bridge/actions/runs/46756178767), [46757472713](https://github.com/OmegaMc1331/agent-bridge/actions/runs/46757472713), [46757959818](https://github.com/OmegaMc1331/agent-bridge/actions/runs/46757959818) | `stress-tc01` | TC-01 alone 200 times: 132 failures with bash, 57 with dash; a traced failure showing both installers creating the lock; `mkdir` against `set -C` on three runners (F-13). |
+| [46759957229](https://github.com/OmegaMc1331/agent-bridge/actions/runs/46759957229) | `stress-tc01-b` (`dde3a3f` plus the stress workflow) | TC-01 alone 200 times with each of dash, bash, ksh, BusyBox `sh` and zsh on Ubuntu 26.04: 0 failures. |
+| [46759956607](https://github.com/OmegaMc1331/agent-bridge/actions/runs/46759956607) | `dde3a3f` | Rust, web, fidelity, lint, end-to-end (Linux, Windows) and the Linux installer jobs (Ubuntu 26.04, ARM64) passed. Failed: under Git Bash on Windows, TC-09 waited 60 s for a barrier the installer reached later (the same test took 66.6 s in run 46743592699); on `macos-latest`, `/bin/sh` stopped at the 180 s run timeout in "SIGINT while the last running check..." with the stub binary still in its wait loop. `End-to-end (macos-latest)` was cancelled for lack of a runner. Both investigated below; fixed in `2ff15d7`. |
+| [46762847494](https://github.com/OmegaMc1331/agent-bridge/actions/runs/46762847494) | `cd38894` | Release dry run: builds and the Intel Mac job passed; on Linux x64 and ARM64 (Ubuntu 22.04, zsh 5.8) three `SIGINT` tests with zsh ended with exit 1 instead of 130, as in the first dry run (F-14). |
+| [46765360122](https://github.com/OmegaMc1331/agent-bridge/actions/runs/46765360122), [46765716524](https://github.com/OmegaMc1331/agent-bridge/actions/runs/46765716524), [46769145633](https://github.com/OmegaMc1331/agent-bridge/actions/runs/46769145633), [46769505130](https://github.com/OmegaMc1331/agent-bridge/actions/runs/46769505130) | `signal-exp` | zsh 5.8 against 5.9: traces of the interrupted uninstaller and small scripts. The trap runs in the shell itself; in zsh 5.8 its `exit` waits for the interrupted function to return. A first fix based on `ZSH_SUBSHELL` was wrong (the variable stays 0 there) and was replaced. |
+| [46767764180](https://github.com/OmegaMc1331/agent-bridge/actions/runs/46767764180) | `signal-exp` | `/bin/sh` (bash 3.2) on `macos-latest` and `macos-15-intel`: a loop of foreground `sleep 0.05` kept running after `SIGINT` to its process group 3 times in 300 on each; with a trap and `sleep & wait`, 0 in 300. The full installer suites on Ubuntu 22.04 with the first (wrong) zsh fix: everything passed except two zsh `SIGINT` tests. |
+| [46768150741](https://github.com/OmegaMc1331/agent-bridge/actions/runs/46768150741) | `signal-exp` | The Git Bash concurrency suite on `windows-latest` sampled every 3 s (Defender real-time protection is off on the runner): every test took 2 to 11 s apart from the 30 s TC-08 wait, TC-09 4.4 s. |
+| [46770462777](https://github.com/OmegaMc1331/agent-bridge/actions/runs/46770462777) | `2ff15d7` | Attempt 1: every job passed except `Release binary (macos-latest)`, cancelled because no macOS arm64 runner was acquired ("The job was not acquired by Runner of type hosted even after multiple attempts"), so the installer jobs were skipped. Attempt 2 re-ran only those jobs: all passed, on Ubuntu 26.04, Linux ARM64, macOS Apple silicon, macOS Intel and Windows (Git Bash 70 passed, Windows PowerShell 5.1 and PowerShell 7 92 passed each, 0 failed). |
+| [46770469432](https://github.com/OmegaMc1331/agent-bridge/actions/runs/46770469432) | `2ff15d7` | Release dry run: every build, the Intel Mac job and the installer jobs on the five targets passed, including zsh 5.8 on Ubuntu 22.04 x64 and ARM64; publication skipped (not a tag). |
+| [47450560851](https://github.com/OmegaMc1331/agent-bridge/actions/runs/47450560851) | `b9a4513` | 20 jobs, all passed (counts in [Regression results](#regression-results)). |
+| [47453659885](https://github.com/OmegaMc1331/agent-bridge/actions/runs/47453659885) | tag `v0.2.2` (`b9a4513`) | Release. Attempt 1: web, the five builds, the Intel Mac job, the installer qualification on the five targets, publication, provenance verification and four published checks passed; the published check on `macos-15-intel` failed (F-15). Attempt 2 re-ran only that job after the fix in `949c585`: passed (job [145477960926](https://github.com/OmegaMc1331/agent-bridge/actions/runs/47453659885/job/145477960926)). |
+| [47457271812](https://github.com/OmegaMc1331/agent-bridge/actions/runs/47457271812) | `pathlock-exp` | F-15 traced on two `macos-15-intel` runners and one `macos-latest` runner, `~/.local/bin` removed from `PATH`: after the second installation, piped into `grep -q`, the startup-file lock was left with "Updating PATH... " inside its record, every time. |
+| [47457793454](https://github.com/OmegaMc1331/agent-bridge/actions/runs/47457793454) | `pathlock-exp` | The new test failed with the v0.2.2 scripts on Ubuntu, `macos-latest` and `macos-15-intel`, and passed with the fix in every shell there. The public sequence step failed because the experiment's own step ran under `-e` and stopped at the refused uninstallation (a mistake in the experiment, not in the installer). |
+| [47458089078](https://github.com/OmegaMc1331/agent-bridge/actions/runs/47458089078) | `pathlock-exp` | The public sequence with the fixed scripts on `macos-latest` and `macos-15-intel`: no lock and no `PATH` line left. |
+| [47458429858](https://github.com/OmegaMc1331/agent-bridge/actions/runs/47458429858) | `949c585` | every job passed except `Rust (ubuntu-latest)`, where the daemon test `output_missed_by_hidden_views_stays_unread_until_seen` timed out (a race in the daemon present since v0.2.1, fixed in `4ae95f5`; see [Regression results](#regression-results)); the installer jobs passed with the new F-15 test: 115 passed, 0 failed, 9 skipped per shell on Linux x64 and ARM64, 114 passed, 0 failed, 10 skipped per shell on macOS Apple silicon and Intel (35 under Rosetta), and on Windows 92 passed, 0 failed, 18 skipped with each PowerShell and 70 passed, 0 failed, 54 skipped under Git Bash. |
+| [47458759863](https://github.com/OmegaMc1331/agent-bridge/actions/runs/47458759863) | `public-check-exp` | The updated `public.sh` (and `public.ps1`) against the published v0.2.2 and the fixed scripts on `main`, on the five release runners: all passed, the startup files changed and restored on Linux and macOS. |
+| [47459759460](https://github.com/OmegaMc1331/agent-bridge/actions/runs/47459759460) | `daemon-race-exp` | `output_missed_by_hidden_views_stays_unread_until_seen` run 240 times, four at a time, on a runner with every processor busy: 34 timeouts with the daemon of `949c585`, 0 with the fix; with the fix, `cargo fmt --check`, Clippy and the whole `bridge-daemon` and `bridge-core` suites passed. |
+| [47460795256](https://github.com/OmegaMc1331/agent-bridge/actions/runs/47460795256) | `4ae95f5` (dispatched on the work branch) | Every Rust suite passed, including the daemon test that had failed on `949c585`, as did the web, fidelity, lint, MSRV and release binary jobs, end-to-end on Linux and macOS, and the installer jobs on Linux x64, Linux ARM64, macOS Intel and Windows. Two jobs failed intermittently and were not re-run. In `End-to-end (windows-latest)`, the Chromium burst-reload test timed out, a failure first seen on 2026-12-01. In `Installers (macos-latest)`, the test stub missed `SIGINT` under `/bin/sh` in one interruption test. Both are described in [Regression results](#regression-results). |
+| [47463993177](https://github.com/OmegaMc1331/agent-bridge/actions/runs/47463993177), [47465988329](https://github.com/OmegaMc1331/agent-bridge/actions/runs/47465988329), [47469146643](https://github.com/OmegaMc1331/agent-bridge/actions/runs/47469146643) | `stub-sigint-exp` | An attempt to measure the stub's `SIGINT` handling on both macOS runners with a Python driver. Inconclusive: in the driver's children, `/bin/sh` almost never ended on `SIGINT`, whichever order the stub used, even with `SIGINT` set to its default action and unblocked, unlike under the Node.js harness. The runs were cancelled and no conclusion was drawn from them. |
 
 ## Release
 
-- **Release:** [Agent Bridge v0.2.1 — Installation & Distribution](https://github.com/OmegaMc1331/agent-bridge/releases/tag/v0.2.1), published by the release workflow on 2026-12-01 at 15:22 UTC; not a draft, not a pre-release. `GET /repos/OmegaMc1331/agent-bridge/releases/latest` returns `v0.2.1`.
-- **Tag:** `v0.2.1`, annotated, subject "Agent Bridge v0.2.1 — Installation & Distribution", tagger `OmegaMc1331`, on `cb79942`.
-- **Release workflow:** run [46673673094](https://github.com/OmegaMc1331/agent-bridge/actions/runs/46673673094). Attempt 1: web interface, five builds and the Linux and Windows installer jobs passed; the macOS installer job was cancelled by GitHub before it started ("The job was not acquired by Runner of type hosted even after multiple attempts"), so publishing was skipped. Attempt 2 re-ran it: it passed, the release was published, and the post-publication installs passed on Windows, Linux x64 and Linux ARM64; the macOS one was again not given a runner. Attempts 3 and 4 re-ran it and were again not given a runner; attempt 5 ran it and it passed.
-- **Release notes:** the workflow's extract of the changelog was replaced with notes that start with the install commands and add upgrade steps and known limitations, with links pinned to the tag; the changelog text and the checksums are unchanged.
+| Item | Value |
+|---|---|
+| Tag | `v0.2.2`, annotated, "Agent Bridge v0.2.2 — Installer Hardening", on `b9a4513`, the qualified commit |
+| Release | <https://github.com/OmegaMc1331/agent-bridge/releases/tag/v0.2.2>, published 2026-12-05 00:45:57 UTC, not a draft or prerelease, marked latest |
+| Workflow | release run [47453659885](https://github.com/OmegaMc1331/agent-bridge/actions/runs/47453659885) |
 
-| Archive | Bytes | SHA-256 |
+| Asset | Bytes | SHA-256 |
 |---|---|---|
-| `agent-bridge-v0.2.1-aarch64-apple-darwin.tar.gz` | 3,699,881 | `5beaffafe10dd351fe553736bf20b1024fbec41f050339862f8982c3f0720ff3` |
-| `agent-bridge-v0.2.1-aarch64-unknown-linux-gnu.tar.gz` | 3,873,021 | `c67da9bab93047f267d8551632a550d00d36506d6fb50015a511bd44f1bd0a8a` |
-| `agent-bridge-v0.2.1-x86_64-apple-darwin.tar.gz` | 3,914,910 | `a1ef51d376d4682bdb28747a4f22c582e8dddc00c08f47fd8237dbce84bc2882` |
-| `agent-bridge-v0.2.1-x86_64-pc-windows-msvc.zip` | 3,986,180 | `3f0de148c5285b845fbf77cd505c16e04b3ae75ae702cf651e5a5a0d4ff8269a` |
-| `agent-bridge-v0.2.1-x86_64-unknown-linux-gnu.tar.gz` | 4,055,874 | `ff1f7e8d6ce31bef8d8428d2e4bc4a2826c3bd90fec519e05bb53fc6898a25a4` |
+| `agent-bridge-v0.2.2-aarch64-apple-darwin.tar.gz` | 3702400 | `e50ebc580b088dda1604aa508a71d6a73ac7859b0bcb1250bd7afedf192f2146` |
+| `agent-bridge-v0.2.2-aarch64-unknown-linux-gnu.tar.gz` | 3873668 | `93879f5993445bace642920b5b27f3454cc566640db909a027355f760a8cabda` |
+| `agent-bridge-v0.2.2-x86_64-apple-darwin.tar.gz` | 3917385 | `c2f2ae7a3baf5a6ba316e12630b3f89f8daa269f622a9070c72ff3378693059e` |
+| `agent-bridge-v0.2.2-x86_64-pc-windows-msvc.zip` | 3988441 | `048cdd9a8431e0c1960cdf011fcc3527d0ee283b3a795e94169d019e91a31e6b` |
+| `agent-bridge-v0.2.2-x86_64-unknown-linux-gnu.tar.gz` | 4061151 | `5dbc091f7aa1ceaeaa0005b98746af5883e3dd4c4c44c3dfb4c2d82d5e42ca60` |
+| `SHA256SUMS` | 577 | `db41dd919a5d2cb2d78b73841ec7bca56ffae6492e2ee14699550dc467c7f7cb` |
 
-Checks made after publication on the development machine:
+Verified after publication, from a clean folder:
 
-1. All six assets downloaded with `gh release download v0.2.1` into a new, empty folder; `sha256sum -c SHA256SUMS`: OK for all five archives.
-2. Contents listed: each archive holds one folder with the binary (`agent-bridge`, or `agent-bridge.exe` in the zip), `README.md`, `CHANGELOG.md` and `LICENSE`; the Unix binaries are executable.
-3. The four scripts at `https://raw.githubusercontent.com/OmegaMc1331/agent-bridge/main/` answer 200 and are byte-identical to the tagged files.
-4. `irm .../install.ps1 | iex` in a new Windows PowerShell 5.1 process, with `AGENT_BRIDGE_INSTALL_DIR` and `AGENT_BRIDGE_HOME` in a scratch folder and `AGENT_BRIDGE_INSTALL_NO_MODIFY_PATH=1`: installed 0.2.1 (exit 0, archive verified), `--version` printed `agent-bridge 0.2.1`, `start` and `status --json` worked, a second run printed "Agent Bridge 0.2.1 is already installed", `uninstall.ps1` refused while it ran (exit 1, still running afterwards), `stop`, then `uninstall.ps1` removed the binary and kept the database (exit 0). The user `PATH` and the installer's registry key were unchanged; no process was left.
-5. `curl .../install.sh | sh` under Git Bash on the same machine refused with "Agent Bridge has no release for MINGW64_NT-10.0-26200 x86_64" and printed the PowerShell command, before any download.
+- `sha256sum -c SHA256SUMS`: the five archives OK; `SHA256SUMS` has five lines.
+- Each archive holds one folder with `agent-bridge` (`agent-bridge.exe` on Windows), `CHANGELOG.md`, `LICENSE` and `README.md`.
+- `gh attestation verify --repo OmegaMc1331/agent-bridge`: the five archives and `SHA256SUMS` verified (SLSA v1 provenance, `release.yml@refs/tags/v0.2.2`, commit `b9a4513`).
+- At publication, the four scripts on `main` were identical to the tag. Since `949c585`, `install.sh` and `uninstall.sh` on `main` differ from the tag by the F-15 fix; `install.ps1` and `uninstall.ps1` are unchanged.
 
-```
-5beaffafe10dd351fe553736bf20b1024fbec41f050339862f8982c3f0720ff3  agent-bridge-v0.2.1-aarch64-apple-darwin.tar.gz
-c67da9bab93047f267d8551632a550d00d36506d6fb50015a511bd44f1bd0a8a  agent-bridge-v0.2.1-aarch64-unknown-linux-gnu.tar.gz
-a1ef51d376d4682bdb28747a4f22c582e8dddc00c08f47fd8237dbce84bc2882  agent-bridge-v0.2.1-x86_64-apple-darwin.tar.gz
-3f0de148c5285b845fbf77cd505c16e04b3ae75ae702cf651e5a5a0d4ff8269a  agent-bridge-v0.2.1-x86_64-pc-windows-msvc.zip
-ff1f7e8d6ce31bef8d8428d2e4bc4a2826c3bd90fec519e05bb53fc6898a25a4  agent-bridge-v0.2.1-x86_64-unknown-linux-gnu.tar.gz
-```
+Published checks (the one-line commands, from `main`):
 
-## Next version
+| Runner | Release run, attempt 1 | After the F-15 fix |
+|---|---|---|
+| `windows-latest`, Windows PowerShell 5.1 and PowerShell 7 | Passed | Passed (run [47458759863](https://github.com/OmegaMc1331/agent-bridge/actions/runs/47458759863)) |
+| `ubuntu-latest` | Passed (`~/.local/bin` already on `PATH`) | Passed with the startup files changed and restored (run [47458759863](https://github.com/OmegaMc1331/agent-bridge/actions/runs/47458759863)) |
+| `ubuntu-24.04-arm` | Passed (`~/.local/bin` already on `PATH`) | Passed with the startup files changed and restored (run [47458759863](https://github.com/OmegaMc1331/agent-bridge/actions/runs/47458759863)) |
+| `macos-latest` | Passed (`~/.local/bin` already on `PATH`) | Passed with the startup files changed and restored (run [47458759863](https://github.com/OmegaMc1331/agent-bridge/actions/runs/47458759863)) |
+| `macos-15-intel` | **Failed**: the uninstaller left a `PATH` line in `~/.bashrc` (F-15) | Attempt 2 of the release run: passed (job [145477960926](https://github.com/OmegaMc1331/agent-bridge/actions/runs/47453659885/job/145477960926)); run [47458759863](https://github.com/OmegaMc1331/agent-bridge/actions/runs/47458759863): passed |
 
-- **Run the installers on an Intel Mac** (a `macos-15-intel` runner in the release workflow) and add Windows on ARM64 and musl builds.
-- **Sign the Windows binaries and notarize the macOS ones**, and publish a signature for `SHA256SUMS` independent of the release.
-- **Test Ctrl+C during a Windows installation.**
-- **Run the Linux ARM64 installer job on every change**, not only at release time.
-- **Keep daemon logs as CI artifacts**, to diagnose intermittent failures such as the event race fixed after the tag and the new-output flag seen once in v0.2.0's scenario.
+F-15 is described in [docs/v0.2.2-audit.md](docs/v0.2.2-audit.md#f-15-a-lock-left-behind-when-the-output-is-no-longer-read). It needs a macOS `/bin/sh` (bash 3.2), output that nobody reads any more and `SIGPIPE` ignored. The installer still installed the binary, but left `~/.agent-bridge-path.lock`. The next uninstaller then refused to change the startup files and printed the command to remove the lock. Nothing was deleted, and no data was at risk. The archives, the tag and the release were not changed; the fix reached users through the scripts on `main`.
+
+## Known limitations
+
+- **Daemon start race.** Agent Bridge can still be started between the last running check and the replacement; the installer reports it and never stops it. Closing the window needs the daemon to take the lock (not done in v0.2.2).
+- **Older scripts.** A v0.2.1 installer or uninstaller, or a copy of one, still takes no lock (uninstaller) or a `mkdir`-only lock (installer), so it does not exclude a v0.2.2 operation reliably. The one-line commands always fetch the current scripts.
+- **Not atomic as a whole.** The transaction is journaled and recoverable, not atomic; the Windows replacement is two renames; no disk flush is made.
+- **Start-time resolution.** A process number reused within one second (macOS) or one clock tick (Linux) of the recorded owner's start is not recognized: the lock is kept and the installer stops.
+- **Stuck markers.** An installer killed in the few milliseconds of a takeover can leave a `breaking` file; the next installer then reports a lock it cannot take over and prints the command to remove it.
+- **Network file systems.** Exclusive creation and renames may not hold there; a lock from another host is refused, not taken over.
+- **Platforms.** Linux ARM64 and macOS Intel run the installer suites and start-up checks, not the Rust or end-to-end suites. GitHub's Intel macOS runners are virtual machines; no physical Mac was used.
+- **Provenance is not signing.** Binaries are still not Authenticode-signed or notarized.
+- **zsh 5.8.** An interrupted installer under zsh 5.8 still runs the rest of the shell function it was in before it stops with the signal's exit code (F-14); the cleanup then runs as for any interruption.
+- **Git Bash on the Windows runners.** Under Git Bash on `windows-latest`, random installer tests paused for 20 to 95 seconds in three CI runs, at different tests each time; the same tests take 4 to 13 s locally and in a sampled CI run, and the cause was not found. The barriers wait 150 s there instead of 60 s, and a barrier that is never reached lists the processes still running. `install.sh` under Git Bash is a test configuration, not a supported installation path.
+- **Session activity race in the v0.2.2 binaries.** A client that relies on the event stream can show a new session as read until its next change, when the session prints before the daemon starts watching it; the session's state in the API usually shows it unread. Fixed on `main` (`4ae95f5`), not released.
+- **Intermittent end-to-end failure on Windows.** In Chromium, the burst of the reload test was seen twice still unfinished after 60 s on `windows-latest` (2026-12-01 and after the v0.2.2 release); the cause was not found.
+- **Intermittent stub hang on macOS.** The test stub run by `/bin/sh` (bash 3.2) can still miss `SIGINT` at a barrier, rarely, so an interruption test then waits for its 180 s timeout; the cause was not found. The installers are not involved.
+- **Pinned scripts.** The scripts at the `v0.2.2` tag do not have the F-15 fix; the documented commands use `main`.
+- **Local diagnostics.** One unexplained 180-second stall of a local Git Bash run (R05 or R08) was not reproduced; the harness now prints the process tree when a run does not finish.
+
+## GO/NO-GO
+
+**GO, and the release stays as published.** When the tag was made, every critical criterion was PASS on the qualified commit `b9a4513` (CI run [47450560851](https://github.com/OmegaMc1331/agent-bridge/actions/runs/47450560851) and the qualification jobs of the release workflow), and AC-22 and AC-23 were PASS too.
+
+The checks of the published release found F-15. It is in the installer scripts, which the archives do not contain, so it was fixed on `main` (`949c585`), where the one-line commands download them from. The published checks then passed on all five runners, this time changing and restoring the startup files.
+
+The work after publication also found:
+
+- a race in the daemon, present since v0.2.1, fixed on `main` (`4ae95f5`) and not in the v0.2.2 binaries;
+- two intermittent CI failures whose cause was not found (see [Known limitations](#known-limitations)).
+
+No tag was moved and no release or asset was changed.
+
+Left to decide: whether to publish a v0.2.3 for the daemon fix (the installer fix already reaches users through `main`), and whether to investigate the Windows end-to-end stall and the macOS stub hang further.
