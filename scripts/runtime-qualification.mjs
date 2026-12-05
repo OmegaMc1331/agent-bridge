@@ -209,8 +209,8 @@ class RawSocket {
   }
 }
 
-function headlessTerminal(cols, rows) {
-  const term = new Terminal({ cols, rows, scrollback: 1000, allowProposedApi: true });
+function headlessTerminal(cols, rows, scrollback) {
+  const term = new Terminal({ cols, rows, scrollback, allowProposedApi: true });
   term.loadAddon(new Unicode11Addon());
   term.unicode.activeVersion = "11";
   return term;
@@ -240,7 +240,7 @@ class TerminalClient {
     this.pending = 0;
     this.flowPaused = false;
     this.held = false;
-    this.term = mirror ? headlessTerminal(COLS, ROWS) : null;
+    this.term = mirror ? headlessTerminal(COLS, ROWS, record ? 10_000 : 1000) : null;
     this.socket = new RawSocket(`/ws/v1/sessions/${sessionId}`);
     this.socket.onframe = (opcode, payload) => {
       if (opcode === 1) this.message(JSON.parse(payload.toString("utf8")));
@@ -350,6 +350,18 @@ class TerminalClient {
 
   seen(text) {
     return this.tail.includes(text) || this.rendered().includes(text);
+  }
+
+  mirroredLines(kind) {
+    const found = new Set();
+    if (!this.term) return found;
+    const buffer = this.term.buffer.active;
+    const pattern = new RegExp(`^${kind} (\\d{7})`);
+    for (let y = 0; y < buffer.length; y += 1) {
+      const match = pattern.exec(buffer.getLine(y)?.translateToString(true) ?? "");
+      if (match) found.add(Number(match[1]));
+    }
+    return found;
   }
 
   streamed() {
@@ -585,14 +597,25 @@ function traceGaps(client, kind, problems, metrics) {
   const gaps = problems.map((problem) => /^line (\d+) follows line (\d+)$/.exec(problem)).filter(Boolean);
   if (gaps.length === 0) return;
   const stream = client.streamed();
+  const mirrored = client.mirroredLines(kind);
   metrics.cursorHomes = stream.split("\x1b[H").length - 1;
   metrics.missingLines = 0;
   metrics.missingButStreamed = 0;
+  metrics.alsoMissingInMirror = 0;
   for (const [, next, previous] of gaps) {
     for (let index = Number(previous) + 1; index < Number(next); index += 1) {
       metrics.missingLines += 1;
       if (stream.includes(`${kind} ${String(index).padStart(7, "0")}`)) metrics.missingButStreamed += 1;
+      if (!mirrored.has(index)) metrics.alsoMissingInMirror += 1;
     }
+  }
+  // Lines the program sent and then overwrote itself are missing from any emulator's history.
+  if (
+    metrics.missingButStreamed === metrics.missingLines &&
+    metrics.alsoMissingInMirror === metrics.missingLines
+  ) {
+    metrics.overwrittenByStream = metrics.missingLines;
+    for (const [problem] of gaps) problems.splice(problems.indexOf(problem), 1);
   }
 }
 
