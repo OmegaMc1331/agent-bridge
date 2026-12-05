@@ -92,6 +92,33 @@ None of these carries terminal content, input, environment values, tokens or pat
 
 Terminals render with xterm.js's WebGL renderer when the browser has hardware acceleration. When WebGL runs on the processor (SwiftShader, llvmpipe, softpipe or Microsoft Basic Render Driver), they use the DOM renderer, which costs far less processor time there (audit F-02). `window.agentBridgeTerminals()` reports which one each terminal uses.
 
+## Performance
+
+`scripts/measure.mjs` measured the published v0.2.2 binary and the v0.2.3 candidate alternately, eight times each, on each hosted runner, with the same fixture and a fresh data directory per run (run 47541879157). The raw results are in [measurements/v0.2.3-comparison](measurements/v0.2.3-comparison/). Medians of the eight v0.2.3 runs, with the change from v0.2.2:
+
+| Metric | Linux x86_64 | Linux ARM64 | Windows x86_64 | macOS Apple silicon | macOS Intel |
+|---|---|---|---|---|---|
+| Daemon start-up (ms) | 8.20 (-4.1%) | 10.5 (0%) | 59.7 (-2.6%) | 34.6 (+5.0%) | 27.9 (-2.1%) |
+| Idle CPU (%) | 0 (0%) | 0 (0%) | 0 (0%) | 0 (0%) | 0 (0%) |
+| Idle memory (MiB) | 13.8 (+1.9%) | 12.4 (+1.6%) | 14.9 (0%) | 11.3 (0%) | 9.00 (+1.1%) |
+| Memory, 1 session (MiB) | 15.0 (+1.4%) | 13.4 (0%) | 18.7 (-0.3%) | 13.0 (+0.8%) | 10.6 (+1.0%) |
+| Memory, 4 sessions (MiB) | 16.4 (+1.6%) | 14.8 (0%) | 20.3 (+0.5%) | 14.3 (0%) | 12.2 (+0.8%) |
+| Memory, 10 sessions (MiB) | 18.9 (+0.5%) | 17.5 (+1.7%) | 23.2 (+0.4%) | 17.0 (0%) | 15.1 (+0.7%) |
+| Throughput (MiB/s) | 52.9 (-4.6%) | 51.6 (+1.0%) | 7.60 (+1.3%) | 20.6 (-4.6%) | 10.2 (-1.4%) |
+| Keystroke echo p50 (ms) | 0.29 (0%) | 0.29 (0%) | 0.55 (-1.8%) | 0.29 (-10.9%) | 0.41 (0%) |
+| Keystroke echo p95 (ms) | 41.3 (-0.1%) | 40.8 (-0.1%) | 10.2 (-25.3%) | 0.60 (-4.7%) | 0.49 (+2.1%) |
+| Full snapshot (ms) | 0.69 (+0.7%) | 0.91 (+3.4%) | 0.96 (+12.4%) | 0.83 (+1.8%) | 0.98 (+4.8%) |
+| Reconnection (ms) | 0.88 (+1.7%) | 1.23 (-5.0%) | 1.58 (+2.6%) | 1.60 (-5.6%) | 1.47 (+4.6%) |
+| Restoration during a burst (ms) | 91.7 (+1.9%) | 99.3 (+0.9%) | 771 (+0.1%) | 240 (+3.3%) | 381 (-1.1%) |
+| Burst alone (ms) | 145 (-0.6%) | 150 (+0.7%) | 839 (+0.3%) | 274 (+0.8%) | 490 (+6.2%) |
+| Burst with a stalled client (ms) | 146 (+0.1%) | 153 (-0.4%) | 844 (+1.1%) | 271 (+2.1%) | 466 (-4.5%) |
+
+A difference counts as a regression when it is above 10%, the runs of both builds vary by less than 10%, and an exact two-sided Mann–Whitney test over the two sets of runs gives p < 0.05. Only one difference met that test:
+
+- **Full snapshot on Windows**: 0.85 → 0.96 ms (+12.4%, p = 0.001) against the published v0.2.2 binary. The code is not the cause. Built the same way in the same job, the v0.2.2 and v0.2.3 sources took 0.925 and 0.94 ms (+1.6%, p = 0.67, ten runs each, run 47545399359). The published binary was the fastest of the three. Release binaries come from the release workflow, which builds v0.2.3 the same way.
+
+Other differences above 10% did not hold up statistically: keystroke echo p95 on Windows (−25%) and p50 on macOS Apple silicon (−11%), and the time to stop ten sessions on macOS. That time varied from 111 to 250 ms with both builds (p ≥ 0.38), and the stop path did not change. v0.2.3 does not claim a performance gain.
+
 ## Platform coverage
 
 | Target | Build and smoke test | Rust tests | Runtime scenarios | Browser end-to-end | Reload repetitions | Performance | Installers |
@@ -115,4 +142,5 @@ Every cell marked yes runs natively on that target. All runs are on GitHub's hos
 - Real agents were not part of the qualification; paid model calls are not repeated to test a terminal.
 - Hosted runners have no GPU. The WebGL renderer is exercised by Firefox on macOS, not on Windows.
 - An intermittent fault rarer than the number of repetitions can still exist.
+- After the heavy scenarios, the daemon's resident memory still rose over ten rounds of session cycles on Linux (45 to 60 MiB on x86_64, 43 to 54 MiB on ARM64) and slightly on macOS Intel, with the handle count flat; it fell on Windows and macOS Apple silicon. Forty rounds started after a light load levelled off at 22–23 MiB on Linux (run 47545981767). Whether the growth after heavy scenarios also levels off was not measured beyond ten rounds.
 - Measurements on shared runners vary from run to run; a difference above 10% is a signal to investigate, not proof of a regression.

@@ -292,6 +292,10 @@ Two scripts measure release builds with a temporary data directory, using the te
 - daemon CPU over 10 seconds with the page open;
 - for each scrollback setting, 4 sessions that print 30,000 coloured lines: daemon memory per session, snapshot size and encoding time, time to show the terminal, page heap.
 
+### v0.2.3 compared with v0.2.2
+
+The Runtime qualification workflow measures the published previous release and the candidate alternately on all five targets. The v0.2.3 results, with how a difference is judged, are in [runtime-qualification.md](runtime-qualification.md#performance); the raw files are in `docs/measurements/v0.2.3-comparison/`.
+
 ### v0.2.0 compared with v0.1.0
 
 Both versions were measured on the same machine in the same hour (Windows 11 build 26200, Intel Core i5-12500H, 16 GB, Node.js 24, Edge 158): the published v0.1.0 binary (9.4 MB) and a release build of v0.2.0 (10.1 MB), run alternately five times each with the same fixture build. The table gives the median of the five runs, with the lowest and highest run in brackets. *p* is an exact two-sided Mann–Whitney test over the five runs of each version; with five runs on each side its smallest possible value is 0.008, and a difference with *p* above 0.05 is within the variation between runs. Raw results are in `docs/measurements/v0.2.0-comparison/`. The v0.2.0 build measured here is commit `2d6b7c4` with the version set to 0.2.0. Later changes were not measured again: how snapshots write styles (see [terminal fidelity](#terminal-fidelity)), how the page computes a terminal's size (the same style reads as FitAddon, divided by an unrounded cell size), and test fixtures.
