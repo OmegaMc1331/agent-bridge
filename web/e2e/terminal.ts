@@ -24,7 +24,10 @@ export async function screenText(token: string, sessionId: string, settle = 400)
   const write = (data: Uint8Array | string) =>
     writes.push(new Promise<void>((done) => terminal.write(data, () => done())));
   await new Promise<void>((resolveRead, reject) => {
-    const timer = setTimeout(() => socket.close(), settle);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    socket.onopen = () => {
+      timer = setTimeout(() => socket.close(), settle);
+    };
     socket.onerror = () => {
       clearTimeout(timer);
       reject(new Error("terminal socket failed"));
