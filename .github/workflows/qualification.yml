@@ -154,11 +154,23 @@ jobs:
       - name: Install the terminal emulator used to check screens
         working-directory: web
         run: npm ci
-      - name: S-01 to S-10 with 1,000, 10,000 and 100,000 lines
-        run: node scripts/runtime-qualification.mjs --out "qualification-${{ matrix.os }}.json"
+      - name: S-01 to S-10 with 1,000, 10,000 and 100,000 lines, then repeated session cycles
+        run: node scripts/runtime-qualification.mjs --cycles 10 --out "qualification-${{ matrix.os }}.json"
       - name: One million lines
         if: ${{ !cancelled() }}
-        run: node scripts/runtime-qualification.mjs --scenarios S-01,S-05,S-10 --loads 1000000 --kinds ascii,unicode,ansi --out "qualification-large-${{ matrix.os }}.json"
+        run: node scripts/runtime-qualification.mjs --scenarios S-01,S-05,S-10 --loads 1000000 --kinds ascii,unicode,ansi --cycles 0 --out "qualification-large-${{ matrix.os }}.json"
+      - name: Resizes during output, repeated
+        if: ${{ !cancelled() }}
+        run: |
+          failed=0
+          for run in $(seq 20); do
+            if ! node scripts/runtime-qualification.mjs --scenarios S-08 --loads 100000 --kinds ascii --cycles 0 --out "qualification-resize-${{ matrix.os }}-$run.json" > run.log 2>&1; then
+              failed=$((failed + 1))
+              grep -E "^(FAIL|     )" run.log
+            fi
+          done
+          echo "RESIZE os=${{ matrix.os }} runs=20 failed=$failed"
+          [ "$failed" -eq 0 ]
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
@@ -167,13 +179,16 @@ jobs:
           retention-days: 30
 
   restoration:
-    name: Reload under heavy output (${{ matrix.os }}, ${{ matrix.browser }})
+    name: Reload under heavy output (${{ matrix.os }}, ${{ matrix.browser }}, ${{ matrix.load }})
     needs: web
     strategy:
       fail-fast: false
       matrix:
         os: [windows-latest, ubuntu-latest, macos-latest]
         browser: [chromium, firefox]
+        load: [idle]
+        include:
+          - { os: windows-latest, browser: chromium, load: half-cpu }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 180
     defaults:
@@ -181,6 +196,7 @@ jobs:
         shell: bash
     env:
       BROWSER: ${{ matrix.browser }}
+      LOAD: ${{ matrix.load }}
       RUNS: ${{ inputs.restoration_runs || '30' }}
       SUITE_RUNS: ${{ inputs.suite_runs || '2' }}
     steps:
@@ -207,6 +223,10 @@ jobs:
         working-directory: web
         run: |
           set -o pipefail
+          if [ "$LOAD" = half-cpu ]; then
+            cores=$(node -p "require('os').cpus().length")
+            for _ in $(seq $(( cores > 1 ? cores / 2 : 1 ))); do node -e "for (;;) {}" & done
+          fi
           mkdir -p ../failures
           failed=0
           for run in $(seq "$RUNS"); do
@@ -221,7 +241,7 @@ jobs:
             grep -h '^BURST-PHASES' run.log | sed "s/^/RUN $run $outcome /"
             grep -hE '^ +[0-9]+ (passed|failed|flaky|skipped)' run.log | tr -s ' ' | sed "s/^/RUN $run /"
           done
-          echo "RESTORATION os=${{ matrix.os }} browser=$BROWSER runs=$RUNS failed=$failed"
+          echo "RESTORATION os=${{ matrix.os }} browser=$BROWSER load=$LOAD runs=$RUNS failed=$failed"
           [ "$failed" -eq 0 ]
       - name: Repeat the whole suite
         if: ${{ !cancelled() }}
@@ -241,12 +261,12 @@ jobs:
             grep -h '^BURST-PHASES' suite.log | sed "s/^/SUITE $run $outcome /"
             grep -hE '^ +[0-9]+ (passed|failed|flaky|skipped)' suite.log | tr -s ' ' | sed "s/^/SUITE $run /"
           done
-          echo "SUITE os=${{ matrix.os }} browser=$BROWSER runs=$SUITE_RUNS failed=$failed"
+          echo "SUITE os=${{ matrix.os }} browser=$BROWSER load=$LOAD runs=$SUITE_RUNS failed=$failed"
           [ "$failed" -eq 0 ]
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
-          name: restoration-${{ matrix.os }}-${{ matrix.browser }}
+          name: restoration-${{ matrix.os }}-${{ matrix.browser }}-${{ matrix.load }}
           path: failures
           retention-days: 14
 
