@@ -340,7 +340,17 @@ class TerminalClient {
   }
 
   seen(text) {
-    return this.tail.includes(text);
+    return this.tail.includes(text) || this.rendered().includes(text);
+  }
+
+  rendered() {
+    if (!this.term) return "";
+    const buffer = this.term.buffer.active;
+    const lines = [];
+    for (let y = Math.max(0, buffer.length - this.term.rows * 2); y < buffer.length; y += 1) {
+      lines.push(buffer.getLine(y)?.translateToString(true) ?? "");
+    }
+    return lines.join("\n");
   }
 
   async waitFor(text, timeout) {
