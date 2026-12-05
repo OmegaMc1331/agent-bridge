@@ -112,6 +112,10 @@ impl TerminalState {
         self.ring.end()
     }
 
+    pub fn retained_from(&self) -> u64 {
+        self.ring.start()
+    }
+
     pub fn ingest(&mut self, bytes: &[u8]) {
         if bytes.is_empty() {
             return;

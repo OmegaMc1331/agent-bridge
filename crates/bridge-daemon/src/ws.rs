@@ -1,4 +1,5 @@
 use std::sync::Arc;
+use std::time::Instant;
 
 use axum::extract::ws::{CloseFrame, Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{Path, State};
@@ -245,7 +246,7 @@ async fn flush(
     for _ in 0..CHUNKS_PER_TURN {
         match runtime.read_from(offset, OUTPUT_CHUNK) {
             RingRead::Bytes(bytes) => {
-                sink.send(output_frame(offset, &bytes)).await?;
+                send_output(runtime, sink, offset, &bytes).await?;
                 offset += bytes.len() as u64;
             }
             RingRead::UpToDate => return Ok((offset, true)),
@@ -269,7 +270,7 @@ async fn flush_until(
             usize::try_from(limit - offset).map_or(OUTPUT_CHUNK, |left| left.min(OUTPUT_CHUNK));
         match runtime.read_from(offset, max) {
             RingRead::Bytes(bytes) => {
-                sink.send(output_frame(offset, &bytes)).await?;
+                send_output(runtime, sink, offset, &bytes).await?;
                 offset += bytes.len() as u64;
             }
             RingRead::UpToDate => break,
@@ -279,7 +280,20 @@ async fn flush_until(
     Ok(offset)
 }
 
+async fn send_output(
+    runtime: &SessionRuntime,
+    sink: &mut Sink,
+    offset: u64,
+    bytes: &[u8],
+) -> SendResult {
+    let started = Instant::now();
+    sink.send(output_frame(offset, bytes)).await?;
+    runtime.record_sent(bytes.len(), started.elapsed());
+    Ok(())
+}
+
 async fn resync(runtime: &SessionRuntime, sink: &mut Sink) -> Result<u64, axum::Error> {
+    runtime.record_resync();
     let snapshot = runtime.snapshot();
     sink.send(snapshot_frame(&snapshot)).await?;
     Ok(snapshot.sequence)

@@ -11,6 +11,7 @@ use axum::response::{IntoResponse, Response};
 use bridge_core::model::{AgentProfile, LaunchConfiguration, Project, Session, now_ms};
 use bridge_core::preferences::SCROLLBACK_CHOICES;
 use bridge_core::presets::PRESETS;
+use bridge_core::runtime::RuntimeDiagnostics;
 use bridge_core::terminal::{
     ExportFormat, ExportScope, HISTORY_BYTES, TerminalLimits, TerminalSize, TerminalState,
 };
@@ -626,6 +627,18 @@ pub async fn mark_session_seen(
     }
     app.sessions.mark_seen(id);
     Ok(StatusCode::NO_CONTENT)
+}
+
+pub async fn session_diagnostics(
+    State(app): State<Arc<App>>,
+    UrlPath(id): UrlPath<String>,
+) -> ApiResult<RuntimeDiagnostics> {
+    let session = load_session(&app, &id).await?;
+    app.supervisor
+        .get(session.id)
+        .filter(|runtime| !runtime.is_exited())
+        .map(|runtime| Json(runtime.diagnostics()))
+        .ok_or_else(|| ApiError::conflict("session_not_running", "the session is not running"))
 }
 
 pub async fn stop_session(

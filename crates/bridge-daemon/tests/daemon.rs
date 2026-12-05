@@ -1662,3 +1662,126 @@ fn environment_values_are_write_only_and_still_reach_the_agent() {
     let (_, one) = daemon.call("GET", &format!("/api/v1/sessions/{id}"), Some(&token), None);
     assert!(!one.to_string().contains("sk-test-secret"));
 }
+
+fn diagnostics(daemon: &Daemon, token: &str, id: &str) -> Value {
+    let (status, body) = daemon.call(
+        "GET",
+        &format!("/api/v1/sessions/{id}/diagnostics"),
+        Some(token),
+        None,
+    );
+    assert_eq!(status, 200, "{body}");
+    body
+}
+
+fn shown_text(terminal: &Terminal) -> String {
+    let snapshot = terminal
+        .snapshots
+        .last()
+        .map(|(_, data)| String::from_utf8_lossy(data).into_owned())
+        .unwrap_or_default();
+    snapshot + &terminal.output_text()
+}
+
+#[test]
+fn a_client_that_stops_reading_holds_back_neither_the_terminal_nor_other_clients() {
+    const LINES: &str = "400000";
+    let daemon = Daemon::start();
+    let token = daemon.browser_token();
+    fixture_profile(&daemon, &token, "burst", &["burst", LINES, "stalled"]);
+    let project = import_project(&daemon, &token);
+    let session = create_session(&daemon, &token, &project, "burst");
+    let id = session["id"].as_str().expect("session id").to_owned();
+    let path = format!("/ws/v1/sessions/{id}");
+
+    let mut stalled_socket = connect(&daemon, &path, &token, None).expect("stalled client");
+    let mut stalled = Terminal::default();
+    stalled.wait_until(&mut stalled_socket, "the burst waits", |terminal| {
+        shown_text(terminal).contains("stalled WAITING")
+    });
+    let mut watcher_socket = connect(&daemon, &path, &token, None).expect("watching client");
+    let mut watcher = Terminal::default();
+    watcher.wait_until(&mut watcher_socket, "attached", |terminal| {
+        terminal.has_message("attached").is_some()
+    });
+    stalled_socket
+        .send(Message::Binary(b"\r".to_vec().into()))
+        .expect("start the burst");
+
+    let deadline = Instant::now() + Duration::from_secs(180);
+    while !watcher.output_text().contains("stalled READY") {
+        assert!(
+            Instant::now() < deadline,
+            "the burst did not finish while one client stopped reading: {}",
+            diagnostics(&daemon, &token, &id)
+        );
+        assert!(!watcher.closed, "the watching client was disconnected");
+        watcher.pump(&mut watcher_socket);
+        if watcher.output.len() > 1 << 20 {
+            let keep = watcher.output.len() - 4096;
+            watcher.output.drain(..keep);
+        }
+    }
+
+    let held = diagnostics(&daemon, &token, &id);
+    let end = held["terminal"]["end_offset"].as_u64().expect("end offset");
+    let retained_from = held["terminal"]["retained_from"]
+        .as_u64()
+        .expect("retained offset");
+    let replay = held["terminal"]["replay_bytes"]
+        .as_u64()
+        .expect("replay size");
+    assert_eq!(held["pty"]["bytes"].as_u64(), Some(end), "{held}");
+    assert!(end > 16 * replay, "the burst outgrew what is kept: {held}");
+    assert!(end - retained_from <= replay, "{held}");
+    assert_eq!(held["transport"]["clients"], 2, "{held}");
+
+    let deadline = Instant::now() + Duration::from_secs(180);
+    while !(stalled.snapshots.len() > 1 && stalled.next_offset.is_some_and(|offset| offset >= end))
+    {
+        assert!(
+            Instant::now() < deadline,
+            "the stalled client did not catch up: {}",
+            diagnostics(&daemon, &token, &id)
+        );
+        assert!(!stalled.closed, "the stalled client was disconnected");
+        stalled.pump(&mut stalled_socket);
+    }
+    let resumed = diagnostics(&daemon, &token, &id);
+    assert!(
+        resumed["transport"]["resyncs"].as_u64() >= Some(1),
+        "the client that fell behind was resynchronised: {resumed}"
+    );
+    assert!(shown_text(&stalled).contains("stalled READY"), "{resumed}");
+
+    watcher_socket
+        .send(Message::Binary(b"from the viewer\r".to_vec().into()))
+        .expect("send input");
+    watcher.wait_until(&mut watcher_socket, "an error for the viewer", |terminal| {
+        terminal.has_message("error").is_some()
+    });
+    stalled_socket
+        .send(Message::Binary(b"still interactive\r".to_vec().into()))
+        .expect("send input");
+    stalled.wait_until(&mut stalled_socket, "input after the burst", |terminal| {
+        terminal.output_text().contains("LINE still interactive")
+    });
+    assert!(!stalled.output_text().contains("from the viewer"));
+    close_gracefully(&mut stalled_socket);
+    close_gracefully(&mut watcher_socket);
+    let (status, _) = daemon.call(
+        "POST",
+        &format!("/api/v1/sessions/{id}/stop"),
+        Some(&token),
+        None,
+    );
+    assert_eq!(status, 200);
+    let (status, body) = daemon.call(
+        "GET",
+        &format!("/api/v1/sessions/{id}/diagnostics"),
+        Some(&token),
+        None,
+    );
+    assert_eq!(status, 409, "{body}");
+    assert_eq!(body["error"]["code"], "session_not_running", "{body}");
+}

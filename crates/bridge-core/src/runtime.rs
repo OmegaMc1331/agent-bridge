@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 
 use bridge_pty::{ExitStatus, PtyControl, SpawnError, SpawnSpec};
 use parking_lot::Mutex;
+use serde::Serialize;
 use tokio::sync::{mpsc, watch};
 
 use crate::model::{SessionId, now_ms};
@@ -82,6 +83,76 @@ pub enum InputError {
     Closed,
 }
 
+#[derive(Debug, Default)]
+struct Counters {
+    reads: AtomicU64,
+    bytes_read: AtomicU64,
+    largest_read: AtomicU64,
+    read_wait_ns: AtomicU64,
+    ingest_ns: AtomicU64,
+    lock_wait_ns: AtomicU64,
+    snapshots: AtomicU64,
+    snapshot_ns: AtomicU64,
+    frames_sent: AtomicU64,
+    bytes_sent: AtomicU64,
+    send_wait_ns: AtomicU64,
+    resyncs: AtomicU64,
+}
+
+fn add_duration(counter: &AtomicU64, duration: Duration) {
+    let nanos = u64::try_from(duration.as_nanos()).unwrap_or(u64::MAX);
+    counter.fetch_add(nanos, Ordering::Relaxed);
+}
+
+fn millis(counter: &AtomicU64) -> f64 {
+    counter.load(Ordering::Relaxed) as f64 / 1_000_000.0
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct RuntimeDiagnostics {
+    pub uptime_ms: i64,
+    pub pty: PtyDiagnostics,
+    pub terminal: TerminalDiagnostics,
+    pub transport: TransportDiagnostics,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct PtyDiagnostics {
+    pub reads: u64,
+    pub bytes: u64,
+    pub largest_read: u64,
+    pub waiting_ms: f64,
+    pub last_read_ms_ago: i64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct TerminalDiagnostics {
+    pub end_offset: u64,
+    pub retained_from: u64,
+    pub seen_offset: u64,
+    pub unread: bool,
+    pub cols: u16,
+    pub rows: u16,
+    pub history_rows: usize,
+    pub history_bytes: usize,
+    pub scrollback_lines: usize,
+    pub replay_bytes: usize,
+    pub ingest_ms: f64,
+    pub lock_wait_ms: f64,
+    pub snapshots: u64,
+    pub snapshot_ms: f64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct TransportDiagnostics {
+    pub clients: usize,
+    pub controlled: bool,
+    pub frames_sent: u64,
+    pub bytes_sent: u64,
+    pub send_wait_ms: f64,
+    pub resyncs: u64,
+}
+
 #[derive(Default)]
 struct Clients {
     next: ClientId,
@@ -115,6 +186,7 @@ pub struct SessionRuntime {
     unread: watch::Sender<bool>,
     input: Mutex<Option<mpsc::Sender<Vec<u8>>>>,
     last_output: AtomicI64,
+    counters: Counters,
 }
 
 impl SessionRuntime {
@@ -149,6 +221,7 @@ impl SessionRuntime {
             unread: watch::Sender::new(false),
             input: Mutex::new(Some(input_tx)),
             last_output: AtomicI64::new(now_ms()),
+            counters: Counters::default(),
         });
         let label = id.simple().to_string();
         let label = &label[..8];
@@ -157,7 +230,11 @@ impl SessionRuntime {
         let reader_runtime = Arc::clone(&runtime);
         let reader = spawned.reader;
         let started = spawn_thread(format!("pty-read-{label}"), move || {
-            reader.run(|chunk| reader_runtime.ingest(chunk));
+            let mut waiting_since = Instant::now();
+            reader.run(|chunk| {
+                reader_runtime.ingest(chunk, waiting_since.elapsed());
+                waiting_since = Instant::now();
+            });
             drop(reader_done_tx);
         })
         .and_then(|()| {
@@ -238,7 +315,13 @@ impl SessionRuntime {
     }
 
     pub fn snapshot(&self) -> Snapshot {
-        self.terminal.lock().snapshot()
+        let terminal = self.terminal.lock();
+        let started = Instant::now();
+        let snapshot = terminal.snapshot();
+        drop(terminal);
+        self.counters.snapshots.fetch_add(1, Ordering::Relaxed);
+        add_duration(&self.counters.snapshot_ns, started.elapsed());
+        snapshot
     }
 
     pub fn end_offset(&self) -> u64 {
@@ -378,6 +461,68 @@ impl SessionRuntime {
         self.unread.subscribe()
     }
 
+    pub fn record_sent(&self, bytes: usize, waited: Duration) {
+        self.counters.frames_sent.fetch_add(1, Ordering::Relaxed);
+        self.counters
+            .bytes_sent
+            .fetch_add(bytes as u64, Ordering::Relaxed);
+        add_duration(&self.counters.send_wait_ns, waited);
+    }
+
+    pub fn record_resync(&self) {
+        self.counters.resyncs.fetch_add(1, Ordering::Relaxed);
+    }
+
+    pub fn diagnostics(&self) -> RuntimeDiagnostics {
+        let (end_offset, retained_from, size, history_rows, history_bytes, limits) = {
+            let terminal = self.terminal.lock();
+            (
+                terminal.end_offset(),
+                terminal.retained_from(),
+                terminal.size(),
+                terminal.history_rows(),
+                terminal.history_bytes(),
+                terminal.limits(),
+            )
+        };
+        let counters = &self.counters;
+        let now = now_ms();
+        RuntimeDiagnostics {
+            uptime_ms: now - self.started_at,
+            pty: PtyDiagnostics {
+                reads: counters.reads.load(Ordering::Relaxed),
+                bytes: counters.bytes_read.load(Ordering::Relaxed),
+                largest_read: counters.largest_read.load(Ordering::Relaxed),
+                waiting_ms: millis(&counters.read_wait_ns),
+                last_read_ms_ago: now - self.last_output.load(Ordering::Relaxed),
+            },
+            terminal: TerminalDiagnostics {
+                end_offset,
+                retained_from,
+                seen_offset: self.seen_offset(),
+                unread: self.unread(),
+                cols: size.cols,
+                rows: size.rows,
+                history_rows,
+                history_bytes,
+                scrollback_lines: limits.scrollback_lines,
+                replay_bytes: limits.replay_bytes,
+                ingest_ms: millis(&counters.ingest_ns),
+                lock_wait_ms: millis(&counters.lock_wait_ns),
+                snapshots: counters.snapshots.load(Ordering::Relaxed),
+                snapshot_ms: millis(&counters.snapshot_ns),
+            },
+            transport: TransportDiagnostics {
+                clients: self.client_count(),
+                controlled: self.has_controller.load(Ordering::Acquire),
+                frames_sent: counters.frames_sent.load(Ordering::Relaxed),
+                bytes_sent: counters.bytes_sent.load(Ordering::Relaxed),
+                send_wait_ms: millis(&counters.send_wait_ns),
+                resyncs: counters.resyncs.load(Ordering::Relaxed),
+            },
+        }
+    }
+
     fn is_controller(&self, id: ClientId) -> bool {
         self.view.borrow().controller == Some(id)
     }
@@ -447,9 +592,11 @@ impl SessionRuntime {
         }
     }
 
-    fn ingest(&self, chunk: &[u8]) {
+    fn ingest(&self, chunk: &[u8], waited: Duration) {
+        let asked = Instant::now();
         let (end, replies, seen) = {
             let mut terminal = self.terminal.lock();
+            add_duration(&self.counters.lock_wait_ns, asked.elapsed());
             terminal.ingest(chunk);
             let replies = if self.has_controller.load(Ordering::Acquire) {
                 terminal.discard_queries();
@@ -475,6 +622,16 @@ impl SessionRuntime {
         {
             let _ = input.try_send(replies);
         }
+        let counters = &self.counters;
+        counters.reads.fetch_add(1, Ordering::Relaxed);
+        counters
+            .bytes_read
+            .fetch_add(chunk.len() as u64, Ordering::Relaxed);
+        counters
+            .largest_read
+            .fetch_max(chunk.len() as u64, Ordering::Relaxed);
+        add_duration(&counters.read_wait_ns, waited);
+        add_duration(&counters.ingest_ns, asked.elapsed());
     }
 
     fn finish(
