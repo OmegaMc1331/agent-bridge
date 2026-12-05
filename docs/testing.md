@@ -4,15 +4,16 @@ Every test in this repository runs real code against real processes: real pseudo
 
 | Suite | What | Where it runs |
 |---|---|---|
-| Rust | 163 tests (on Windows; a few are specific to one platform) | `cargo test --workspace`, CI on Windows, Linux and macOS |
-| Web unit | 69 Vitest tests | `npm test` in `web/` |
+| Rust | 168 tests (on Windows; a few are specific to one platform) | `cargo test --workspace`, CI on Windows, Linux and macOS |
+| Web unit | 71 Vitest tests | `npm test` in `web/` |
 | End-to-end | 44 Playwright tests × 2 browsers, including the 25 steps of the v0.2.0 acceptance scenario and the reconstruction of terminals against a live one | `npm run test:e2e` in `web/` |
 | Terminal fidelity | 7 recordings of real terminal programs and 2 written by scripts | `npm run test:fidelity` in `web/` |
 | Interface check | a real shell, Vim and optionally a built-in agent started and used from the interface, including Ctrl+C | `node scripts/interface-check.mjs`, CI on Windows, Linux and macOS |
 | Clone check | a public GitHub repository cloned through the API and used by a session | `node scripts/clone-check.mjs`, CI on Windows, Linux and macOS |
 | Installers | 40 Node tests run against `install.sh` with several shells and against `install.ps1` with Windows PowerShell 5.1 and PowerShell 7 | `node --test tests/installers/installers.test.mjs`, CI on Windows, Linux and macOS, and the release workflow before publishing |
 | Real agents | Codex, Claude Code, OpenCode, Gemini CLI | `node scripts/real-agents.mjs`, on demand |
-| Performance | latency, throughput, memory, CPU, clean-up | `node scripts/measure.mjs`, on demand |
+| Runtime qualification | terminal scenarios S-01 to S-10 from 1,000 to 1,000,000 lines, session cycles, repeated activity, reload and resize tests | `node scripts/runtime-qualification.mjs` and the Runtime qualification workflow, on demand ([details](runtime-qualification.md)) |
+| Performance | latency, throughput, memory, CPU, reconnection, snapshots, slow clients, clean-up | `node scripts/measure.mjs`, on demand, and against the previous release in the Runtime qualification workflow |
 | Workspace performance | tab switches, layout changes, group cycles, reload, frontend memory, scrollback cost | `node scripts/workspace-measure.mjs`, on demand |
 
 ## Running everything
@@ -146,7 +147,7 @@ Five suites in `tests/installers` share one harness (`harness.mjs`, `suite.mjs`)
 | `concurrency.test.mjs` | Two operations at once, locks and their owners (TC-01 to TC-10 below). |
 | `recovery.test.mjs` | Interrupted and failed replacements and their recovery (R05 to R20 below). |
 | `interrupt.test.mjs` | Real `Ctrl+C`, signals and forced termination at each step. |
-| `upgrade.test.mjs` | Real updates from the published v0.2.0 and v0.2.1. |
+| `upgrade.test.mjs` | Real updates from the published v0.2.1 and v0.2.2. |
 | `contract.test.mjs` | The four scripts share the same lock, journal and recovery code, need no toolchain, and order versions by SemVer. |
 
 `installers.test.mjs` runs the installers exactly as people do: `install.sh` is piped to `sh -s --` like `curl | sh`, and `install.ps1` runs through `-File`, `iex` and a script block. Each test gets its own home, temporary, install and data directories. A local server (`server.mjs`) answers like the GitHub API and release downloads, including the redirect to the download host; the installers reach it through `AGENT_BRIDGE_INSTALL_TEST_SERVER`, which only accepts a loopback address. Archives (`archives.mjs`) are written by the test itself so that broken ones can be built.
@@ -215,11 +216,11 @@ A process created in a new process group ignores `Ctrl+C`, and its children inhe
 
 ### Real releases
 
-With `INSTALLER_CANDIDATE_DIR` (archives and `SHA256SUMS` of the build under test), `INSTALLER_PREVIOUS_DIR` (the published v0.2.1) and `INSTALLER_OLDER_DIR` (the published v0.2.0), the tests use the real binaries:
+With `INSTALLER_CANDIDATE_DIR` (archives and `SHA256SUMS` of the build under test), `INSTALLER_PREVIOUS_DIR` (the published v0.2.2) and `INSTALLER_OLDER_DIR` (the published v0.2.1), the tests use the real binaries:
 
 - the candidate installs, starts, answers and stops;
-- v0.2.0 and v0.2.1 are each installed and started; a project (a real Git repository), an agent profile, a session that runs to completion, a saved layout and a preference are created through the API; Agent Bridge is stopped and updated to the candidate. Every file of the data directory except logs is unchanged by the installer, and the candidate shows the same projects, profiles, sessions, layouts and preferences;
-- from v0.2.1, the update continues: the same version again changes nothing, an implicit downgrade is refused with the binary unchanged, an explicit one installs v0.2.1, the candidate is installed again, uninstalled with the data kept, and installed once more with the data still readable;
+- v0.2.1 and v0.2.2 are each installed and started; a project (a real Git repository), an agent profile, a session that runs to completion, a saved layout and a preference are created through the API; Agent Bridge is stopped and updated to the candidate. Every file of the data directory except logs is unchanged by the installer, and the candidate shows the same projects, profiles, sessions, layouts and preferences;
+- from v0.2.2, the update continues: the same version again changes nothing, an implicit downgrade is refused with the binary unchanged, an explicit one installs v0.2.2, the candidate is installed again, uninstalled with the data kept, and installed once more with the data still readable;
 - a running Agent Bridge is neither replaced nor stopped by the installer or the uninstaller, also when it was started with another `AGENT_BRIDGE_HOME` and port.
 
 ### Running them
@@ -272,7 +273,12 @@ Two scripts measure release builds with a temporary data directory, using the te
 - **idle**: resident memory and CPU of the daemon over 10 seconds with no sessions;
 - **10 sessions**: 10 fixture sessions, each with an attached WebSocket viewer, idle for 10 seconds;
 - **keystroke echo**: time from sending one byte over the WebSocket to receiving its echo (200 samples);
+- **memory per session count**: resident memory after the first session and after the fourth;
+- **reconnection**: time from opening a terminal socket to receiving its first snapshot (20 samples);
+- **snapshot**: time to receive the snapshot of a session whose scrollback is full, and its size;
 - **throughput**: 32 MiB of output delivered to a WebSocket client;
+- **slow client**: a burst of 100,000 lines to one client, alone and with a second client that stops reading, five times each; the number of snapshots the reading client received;
+- **restoration**: a client attached after a fifth of a 100,000-line burst, time until it shows the end, five times;
 - **churn**: 50 cycles of create, attach, stop and delete, with memory before and after and any processes left behind;
 - **shutdown**: `agent-bridge stop` with 10 running sessions.
 

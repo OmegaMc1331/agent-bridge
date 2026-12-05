@@ -4,10 +4,31 @@ All notable changes to Agent Bridge are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.2.3] - 2026-12-05
+
+Runtime Reliability. Session activity now stays consistent between the API and the event stream, terminals no longer overload the processor when the browser draws WebGL in software, and the runtime can report its own progress. The database is unchanged; updating from v0.2.1 or v0.2.2 keeps all data. See [docs/runtime-qualification.md](docs/runtime-qualification.md) and the [audit](docs/v0.2.3-audit.md).
+
+### Added
+
+- **Runtime diagnostics.** `GET /api/v1/sessions/{id}/diagnostics` returns counters of a running session's PTY, terminal state and transport: reads, bytes, waiting and ingest times, snapshots, frames, resyncs, clients. In the web interface, `window.agentBridgeTerminals()` returns each terminal's renderer, phase and connection counters. Debug log lines for viewers and the unread flag are turned on with `AGENT_BRIDGE_LOG=info,bridge_core=debug,bridge_daemon=debug`. None of them holds terminal content, input or credentials, and nothing is sent anywhere.
+- **Runtime qualification.** `scripts/runtime-qualification.mjs` runs ten terminal scenarios (bursts of up to one million lines, concurrent sessions, hidden and absent viewers, reloads, stalled clients, reconnection storms, resizes, typing during output, memory) and checks every line of the history and every client's screen. A manual workflow repeats it on the five targets with the activity, reload, resize and installer-stub tests, and compares performance with the previous release.
+- `scripts/measure.mjs` measures memory per session count, reconnection, full snapshots, bursts with a stalled client and restoration during a burst; `scripts/compare-measurements.mjs` compares two builds and flags differences above 10%.
+
+### Changed
+
+- Terminals use xterm.js's DOM renderer when WebGL runs on the processor (SwiftShader, llvmpipe and other software renderers, as in virtual machines, remote desktops and headless browsers). On a Windows runner without GPU, a 100,000-line burst took 8.1–17 s to draw with WebGL and 2.8–3.4 s with the DOM renderer. Browsers with hardware acceleration keep WebGL.
+
 ### Fixed
 
+- A window could keep a session marked unread after it had been read. Session views (responses, `session_updated`, the session list) reported the unread flag before its change was announced, and a change undone within the 250 ms the announcer waits was never announced, so nothing corrected the window. Session views now report the value last announced. Seen as an intermittent end-to-end failure, 16 times in 60 runs on Linux; none in 240 runs on four platforms with the fix. v0.2.1 and v0.2.2 have this fault.
 - When nothing read its output any more (`curl ... | sh | head`) and `SIGPIPE` was ignored, as on CI runners, the Linux and macOS installer could leave its lock on the shell startup files behind; the next installer or uninstaller then left the startup files alone and asked for the lock to be removed by hand. bash 3.2, the `/bin/sh` of macOS, kept the text it had failed to write and added it to the lock's record, so the installer no longer recognized its own lock. After a failed write, the installers and uninstallers now send their output to `/dev/null`. Found by the check that installs the published v0.2.2 on macOS Intel. The one-line commands download the scripts from `main`, so they include this fix; the v0.2.2 archives are unchanged.
 - When a new session printed before the daemon started watching it, no `session_activity` event announced its unread output. The session's own state in the API usually showed it unread, but a client that relied on the events could show it as read until its next change. Seen as an intermittent failure of a daemon test: it failed 34 times in 240 on a busy Linux runner, and none with the fix. The same code is in v0.2.1 and v0.2.2.
+- The stand-in binary of the macOS installer interruption tests could miss `SIGINT` under bash 3.2, so the tests waited until their timeout. The real installers were not affected and are unchanged.
+- Test fixes: the end-to-end scenario no longer counts its own screen reads as a viewer, and the screen-reading helper waits for its socket to open before its timer starts.
+
+### Known limitations
+
+- On Windows, resizing a terminal while a program prints at full speed can drop a few lines from the scrollback, because ConPTY repaints over lines it has already sent. The screen is right, and the daemon delivers every byte ConPTY writes.
 
 ## [0.2.2] - 2026-12-05
 
@@ -121,7 +142,8 @@ First release.
 - Documentation: architecture, agent profiles, session lifecycle, terminal protocol and REST API, security, platform support, testing and performance.
 - Test suites: Rust unit and integration tests, web unit tests, Playwright end-to-end tests in Chromium and Firefox, terminal fidelity checks against recordings of real programs, a real-agent check and performance measurements.
 
-[Unreleased]: https://github.com/OmegaMc1331/agent-bridge/compare/v0.2.2...HEAD
+[Unreleased]: https://github.com/OmegaMc1331/agent-bridge/compare/v0.2.3...HEAD
+[0.2.3]: https://github.com/OmegaMc1331/agent-bridge/releases/tag/v0.2.3
 [0.2.2]: https://github.com/OmegaMc1331/agent-bridge/releases/tag/v0.2.2
 [0.2.1]: https://github.com/OmegaMc1331/agent-bridge/releases/tag/v0.2.1
 [0.2.0]: https://github.com/OmegaMc1331/agent-bridge/releases/tag/v0.2.0

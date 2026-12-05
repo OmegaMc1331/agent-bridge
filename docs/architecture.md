@@ -56,13 +56,15 @@ Each live session has a `SessionRuntime` (in `bridge-core`) with three threads: 
 - an **`avt` emulator** that keeps the screen, the most recent 1,000 lines of scrollback, both screen buffers, cursor and modes;
 - an **encoded history** of older lines, which the emulator hands over as they scroll out of its own scrollback. Each line is stored as text with the escape codes for its colours and attributes, up to the scrollback chosen in the settings and at most 8 MiB per session (see [terminal-preferences.md](terminal-preferences.md#scrollback));
 - a **mode tracker** for input modes the emulator does not model (application cursor keys, bracketed paste, mouse tracking and encodings, focus events, keypad mode);
-- an **unread marker**: the offset up to which output was produced while a client was on screen. Output past it sets the session's `unread` flag.
+- an **unread marker**: the offset up to which output was produced while a client was on screen. Output past it sets the session's `unread` flag. A task per session announces changes of the flag on the event stream at most 250 ms after them and records the value it announced; session views report that value, so they never show a change that is never announced.
 
 When the terminal grows taller on the main screen, the emulator would pull lines back from the scrollback onto the screen. ConPTY does not: it adds the rows below and repaints its own screen from the top. Agent Bridge follows ConPTY, in the daemon and in the browser, so that no history is overwritten by the repaint.
 
 A browser that attaches gets a **snapshot** (escape sequences that rebuild the whole terminal state, history included, in a freshly reset xterm.js), followed by live output from the snapshot's offset. A browser that falls behind by more than the ring holds gets a new snapshot instead of the missing bytes. Each attached client says whether it is on screen; that decides who controls the session and whether output counts as seen. See [terminal-protocol.md](terminal-protocol.md).
 
 **Export** renders the same state (history and screen) as plain text or as text with colour codes only, in the daemon, on request.
+
+**Counters.** Each runtime counts its PTY reads, bytes and waiting time, the time spent ingesting output and waiting for the terminal lock, its snapshots, and the frames, bytes, sending time and resyncs of its clients, with atomic additions. `GET /api/v1/sessions/{id}/diagnostics` returns them; they hold no terminal content. See [runtime-qualification.md](runtime-qualification.md#diagnostics).
 
 Session states and transitions are described in [session-lifecycle.md](session-lifecycle.md).
 
@@ -85,7 +87,7 @@ Projects are Git working trees on the local disk. Agent Bridge runs the `git` ex
 The interface is a single-page React application with zustand stores:
 
 - `api/` is the REST client, the sign-in flow, the event stream (`/ws/v1/events`, which pushes changes to sessions, projects, profiles, the workspace, preferences and saved layouts), and WebSocket helpers.
-- `features/terminals/` holds `TerminalConnection` (protocol, sequencing, backpressure, reconnects, visibility reports), the terminal registry, groups, tabs, the split tree, the find bar and the export dialog. The registry keeps one xterm.js instance (with the fit, Unicode 11, search and WebGL addons, falling back to the DOM renderer) per open tab. A terminal is moved into a group's terminal area when its tab is shown and detached from the page, still connected, when it is hidden; at most six hidden terminals are kept, the least recently shown beyond that are released and rebuilt from a snapshot when shown again.
+- `features/terminals/` holds `TerminalConnection` (protocol, sequencing, backpressure, reconnects, visibility reports), the terminal registry, groups, tabs, the split tree, the find bar and the export dialog. The registry keeps one xterm.js instance (with the fit, Unicode 11, search and WebGL addons) per open tab. It uses the DOM renderer instead of WebGL when WebGL is unavailable or runs on the processor (SwiftShader, llvmpipe, softpipe, Microsoft Basic Render Driver), and `window.agentBridgeTerminals()` reports each terminal's renderer, phase and connection counters. A terminal is moved into a group's terminal area when its tab is shown and detached from the page, still connected, when it is hidden; at most six hidden terminals are kept, the least recently shown beyond that are released and rebuilt from a snapshot when shown again.
 - `features/commands/` holds the command registry shared by the palette and the shortcuts, the fuzzy matcher and the key-binding rules.
 - `features/projects`, `features/sessions`, `features/agents`, `features/layouts` and `features/settings` hold the sidebar, dialogs, profile editor, saved layouts and settings.
 - `stores/` holds application state and the pure layout model (split, move, close, presets, validation). The workspace is saved to the daemon a short moment after each change with the revision it was based on; a conflict loads the newer version. See [workspace.md](workspace.md).

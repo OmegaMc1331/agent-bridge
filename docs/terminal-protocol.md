@@ -54,7 +54,7 @@ Client messages are limited to 1 MiB.
 1. The server sends `attached`, then a snapshot frame, then output frames from the snapshot's sequence onwards.
 2. If the session is not running (exited, failed or interrupted), the server sends `attached` with `client_id: null`, the last stored snapshot if there is one, an `exit` message, and closes the socket. This is how a finished session still shows its last screen.
 
-The snapshot reproduces everything a terminal needs to continue exactly where the agent is: scrollback, the primary and alternate screen buffers, colours and attributes, cursor position, shape and visibility, saved cursors, scrolling regions, tab stops, character sets, and the input modes that change what keys send (application cursor keys and keypad, bracketed paste, mouse tracking and encoding, focus reporting). Sequences xterm.js does not implement (`DECRSPS`, `CTC`, 8-bit C1 controls) are rewritten into equivalents it understands. Blank cells at the end of a row are not written, so a restored row holds only its text, as the original did: copying a selection gives no trailing spaces, and narrowing the terminal later reflows it like the original. The one exception is the bottom row of a completely full screen, which keeps its blank cells.
+The snapshot reproduces everything a terminal needs to continue exactly where the agent is: scrollback, the primary and alternate screen buffers, colours and attributes, cursor position, shape and visibility, saved cursors, scrolling regions, tab stops, character sets, and the input modes that change what keys send (application cursor keys and keypad, bracketed paste, mouse tracking and encoding, focus reporting). Sequences xterm.js does not implement (`DECRSPS`, `CTC`, 8-bit C1 controls) are rewritten into equivalents it understands. Blank cells at the end of a row are not written, so a restored row holds only its text, as the original did: copying a selection gives no trailing spaces, and narrowing the terminal later reflows it like the original. The one exception is the bottom row of a completely full screen, which keeps its blank cells. Runs of one repeated character are written with `REP` (`CSI n b`), so a line's text is not always present verbatim in a snapshot's bytes; compare text after rendering it.
 
 ### Visibility and control
 
@@ -88,7 +88,7 @@ The server sends JSON messages:
 | `hello` | `version` |
 | `session_updated` | `session`, the same object `GET /api/v1/sessions/{id}` returns |
 | `session_deleted` | `id` |
-| `session_activity` | `id`, `unread`: the session's unread flag changed |
+| `session_activity` | `id`, `unread`: the session's unread flag changed. A change is announced at most 250 ms after it happens, with the value current then; changes that cancel out within that time are not announced. |
 | `projects_changed` | Projects were added, removed, renamed, reordered or starred. |
 | `profiles_changed` | |
 | `workspace_changed` | `revision`: the saved workspace has a new revision. |
@@ -128,6 +128,7 @@ All endpoints are under `/api/v1`, take and return JSON, and require a token exc
 | `POST /sessions/{id}/restart` | Restart (`?cols=&rows=`). |
 | `POST /sessions/{id}/seen` | Clear the session's `unread` flag. |
 | `GET /sessions/{id}/export` | The session's scrollback and screen as text (`?format=text\|ansi&scope=all\|visible`). |
+| `GET /sessions/{id}/diagnostics` | Counters of a running session's PTY, terminal state and transport, without any terminal content ([runtime qualification](runtime-qualification.md#diagnostics)); `409 session_not_running` otherwise. |
 | `GET, PUT /workspace` | The layout tree, selected project, collapsed projects and recent sessions, with a `revision`. |
 | `GET, PATCH /preferences` | Terminal preferences, stop confirmation and shortcuts. `PATCH` takes a JSON merge patch. |
 | `GET, POST /layouts` | List saved layouts; save one (`{"name", "layout"}`). |
@@ -138,7 +139,7 @@ Errors are `{"error": {"code", "message"}}` with an appropriate HTTP status. API
 
 ### Sessions
 
-A session object has the stored session (`id`, `project_id`, `agent_profile_id`, `name`, `launch_configuration`, `cwd`, `status`, `process_id`, exit details, timestamps, `position`) plus `unread` and `live`, which is `null` unless the session's process is running and otherwise holds `clients` (attached terminal sockets), `controlled`, `cols` and `rows`.
+A session object has the stored session (`id`, `project_id`, `agent_profile_id`, `name`, `launch_configuration`, `cwd`, `status`, `process_id`, exit details, timestamps, `position`) plus `unread` and `live`. `unread` is the value last announced with `session_activity`, so a client that applies responses and events in the order it receives them ends with the daemon's value. `live` is `null` unless the session's process is running and otherwise holds `clients` (attached terminal sockets), `controlled`, `cols` and `rows`.
 
 ### Environment variables
 

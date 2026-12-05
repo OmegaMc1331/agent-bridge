@@ -103,11 +103,11 @@ Download the archive for your platform and `SHA256SUMS` from the [latest release
 
 | Platform | Archive |
 |---|---|
-| Windows x64 | `agent-bridge-v0.2.2-x86_64-pc-windows-msvc.zip` |
-| Linux x64 | `agent-bridge-v0.2.2-x86_64-unknown-linux-gnu.tar.gz` |
-| Linux arm64 | `agent-bridge-v0.2.2-aarch64-unknown-linux-gnu.tar.gz` |
-| macOS Apple silicon | `agent-bridge-v0.2.2-aarch64-apple-darwin.tar.gz` |
-| macOS Intel | `agent-bridge-v0.2.2-x86_64-apple-darwin.tar.gz` |
+| Windows x64 | `agent-bridge-v0.2.3-x86_64-pc-windows-msvc.zip` |
+| Linux x64 | `agent-bridge-v0.2.3-x86_64-unknown-linux-gnu.tar.gz` |
+| Linux arm64 | `agent-bridge-v0.2.3-aarch64-unknown-linux-gnu.tar.gz` |
+| macOS Apple silicon | `agent-bridge-v0.2.3-aarch64-apple-darwin.tar.gz` |
+| macOS Intel | `agent-bridge-v0.2.3-x86_64-apple-darwin.tar.gz` |
 
 ```sh
 sha256sum -c SHA256SUMS --ignore-missing          # Linux
@@ -115,7 +115,7 @@ shasum -a 256 -c SHA256SUMS --ignore-missing      # macOS
 ```
 
 ```powershell
-Get-FileHash agent-bridge-v0.2.2-x86_64-pc-windows-msvc.zip -Algorithm SHA256   # Windows
+Get-FileHash agent-bridge-v0.2.3-x86_64-pc-windows-msvc.zip -Algorithm SHA256   # Windows
 ```
 
 The binaries are not code-signed or notarized: Windows SmartScreen may warn on first run of a browser download, and macOS quarantines downloaded files (`xattr -d com.apple.quarantine agent-bridge` after checking the checksum). From v0.2.2 each archive also has a build provenance attestation; with the GitHub CLI, `gh attestation verify <archive> --repo OmegaMc1331/agent-bridge` checks that this repository's release workflow built it.
@@ -183,12 +183,14 @@ needs Rust 1.94+, Node.js 24+ and a C compiler. [CONTRIBUTING.md](CONTRIBUTING.m
 - [Security](docs/security.md)
 - [Platform support](docs/platform-support.md)
 - [Testing and performance](docs/testing.md)
+- [Runtime qualification: scenarios, guarantees and diagnostics](docs/runtime-qualification.md)
 
 ## Current limitations
 
-- Real agents and performance were only measured on Windows. Linux and macOS are covered by automated tests in CI, not by daily use.
+- Real agents were only run on Windows. Linux and macOS are covered by automated tests and the runtime qualification in CI, not by daily use.
 - Gemini CLI has not been run with a real installation.
 - On Windows, ConPTY adds up to one frame (about 16 ms) to keystroke echo and caps output at roughly 14 MiB/s.
+- On Windows, resizing a terminal while a program prints at full speed can drop a few lines from the scrollback, because ConPTY repaints over them; the screen is right ([details](docs/platform-support.md#windows)).
 - On Windows, programs built on MSYS2, such as Git Bash and Git's Vim, can lose the first key typed after a terminal resize; this comes from their runtime ([details](docs/platform-support.md#windows)).
 - On Linux and macOS, if the daemon is killed, an agent that ignores `SIGHUP` can outlive it.
 - Hyperlinks written by agents (Codex and Claude Code use them) are not kept across a reload or a reconnect: the text stays, with its colours, but is no longer a link until the agent draws it again.

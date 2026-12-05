@@ -8,9 +8,11 @@ Agent Bridge is one native binary per platform. It needs a modern browser and, f
 |---|---|---|
 | Windows 10 1809+ / 11, x64 | `x86_64-pc-windows-msvc` | Every suite on a developer machine (Windows 11, build 26200): Rust, web unit, end-to-end in Edge and Firefox, fidelity, real agents, performance. In CI (`windows-latest`): Rust tests, clippy, end-to-end in Chromium and Firefox, release build with a start-up test. |
 | Linux, x64 | `x86_64-unknown-linux-gnu` | In CI (`ubuntu-latest`): Rust tests, clippy, formatting, minimum Rust version, end-to-end in Chromium and Firefox, terminal fidelity, release build with a start-up test in a stripped environment. The published binary is built on Ubuntu 22.04 and needs glibc 2.35 or newer. |
-| Linux, arm64 | `aarch64-unknown-linux-gnu` | Built and start-up tested natively on arm64 runners: Ubuntu 22.04 by the release workflow, Ubuntu 24.04 in CI. |
+| Linux, arm64 | `aarch64-unknown-linux-gnu` | Built and start-up tested natively on arm64 runners: Ubuntu 22.04 by the release workflow, Ubuntu 24.04 in CI. The runtime qualification and the performance comparison run natively on `ubuntu-24.04-arm`. The Rust and end-to-end suites do not run on arm64. |
 | macOS 11+, Apple silicon | `aarch64-apple-darwin` | In CI (`macos-latest`): Rust tests, clippy, end-to-end in Chromium and Firefox, release build with a start-up test in a stripped environment. |
-| macOS 11+, Intel | `x86_64-apple-darwin` | Cross-compiled on Apple silicon by the release workflow, then run natively on an Intel Mac runner (`macos-15-intel`, checked to be an x86-64 processor without Rosetta): start-up test and installer tests before publication, public command after it. CI also builds it natively on that runner and runs the installer tests. The Rust and end-to-end suites do not run on Intel. |
+| macOS 11+, Intel | `x86_64-apple-darwin` | Cross-compiled on Apple silicon by the release workflow, then run natively on an Intel Mac runner (`macos-15-intel`, checked to be an x86-64 processor without Rosetta): start-up test and installer tests before publication, public command after it. CI also builds it natively on that runner and runs the installer tests; the runtime qualification and the performance comparison run there natively. The Rust and end-to-end suites do not run on Intel. |
+
+The runtime qualification ([runtime-qualification.md](runtime-qualification.md)) runs the terminal scenarios S-01 to S-10 and the performance comparison natively on all five targets, and the browser reload scenarios on Windows, Linux x64 and macOS Apple silicon.
 
 A start-up test runs the binary's `--version`, `start`, `status`, a request for the health endpoint and the interface, and `stop`. It prints the binary's shared libraries, which are only system libraries. On Linux and macOS it runs with `PATH=/usr/bin:/bin` and an otherwise empty environment, where neither Rust nor Node.js is available. It also runs `agent-bridge` without a command. On Windows and macOS (in CI, or with `AGENT_BRIDGE_SMOKE_BROWSER=1`) the system opens the runner's default browser, and the test waits until that browser has loaded the interface and signed in with the one-time link. On Linux, where CI has no desktop, a stand-in `xdg-open` records what it was asked to open and the test checks that it received a sign-in link; with no opener on `PATH`, it checks that the link is printed instead.
 
@@ -20,11 +22,11 @@ The one-command installers ([installation](installation.md)) choose the archive 
 
 | Platform | Installer | How it is tested |
 |---|---|---|
-| Windows x64 | `install.ps1` | Run on a developer machine (Windows 11, Windows PowerShell 5.1) and in CI on `windows-latest` with Windows PowerShell 5.1 and PowerShell 7, against stand-in releases and the real v0.2.0, v0.2.1 and candidate binaries, including `Ctrl+C` and forced termination at each step. `install.sh` also runs there under Git Bash, with Linux simulated. |
+| Windows x64 | `install.ps1` | Run on a developer machine (Windows 11, Windows PowerShell 5.1) and in CI on `windows-latest` with Windows PowerShell 5.1 and PowerShell 7, against stand-in releases and the real v0.2.1, v0.2.2 and candidate binaries, including `Ctrl+C` and forced termination at each step. `install.sh` also runs there under Git Bash, with Linux simulated. |
 | Linux x64 | `install.sh` | In CI on `ubuntu-latest` with dash, bash, ksh, BusyBox `sh` and zsh in `sh` mode, including signals at each step and a full small file system; before publication on `ubuntu-22.04` with the archives being released; after publication with the public command. |
 | Linux arm64 | `install.sh` | In CI on `ubuntu-24.04-arm`, before publication on `ubuntu-22.04-arm` with the archives being released, after publication with the public command on `ubuntu-24.04-arm`. |
 | macOS, Apple silicon | `install.sh` | In CI on `macos-latest` with `/bin/sh`, bash, dash, ksh and zsh in `sh` mode, and with `/bin/sh` running under Rosetta (which must still choose the Apple silicon archive); before and after publication as above. |
-| macOS, Intel | `install.sh` | In CI and before publication on `macos-15-intel`, natively, with the Intel candidate and the real v0.2.0 and v0.2.1 Intel binaries; after publication with the public command. |
+| macOS, Intel | `install.sh` | In CI and before publication on `macos-15-intel`, natively, with the Intel candidate and the real v0.2.1 and v0.2.2 Intel binaries; after publication with the public command. |
 
 Every installer suite (`tests/installers/*.test.mjs`) runs on each of these; see [testing](testing.md#installers).
 
@@ -41,7 +43,7 @@ The interface needs a browser from the last few years with WebSockets, ES2022 an
 - **Tested:** Microsoft Edge and Chromium (Playwright's Chromium in CI), Firefox.
 - **Expected to work, not tested:** Chrome, Brave, Vivaldi and other Chromium browsers; recent Safari.
 
-Terminals render with WebGL when available and fall back to xterm.js's DOM renderer.
+Terminals render with WebGL when the browser has hardware acceleration. When WebGL is unavailable or runs on the processor (SwiftShader, llvmpipe and similar software renderers, common in virtual machines, remote desktops and headless browsers), they use xterm.js's DOM renderer, which costs far less processor time there.
 
 Shortcuts use `Ctrl` on Windows and Linux and `Cmd` on macOS. A browser can keep a combination for itself: Firefox opens a private window on `Ctrl+Shift+P`, so the palette needs another binding there or the palette button. The settings warn about combinations browsers are known to reserve; see [keyboard-shortcuts.md](keyboard-shortcuts.md).
 
@@ -54,6 +56,8 @@ Shortcuts use `Ctrl` on Windows and Linux and `Cmd` on macOS. A browser can keep
 ## Windows
 
 - Terminals use **ConPTY**, the Windows pseudo-console (Windows 10 1809 or later). ConPTY is itself a terminal emulator: it re-renders the console at about 60 frames per second and re-encodes output, so the measured keystroke echo time has a floor of about one frame (≈ 16 ms at the 95th percentile, see [testing.md](testing.md)) and throughput is capped by ConPTY, not by Agent Bridge.
+- ConPTY repaints its screen after a resize. Resizing while a program prints at full speed can therefore draw over a few lines ConPTY had just sent, and those lines are then missing from the scrollback; the screen is right. The runtime qualification found 12 to 19 lines missing in 4 of 23 runs of 20 resizes during 100,000 lines, and none without resizes ([audit F-09](v0.2.3-audit.md#f-09-on-windows-lines-missing-from-the-history-after-resizes-during-heavy-output)). The daemon delivers every byte ConPTY writes.
+- ConPTY's throughput falls sharply when the processor is saturated: 30,000 lines took about 270 ms on an idle four-processor runner and 16.7 s with one busy loop per processor.
 - Each session runs in a **Job Object** with *kill on close*: stopping a session or a crash of Agent Bridge ends every process the agent started, except helpers that deliberately leave the job (`CREATE_BREAKAWAY_FROM_JOB`).
 - Hang-up closes the pseudo-console, which sends `CTRL_CLOSE_EVENT` to the attached programs.
 - Programs built on MSYS2 or Cygwin, such as the `bash` and `vim` that come with Git for Windows, can lose the first key typed after the terminal is resized. Their runtime sometimes handles the console's resize notification together with the next key, and that key is lost. This happens in the runtime's console input handling, after ConPTY has applied the new size, so waiting before typing does not avoid it. With [`scripts/resize-probe.mjs`](../scripts/resize-probe.mjs) (20 runs per case, [results](measurements/resize-probe-windows-x64.json)), Git's bash lost the first key in 5 of 20 runs typed 50 ms after a resize and in 6 of 20 typed 500 ms after, and in none of the 40 runs typed without a resize. `cmd.exe` and Windows PowerShell lost none. In the v0.1.0 probes, Git's Vim lost it in 3 of 14 runs. Pressing the key again works. Native console programs, including the Node.js-based agents, are not affected.

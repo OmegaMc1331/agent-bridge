@@ -1,0 +1,118 @@
+# Runtime qualification
+
+This document describes how Agent Bridge's terminal runtime is qualified, what it guarantees and where its limits are. The findings that led to it are in the [v0.2.3 audit](v0.2.3-audit.md); the regular test suites are in [testing.md](testing.md).
+
+## What is qualified
+
+The runtime is the path from an agent's PTY to a browser tab: the PTY reader thread, the terminal state in the daemon, the per-session output ring, the WebSocket transport and the browser's terminal. Qualification runs it under loads the regular suites do not reach, repeats it to catch intermittent faults, and checks the output byte for byte against what the program wrote.
+
+Everything runs against the deterministic fixture (`crates/bridge-fixture`), never a real agent, so no model is called and no private content exists to leak. Each run uses its own temporary home and data directory and a daemon on a free loopback port.
+
+## How to run it
+
+```sh
+cargo build --release -p agent-bridge -p bridge-fixture
+(cd web && npm ci && npm run build)
+node scripts/runtime-qualification.mjs                     # S-01 to S-10 at 1,000, 10,000 and 100,000 lines
+node scripts/runtime-qualification.mjs --scenarios S-08 --loads 100000 --kinds ascii --record
+node scripts/measure.mjs --out measurements.json           # performance figures
+```
+
+Options of `runtime-qualification.mjs`: `--scenarios`, `--loads` (lines per burst), `--kinds` (`ascii`, `unicode`, `ansi`, `long`, `cursor`, `nonewline`, `alt`), `--cycles` (rounds of the session cycle check, 0 to skip), `--record` (keep every received byte to trace history gaps), `--memory-bound-mb` (default 128) and `--out` (JSON results). It prints one `PASS` or `FAIL` line per scenario with its metrics, and the problems found under a failure.
+
+The **Runtime qualification** workflow (`.github/workflows/qualification.yml`, started by hand) runs all of it on the hosted runners: the activity tests 1,000 times per configuration on Linux and 300 times on Windows and macOS; the scenarios on all five targets, then one million lines, then S-08 twenty times; the browser reload scenarios 30 times and the whole end-to-end suite twice per browser on Windows, Linux and macOS, plus Windows Chromium with half the processors busy; the installer test stub on both macOS runners; and interleaved measurements of v0.2.2 and the candidate on all five targets.
+
+## Scenarios
+
+Each scenario starts the fixture, waits for it to be ready, attaches the clients, sends Enter and lets it print. A client is a WebSocket with a headless xterm.js terminal that applies the stream with flow control, as the browser does.
+
+| ID | Scenario | Checks besides the common ones |
+|---|---|---|
+| S-01 | A single burst of each kind of output | — |
+| S-02 | Four sessions printing at once | Each session's history holds only its own lines |
+| S-03 | A burst while the only view is hidden | The session is unread afterwards |
+| S-04 | The only client is dropped after a third of the burst and a new one attaches, as a reload does | The new client ends on the daemon's screen |
+| S-05 | A client stops reading during the burst while another keeps reading | The burst finishes for the reading client; the stalled one catches up once it reads again |
+| S-06 | A burst with no client attached | The session is unread; a client attached afterwards gets the final screen |
+| S-07 | 40 clients connect and leave during the burst | The first client keeps control and its stream stays contiguous |
+| S-08 | 20 resizes during the burst | The size ends as requested on every client |
+| S-09 | 20 lines typed during the burst | The agent reads each line once, in order |
+| S-10 | Memory while the burst goes through one session | Peak and final RSS stay under the bound |
+
+The common checks after every burst:
+
+- the daemon's history, read through the export, holds the lines in order, each with its expected text, ending with the last one; it may start later than line 1 only if the export says older lines were dropped;
+- every client received contiguous output frames and ends on the daemon's screen;
+- a client attached afterwards ends on the same screen;
+- the daemon's peak RSS stays under the bound.
+
+A resource check follows the scenarios: no agent process is left, deleted sessions are gone, and after repeated rounds of eight sessions started, watched by two clients, stopped and deleted, the daemon's handle count stays flat after the first round. Samples are taken 12 s after the last session ends, once idle runtime threads have exited.
+
+**History gaps.** On Windows, ConPTY renders the program's output in its own buffer and repaints its screen after a resize, which can draw over a few lines it had already sent (audit F-09). With `--record`, a gap in the daemon's history passes only when every missing line is in the stream the client received and an independent emulator fed the same stream lacks it too; any other gap fails. S-08 always records.
+
+## Session activity
+
+A session is **unread** when it produced output while none of its clients was on screen. The guarantees, checked by the activity tests and the end-to-end scenario:
+
+- every change of the flag is announced on the event stream with `session_activity`, at most 250 ms after it, with the value current at that moment; changes that cancel out within the window are not announced;
+- the first output of a new session is announced like any other change;
+- session views (responses, `session_updated`, the session list) carry the value last announced, so a client that applies responses and events in the order it receives them ends with the daemon's value;
+- after a session ends, the flag keeps the value it had and is cleared by `POST /api/v1/sessions/{id}/seen`;
+- a client that falls behind the event stream receives `resync` and reloads.
+
+The repeated tests are `output_before_the_announcer_first_runs_is_announced`, `each_change_is_announced_once_after_the_coalescing_window` and `the_reported_flag_changes_only_with_an_announcement` (paused clock), and the daemon tests `output_missed_by_hidden_views_stays_unread_until_seen` and `a_client_that_follows_responses_and_events_ends_with_the_daemons_flag`.
+
+## Restoration
+
+A client that attaches, reconnects or reloads first receives a snapshot of the daemon's terminal state, then the output that follows it. The snapshot restores the screens, the scrollback the daemon holds, colours and attributes, the cursor and the input modes ([terminal protocol](terminal-protocol.md#attaching)). What can be restored is bounded:
+
+| Limit | Default | What happens past it |
+|---|---|---|
+| Scrollback | 5,000 lines | Older lines are dropped; the export reports `X-Agent-Bridge-Truncated: true` |
+| History text | 8 MiB | Older lines are dropped, as above |
+| Output ring | 1 MiB per session | A client further behind gets a snapshot instead of the lost bytes |
+
+Snapshots write runs of a repeated character with `REP` (`CSI n b`); a terminal shows the same text. Tools that search a snapshot's raw bytes must render it first.
+
+A client that stops reading costs no memory in the daemon and does not slow the agent or other clients: output is never buffered per client, and the stalled client is resynchronised when it reads again (S-05). The browser bounds what waits to be drawn the same way.
+
+## Diagnostics
+
+For a running session, `GET /api/v1/sessions/{id}/diagnostics` returns counters kept by its runtime:
+
+- `pty`: reads, bytes, largest read, time spent waiting for output, time since the last read;
+- `terminal`: end and retained offsets, seen offset, the unread flag and the value last announced, size, history rows and bytes, the limits, time spent ingesting and waiting for the terminal lock, snapshots and their time;
+- `transport`: attached and controlling clients, frames and bytes sent, time spent sending, resyncs.
+
+In the web interface, `window.agentBridgeTerminals()` returns each mounted terminal's phase, renderer and connection counters (connections, frames, bytes, snapshots, skipped output, resync requests, backlog). Debug log lines for attaching, detaching, visibility and the unread flag are turned on with `AGENT_BRIDGE_LOG=info,bridge_core=debug,bridge_daemon=debug`.
+
+None of these carries terminal content, input, environment values, tokens or paths, and nothing is sent outside the machine. When a qualification scenario fails, the script prints the client's and the daemon's counters with the problems.
+
+## Rendering in the browser
+
+Terminals render with xterm.js's WebGL renderer when the browser has hardware acceleration. When WebGL runs on the processor (SwiftShader, llvmpipe, softpipe or Microsoft Basic Render Driver), they use the DOM renderer, which costs far less processor time there (audit F-02). `window.agentBridgeTerminals()` reports which one each terminal uses.
+
+## Platform coverage
+
+| Target | Build and smoke test | Rust tests | Runtime scenarios | Browser end-to-end | Reload repetitions | Performance | Installers |
+|---|---|---|---|---|---|---|---|
+| Linux x86_64 | Yes | Yes | Yes | Chromium, Firefox | Chromium, Firefox | Yes | Yes |
+| Linux ARM64 | Yes | — | Yes | — | — | Yes | Yes |
+| macOS Apple silicon | Yes | Yes | Yes | Chromium, Firefox | Chromium, Firefox | Yes | Yes |
+| macOS Intel | Yes | — | Yes | — | — | Yes | Yes |
+| Windows x86_64 | Yes | Yes | Yes | Chromium, Firefox | Chromium, Firefox, and Chromium under load | Yes | Yes |
+
+Every cell marked yes runs natively on that target. All runs are on GitHub's hosted runners: four processors (three on Apple silicon), no GPU, shared hardware. Terminal fidelity recordings are checked on Linux only. Linux ARM64 and macOS Intel are qualified for the release binary, the runtime scenarios, performance and installation, but the Rust test suite and the browser are not run there.
+
+## Platform differences
+
+- **Windows.** ConPTY re-renders output instead of passing the program's bytes through, so the stream differs from Unix for the same output. Its throughput falls sharply when the processor is saturated (30,000 lines: about 270 ms idle, 16.7 s with one busy loop per core). Resizing while a program prints at full speed can lose a few lines from the scrollback (audit F-09). The daemon holds more handles than on Unix after its first sessions; the count stays flat afterwards.
+- **macOS.** During the fastest bursts the qualification client received one to three resync snapshots per 100,000 lines, where it received none on Linux; the final screens and histories matched.
+- **Linux.** No platform-specific difference was found.
+
+## Limitations
+
+- Real agents were not part of the qualification; paid model calls are not repeated to test a terminal.
+- Hosted runners have no GPU. The WebGL renderer is exercised by Firefox on macOS, not on Windows.
+- An intermittent fault rarer than the number of repetitions can still exist.
+- Measurements on shared runners vary from run to run; a difference above 10% is a signal to investigate, not proof of a regression.
