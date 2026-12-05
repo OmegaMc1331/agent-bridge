@@ -74,9 +74,11 @@ impl Sessions {
         let mut unread = runtime.subscribe_unread();
         let events = self.events.clone();
         tokio::spawn(async move {
-            let mut announced = *unread.borrow_and_update();
-            while unread.changed().await.is_ok() {
-                tokio::time::sleep(ACTIVITY_COALESCE).await;
+            // A new runtime starts read. Its first output can make it unread before
+            // this task runs, so the first value is compared with that instead of
+            // being taken as announced, which left that change unannounced.
+            let mut announced = false;
+            loop {
                 let current = *unread.borrow_and_update();
                 if current != announced {
                     announced = current;
@@ -85,6 +87,10 @@ impl Sessions {
                         unread: current,
                     });
                 }
+                if unread.changed().await.is_err() {
+                    break;
+                }
+                tokio::time::sleep(ACTIVITY_COALESCE).await;
             }
         });
     }
