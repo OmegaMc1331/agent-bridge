@@ -949,6 +949,7 @@ async function resourceCycles(rounds) {
     ok: problems.length === 0,
     problems,
     metrics: { handles: handles.join(">"), rssMiB: rss.join(">") },
+    settledHandles: handles[0] ?? null,
   };
 }
 
@@ -1035,7 +1036,8 @@ async function main() {
     for (const result of await runner()) record(result);
   }
   const cycleRounds = Number(options.cycles);
-  if (cycleRounds > 0) record(await resourceCycles(cycleRounds));
+  const cycles = cycleRounds > 0 ? await resourceCycles(cycleRounds) : null;
+  if (cycles) record(cycles);
   for (const id of profiles) await api("DELETE", `/api/v1/agents/${id}`).catch(() => undefined);
   await sleep(SETTLED_MS);
   const end = processSample(daemonPid, { handles: true });
@@ -1050,13 +1052,19 @@ async function main() {
   const resourceProblems = [];
   if (resources.leftoverAgents > 0)
     resourceProblems.push(`${resources.leftoverAgents} agent processes outlived their sessions`);
-  if (baseline.handles !== null && end.handles !== null && end.handles - baseline.handles > 32) {
+  // The first sessions warm the daemon up (on Windows by tens of handles); once cycles have run,
+  // the end is compared with the level they settled at instead of the cold start.
+  const settled = cycles?.settledHandles ?? null;
+  resources.handlesSettled = settled;
+  const reference = settled ?? baseline.handles;
+  const allowance = settled === null ? 32 : CYCLE_HANDLE_SLACK;
+  if (reference !== null && end.handles !== null && end.handles - reference > allowance) {
     resourceProblems.push(
-      `the daemon holds ${end.handles - baseline.handles} more handles than before the scenarios`,
+      `the daemon holds ${end.handles - reference} more handles than ${settled === null ? "before the scenarios" : "after the first round of session cycles"}`,
     );
   }
   console.log(
-    `${resourceProblems.length === 0 ? "PASS" : "FAIL"} resources | handles ${resources.handlesBefore} -> ${resources.handlesAfter}, RSS ${resources.rssBeforeMiB} -> ${resources.rssAfterMiB} MiB, ${resources.leftoverAgents} leftover agents`,
+    `${resourceProblems.length === 0 ? "PASS" : "FAIL"} resources | handles ${resources.handlesBefore} -> ${resources.handlesAfter}${settled === null ? "" : ` (${settled} after the first cycle round)`}, RSS ${resources.rssBeforeMiB} -> ${resources.rssAfterMiB} MiB, ${resources.leftoverAgents} leftover agents`,
   );
   for (const problem of resourceProblems) console.log(`     ${problem}`);
   return {
