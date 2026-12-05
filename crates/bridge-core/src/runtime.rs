@@ -356,7 +356,7 @@ impl SessionRuntime {
         let id = clients.next;
         clients.order.push(id);
         let hidden = &clients.hidden;
-        self.view.send_if_modified(|view| {
+        let controls = self.view.send_if_modified(|view| {
             if view
                 .controller
                 .is_none_or(|controller| hidden.contains(&controller))
@@ -369,7 +369,9 @@ impl SessionRuntime {
         });
         self.has_controller.store(true, Ordering::Release);
         self.any_visible.store(true, Ordering::Release);
+        let clients_now = clients.order.len();
         drop(clients);
+        tracing::debug!(session = %self.id, client = id, controls, clients = clients_now, "client attached");
         Attachment {
             runtime: Arc::clone(self),
             id,
@@ -395,6 +397,7 @@ impl SessionRuntime {
         });
         self.has_controller
             .store(successor.is_some(), Ordering::Release);
+        tracing::debug!(session = %self.id, client = id, clients = clients.order.len(), "client detached");
     }
 
     fn take_control(&self, id: ClientId) {
@@ -437,6 +440,7 @@ impl SessionRuntime {
             changed
         });
         drop(clients);
+        tracing::debug!(session = %self.id, client = id, visible, "client visibility");
         if visible {
             self.mark_seen();
         }
@@ -445,8 +449,12 @@ impl SessionRuntime {
     pub fn mark_seen(&self) {
         let end = self.terminal.lock().end_offset();
         self.seen.fetch_max(end, Ordering::AcqRel);
-        self.unread
-            .send_if_modified(|unread| std::mem::replace(unread, false));
+        if self
+            .unread
+            .send_if_modified(|unread| std::mem::replace(unread, false))
+        {
+            tracing::debug!(session = %self.id, offset = end, "output seen");
+        }
     }
 
     pub fn unread(&self) -> bool {
@@ -611,9 +619,12 @@ impl SessionRuntime {
             }
             (end, replies, seen)
         };
-        if !seen {
-            self.unread
-                .send_if_modified(|unread| !std::mem::replace(unread, true));
+        if !seen
+            && self
+                .unread
+                .send_if_modified(|unread| !std::mem::replace(unread, true))
+        {
+            tracing::debug!(session = %self.id, offset = end, "output unread");
         }
         self.last_output.store(now_ms(), Ordering::Relaxed);
         self.output.send_replace(end);

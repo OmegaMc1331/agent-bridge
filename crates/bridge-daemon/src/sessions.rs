@@ -59,6 +59,7 @@ impl Sessions {
     }
 
     pub fn mark_seen(&self, id: SessionId) {
+        tracing::debug!(session = %id, "output marked seen through the API");
         if let Some(runtime) = self.supervisor.get(id) {
             runtime.mark_seen();
         }
