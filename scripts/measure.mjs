@@ -36,6 +36,7 @@ const SAMPLES = Number(options.samples);
 const FLOOD_BYTES = Number(options["flood-mb"]) * 1024 * 1024;
 const IDLE_MS = Number(options["idle-seconds"]) * 1000;
 const BURST_LINES = Number(options["burst-lines"]);
+const BURST_LINE_BYTES = "burst 0000000 the quick brown fox jumps over the lazy dog\r\n".length;
 const REPEATS = Number(options.repeats);
 
 const { fixture, cli, daemonInfo, api, browserToken, gitRepository, cleanup } =
@@ -46,6 +47,8 @@ class TerminalClient {
     const { port } = daemonInfo();
     this.text = "";
     this.bytes = 0;
+    this.offset = 0;
+    this.snapshots = 0;
     this.waiters = [];
     this.openedAt = null;
     this.snapshotAt = null;
@@ -70,6 +73,12 @@ class TerminalClient {
       const frame = new Uint8Array(event.data);
       const offset = frame[0] === 1 ? 9 : frame[0] === 2 ? 13 : frame.length;
       const payload = frame.subarray(offset);
+      const view = new DataView(frame.buffer, frame.byteOffset, frame.byteLength);
+      if (frame[0] === 1) this.offset = Number(view.getBigUint64(1)) + payload.length;
+      if (frame[0] === 2) {
+        this.offset = Number(view.getBigUint64(1));
+        this.snapshots += 1;
+      }
       if (frame[0] === 2 && this.snapshotAt === null) {
         this.snapshotAt = now();
         this.snapshotBytes = payload.length;
@@ -77,8 +86,8 @@ class TerminalClient {
       }
       this.bytes += payload.length;
       const text = this.text + this.decoder.decode(payload, { stream: true });
-      this.waiters = this.waiters.filter(({ needle, done }) => {
-        if (!text.includes(needle)) return true;
+      this.waiters = this.waiters.filter(({ test, done }) => {
+        if (!test(text)) return true;
         done();
         return false;
       });
@@ -87,11 +96,27 @@ class TerminalClient {
   }
 
   waitFor(needle, timeout = 30_000) {
-    if (this.text.includes(needle)) return Promise.resolve();
+    return this.until(needle, (text) => text.includes(needle), timeout);
+  }
+
+  reach(offset, timeout) {
+    return this.until(`offset ${offset}`, () => this.offset >= offset, timeout);
+  }
+
+  until(what, test, timeout = 30_000) {
+    if (test(this.text)) return Promise.resolve();
     return new Promise((done, fail) => {
-      const timer = setTimeout(() => fail(new Error(`timed out waiting for ${needle}`)), timeout);
+      const timer = setTimeout(
+        () =>
+          fail(
+            new Error(
+              `timed out waiting for ${what} at offset ${this.offset} after ${this.snapshots} snapshots`,
+            ),
+          ),
+        timeout,
+      );
       this.waiters.push({
-        needle,
+        test,
         done: () => {
           clearTimeout(timer);
           done();
@@ -147,13 +172,14 @@ async function burstSession(project, token, { stalled = false, lateAfter = 0 } =
   const reader = new TerminalClient(session.id, token);
   await reader.opened;
   await reader.waitFor("burst WAITING");
+  const origin = reader.offset;
   const blocker = stalled ? await stalledClient(session.id, token) : null;
   const started = now();
   reader.send("\r");
   let late = null;
   let lateAttached = 0;
   if (lateAfter > 0) {
-    await reader.waitFor(`burst ${String(lateAfter).padStart(7, "0")}`, 120_000);
+    await reader.reach(origin + lateAfter * BURST_LINE_BYTES, 120_000);
     lateAttached = now();
     late = new TerminalClient(session.id, token);
   }
@@ -170,6 +196,7 @@ async function burstSession(project, token, { stalled = false, lateAfter = 0 } =
     burstMs: round(readerDone - started, 1),
     restoreMs: late ? round(lateDone - lateAttached, 1) : null,
     lagMs: late ? round(lateDone - readerDone, 1) : null,
+    resyncs: reader.snapshots - 1,
   };
 }
 
@@ -314,17 +341,22 @@ async function main() {
   const withStalled = [];
   const restores = [];
   const lags = [];
+  const resyncs = [];
   for (let index = 0; index < REPEATS; index++) {
-    alone.push((await burstSession(project, token)).burstMs);
-    withStalled.push((await burstSession(project, token, { stalled: true })).burstMs);
+    const lone = await burstSession(project, token);
+    const blocked = await burstSession(project, token, { stalled: true });
     const restored = await burstSession(project, token, { lateAfter: Math.floor(BURST_LINES / 5) });
+    alone.push(lone.burstMs);
+    withStalled.push(blocked.burstMs);
     restores.push(restored.restoreMs);
     lags.push(restored.lagMs);
+    resyncs.push(lone.resyncs, blocked.resyncs, restored.resyncs);
   }
   results.slowClient = {
     lines: BURST_LINES,
     aloneMs: distribution(alone),
     stalledMs: distribution(withStalled),
+    readerResyncs: resyncs.reduce((sum, count) => sum + count, 0),
   };
   results.restoration = { lines: BURST_LINES, restoreMs: distribution(restores), lagMs: distribution(lags) };
 
@@ -377,7 +409,7 @@ function report(results) {
     `keystroke to echo (${results.inputEchoMs.count} samples)         p50 ${results.inputEchoMs.p50} ms, p95 ${results.inputEchoMs.p95} ms, p99 ${results.inputEchoMs.p99} ms`,
     `reconnection to the first snapshot       p50 ${results.reconnectMs.p50} ms, p95 ${results.reconnectMs.p95} ms`,
     `snapshot of a full scrollback            p50 ${results.snapshot.ms.p50} ms, p95 ${results.snapshot.ms.p95} ms, ${mib(results.snapshot.bytes)} MiB`,
-    `${results.slowClient.lines} lines alone / with a stalled client  p50 ${results.slowClient.aloneMs.p50} ms / ${results.slowClient.stalledMs.p50} ms`,
+    `${results.slowClient.lines} lines alone / with a stalled client  p50 ${results.slowClient.aloneMs.p50} ms / ${results.slowClient.stalledMs.p50} ms, reader resyncs ${results.slowClient.readerResyncs}`,
     `attach during ${results.restoration.lines} lines to caught up    p50 ${results.restoration.restoreMs.p50} ms, ${results.restoration.lagMs.p50} ms after the first client`,
     `output throughput                        ${results.throughput.mibPerSecond} MiB/s (${mib(results.throughput.bytesWritten)} MiB in ${results.throughput.seconds} s), RSS after ${results.throughput.rssAfterMiB} MiB`,
     `create/stop/delete (${results.createStopDelete.cycles} cycles)          p50 ${results.createStopDelete.cycleMs.p50} ms, p95 ${results.createStopDelete.cycleMs.p95} ms; RSS ${results.createStopDelete.rssBeforeMiB} -> ${results.createStopDelete.rssAfterMiB} MiB; ${results.createStopDelete.leftoverProcesses} leftover processes`,
