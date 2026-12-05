@@ -31,6 +31,19 @@ export interface ConnectionState {
   restored: boolean;
 }
 
+export interface ConnectionDiagnostics {
+  connects: number;
+  frames: number;
+  bytes: number;
+  snapshots: number;
+  skips: number;
+  resyncRequests: number;
+  offset: number | null;
+  backlog: number;
+  largestBacklog: number;
+  lastFrameAt: number | null;
+}
+
 export interface ConnectionOptions {
   maxBacklog?: number;
   socketFactory?: (path: string, token: string) => WebSocket;
@@ -68,6 +81,16 @@ export class TerminalConnection {
   private reportedVisible: boolean | null = null;
   private hideTimer: ReturnType<typeof setTimeout> | null = null;
   private state: ConnectionState;
+  private readonly counters = {
+    connects: 0,
+    frames: 0,
+    bytes: 0,
+    snapshots: 0,
+    skips: 0,
+    resyncRequests: 0,
+    largestBacklog: 0,
+    lastFrameAt: null as number | null,
+  };
 
   constructor(
     sessionId: string,
@@ -94,6 +117,10 @@ export class TerminalConnection {
 
   get snapshot(): ConnectionState {
     return this.state;
+  }
+
+  diagnostics(): ConnectionDiagnostics {
+    return { ...this.counters, offset: this.sequencer.expected, backlog: this.backlog };
   }
 
   start(): void {
@@ -194,6 +221,7 @@ export class TerminalConnection {
     if (this.disposed || !token) return;
     const socket = this.socketFactory(`/ws/v1/sessions/${encodeURIComponent(this.sessionId)}`, token);
     this.socket = socket;
+    this.counters.connects += 1;
     this.sequencer.clear();
     this.skipping = false;
     this.resyncRequested = false;
@@ -276,7 +304,11 @@ export class TerminalConnection {
   private handleFrame(buffer: ArrayBuffer): void {
     const frame = decodeFrame(buffer);
     if (!frame) return;
+    this.counters.frames += 1;
+    this.counters.bytes += frame.data.byteLength;
+    this.counters.lastFrameAt = performance.now();
     if (frame.kind === "snapshot") {
+      this.counters.snapshots += 1;
       this.sequencer.restart(frame.sequence);
       this.skipping = false;
       this.resyncRequested = false;
@@ -307,6 +339,7 @@ export class TerminalConnection {
   }
 
   private skipAhead(): void {
+    if (!this.skipping) this.counters.skips += 1;
     this.skipping = true;
     this.requestResyncWhenDrained();
   }
@@ -315,11 +348,13 @@ export class TerminalConnection {
     if (!this.skipping || this.resyncRequested) return;
     if (this.backlog > this.maxBacklog / 4) return;
     this.resyncRequested = true;
+    this.counters.resyncRequests += 1;
     this.sendText({ type: "resync" });
   }
 
   private enqueue(data: Uint8Array, after?: () => void): void {
     this.backlog += data.byteLength;
+    this.counters.largestBacklog = Math.max(this.counters.largestBacklog, this.backlog);
     this.push({ data, after, step: false });
   }
 

@@ -204,7 +204,7 @@ describe("TerminalConnection", () => {
   });
 
   it("drops output it cannot keep up with and skips ahead once the terminal has drained", () => {
-    const { sink, socket } = setup({ maxBacklog: 8 });
+    const { sink, socket, connection } = setup({ maxBacklog: 8 });
     attach(socket, true);
     socket.frame(frame(1, 5, "0123456789"));
     socket.frame(frame(1, 15, "dropped"));
@@ -225,6 +225,18 @@ describe("TerminalConnection", () => {
       "write  and more",
     ]);
     expect(socket.texts()).toEqual([{ type: "resync" }]);
+    expect(connection.diagnostics()).toEqual({
+      connects: 1,
+      frames: 8,
+      bytes: 73,
+      snapshots: 2,
+      skips: 1,
+      resyncRequests: 1,
+      offset: 53,
+      backlog: 0,
+      largestBacklog: 26,
+      lastFrameAt: expect.any(Number) as number,
+    });
   });
 
   it("requests a snapshot when output has a gap", () => {

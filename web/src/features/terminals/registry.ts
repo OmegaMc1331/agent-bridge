@@ -5,7 +5,7 @@ import { type ITerminalOptions, Terminal } from "@xterm/xterm";
 
 import type { TerminalPreferences } from "../../api/types";
 import { DEFAULT_TERMINAL_PREFERENCES } from "../../api/types";
-import { type ConnectionState, TerminalConnection } from "./connection";
+import { type ConnectionDiagnostics, type ConnectionState, TerminalConnection } from "./connection";
 import { proposeSize } from "./fit";
 import { SEARCH_HIGHLIGHT_LIMIT, type SearchFlags } from "./search";
 import { terminalSink } from "./sink";
@@ -35,6 +35,21 @@ export interface ViewState {
   hint: boolean;
   renderer: "webgl" | "dom";
   resized: number;
+}
+
+export interface TerminalDiagnostics {
+  sessionId: string;
+  mounted: boolean;
+  visible: boolean;
+  renderer: ViewState["renderer"];
+  phase: ConnectionState["phase"] | null;
+  connection: ConnectionDiagnostics | null;
+}
+
+declare global {
+  interface Window {
+    agentBridgeTerminals?: () => TerminalDiagnostics[];
+  }
 }
 
 let preferences: () => TerminalPreferences = () => DEFAULT_TERMINAL_PREFERENCES;
@@ -85,6 +100,17 @@ export class TerminalHandle {
 
   get terminal(): Terminal | null {
     return this.term;
+  }
+
+  diagnostics(): TerminalDiagnostics {
+    return {
+      sessionId: this.sessionId,
+      mounted: this.mounted,
+      visible: this.visible,
+      renderer: this.view.renderer,
+      phase: this.connection?.snapshot.phase ?? null,
+      connection: this.connection?.diagnostics() ?? null,
+    };
   }
 
   subscribe(listener: (state: ViewState) => void): () => void {
@@ -310,6 +336,10 @@ class Registry {
     return this.handles.size;
   }
 
+  diagnostics(): TerminalDiagnostics[] {
+    return [...this.handles.values()].map((handle) => handle.diagnostics());
+  }
+
   disposeAll(): void {
     for (const handle of this.handles.values()) handle.dispose();
     this.handles.clear();
@@ -317,3 +347,5 @@ class Registry {
 }
 
 export const registry = new Registry();
+
+window.agentBridgeTerminals = () => registry.diagnostics();
