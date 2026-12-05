@@ -53,6 +53,8 @@ const CYCLE_SESSIONS = 8;
 const CYCLE_HANDLE_SLACK = 8;
 // Tokio keeps an idle blocking thread for 10 seconds; samples wait until those have exited.
 const SETTLED_MS = 12_000;
+// ConPTY repaints the screen after a resize, at times after the program has finished.
+const QUIET_MS = 1000;
 
 const LONG_TAIL = "0123456789abcdefghijklmnopqrstuvwxyz".repeat(8);
 const PAYLOAD = {
@@ -578,7 +580,27 @@ async function begin(client, kind) {
   return now();
 }
 
+async function quiet(id) {
+  let offset = -1;
+  let since = now();
+  await until(
+    async () => {
+      const current = (await diagnostics(id)).terminal.end_offset;
+      if (current !== offset) {
+        offset = current;
+        since = now();
+      }
+      return now() - since >= QUIET_MS;
+    },
+    `${QUIET_MS} ms without output`,
+    15_000,
+    100,
+  );
+  return offset;
+}
+
 async function verify(session, kind, count, clients, problems) {
+  const checkedAt = await quiet(session.id);
   const history = await exported(session.id, "all");
   const checked = checkHistory(kind, count, history.lines, history.truncated);
   problems.push(...checked.problems);
@@ -588,7 +610,14 @@ async function verify(session, kind, count, clients, problems) {
     problems.push(...compareScreens(`the screen of ${label}`, await client.screen(), screen));
   }
   const late = await new TerminalClient(session.id).open();
-  problems.push(...compareScreens("a client attached afterwards", await late.screen(), screen));
+  const lateScreen = await late.screen();
+  const lateProblems = compareScreens("a client attached afterwards", lateScreen, screen);
+  if (lateProblems.length > 0) {
+    const printed = (await diagnostics(session.id)).terminal.end_offset - checkedAt;
+    const matches = compareScreens("", lateScreen, await visible(session.id)).length === 0;
+    lateProblems[0] += `; the terminal printed ${printed} bytes during the check, and the daemon's screen ${matches ? "now matches" : "still differs from"} the late client`;
+  }
+  problems.push(...lateProblems);
   late.close();
   return { retained: checked.retained, firstRetained: checked.first, truncated: history.truncated };
 }

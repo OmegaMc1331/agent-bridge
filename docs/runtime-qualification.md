@@ -39,11 +39,11 @@ Each scenario starts the fixture, waits for it to be ready, attaches the clients
 | S-09 | 20 lines typed during the burst | The agent reads each line once, in order |
 | S-10 | Memory while the burst goes through one session | Peak and final RSS stay under the bound |
 
-The common checks after every burst:
+The common checks after every burst, made once the terminal has printed nothing for 1 s (within 15 s), because ConPTY can still be repainting after a final resize:
 
 - the daemon's history, read through the export, holds the lines in order, each with its expected text, ending with the last one; it may start later than line 1 only if the export says older lines were dropped;
 - every client received contiguous output frames and ends on the daemon's screen;
-- a client attached afterwards ends on the same screen;
+- a client attached afterwards ends on the same screen; if it does not, the check reports whether the terminal printed meanwhile and whether the daemon's screen then matches it;
 - the daemon's peak RSS stays under the bound.
 
 A resource check follows the scenarios: no agent process is left, deleted sessions are gone, and after repeated rounds of eight sessions started, watched by two clients, stopped and deleted, the daemon's handle count stays flat after the first round. Samples are taken 12 s after the last session ends, once idle runtime threads have exited.
