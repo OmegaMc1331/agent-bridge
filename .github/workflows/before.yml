@@ -1,0 +1,132 @@
+name: Before the fixes
+
+on:
+  push:
+    branches: [runtime-exp2]
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+  CARGO_PROFILE_TEST_DEBUG: line-tables-only
+
+jobs:
+  activity:
+    name: Activity unit tests against the logic before 4ae95f5
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: With the current logic
+        run: cargo test -p bridge-daemon --locked --lib sessions::tests -- --test-threads=1
+      - name: With the logic before 4ae95f5
+        run: |
+          python3 .github/old-activity.py
+          git diff --stat
+          set +e
+          cargo test -p bridge-daemon --locked --lib sessions::tests -- --test-threads=1 2>&1 | tee old.txt
+          echo "exit=${PIPESTATUS[0]}"
+          grep -E "^test sessions::tests::" old.txt
+
+  web:
+    name: Web interface
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - run: npm run build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-dist
+          path: web/dist
+          if-no-files-found: error
+          retention-days: 7
+
+  restoration:
+    name: Reload under heavy output with WebGL drawn in software (windows-latest, chromium)
+    needs: web
+    runs-on: windows-latest
+    timeout-minutes: 180
+    defaults:
+      run:
+        shell: bash
+    env:
+      BROWSER: chromium
+      RUNS: "30"
+      SUITE_RUNS: "2"
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-dist
+          path: web/dist
+      - name: Build
+        run: cargo build -p agent-bridge -p bridge-fixture --locked
+      - name: Install dependencies
+        working-directory: web
+        run: |
+          npm ci
+          npx playwright install --with-deps "$BROWSER"
+      - name: Repeat the reload scenarios
+        working-directory: web
+        run: |
+          set -o pipefail
+          mkdir -p ../failures
+          failed=0
+          for run in $(seq "$RUNS"); do
+            if npx playwright test e2e/reconnect.spec.ts --project="$BROWSER" --reporter=list > run.log 2>&1; then
+              outcome=pass
+            else
+              outcome=fail
+              failed=$((failed + 1))
+              cp run.log "../failures/reconnect-$run.log"
+              [ -d test-results ] && cp -r test-results "../failures/reconnect-$run"
+            fi
+            grep -h '^BURST-PHASES' run.log | sed "s/^/RUN $run $outcome /"
+            grep -hE '^ +[0-9]+ (passed|failed|flaky|skipped)' run.log | tr -s ' ' | sed "s/^/RUN $run /"
+          done
+          echo "RESTORATION browser=$BROWSER runs=$RUNS failed=$failed"
+      - name: Repeat the whole suite
+        if: ${{ !cancelled() }}
+        working-directory: web
+        run: |
+          set -o pipefail
+          failed=0
+          for run in $(seq "$SUITE_RUNS"); do
+            if npx playwright test --project="$BROWSER" --reporter=list > suite.log 2>&1; then
+              outcome=pass
+            else
+              outcome=fail
+              failed=$((failed + 1))
+              cp suite.log "../failures/suite-$run.log"
+              [ -d test-results ] && cp -r test-results "../failures/suite-$run"
+            fi
+            grep -h '^BURST-PHASES' suite.log | sed "s/^/SUITE $run $outcome /"
+            grep -hE '^ +[0-9]+ (passed|failed|flaky|skipped)' suite.log | tr -s ' ' | sed "s/^/SUITE $run /"
+          done
+          echo "SUITE browser=$BROWSER runs=$SUITE_RUNS failed=$failed"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: before-restoration
+          path: failures
+          retention-days: 14
