@@ -185,7 +185,7 @@ async function upgradeFrom(t, source) {
 }
 
 test(
-  "updates the published v0.2.0 to the candidate and keeps every piece of user data",
+  `updates the published ${older?.tag ?? "older release"} to the candidate and keeps every piece of user data`,
   needsOlder,
   async (t) => {
     await upgradeFrom(t, older);
@@ -193,7 +193,7 @@ test(
 );
 
 test(
-  "updates the published v0.2.1 to the candidate, then reinstalls, downgrades and uninstalls it",
+  `updates the published ${previous?.tag ?? "previous release"} to the candidate, then reinstalls, downgrades and uninstalls it`,
   needsReal,
   async (t) => {
     const { box, seeded } = await upgradeFrom(t, previous);
