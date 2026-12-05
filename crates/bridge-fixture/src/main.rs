@@ -185,6 +185,7 @@ fn replay(args: &[String]) -> io::Result<()> {
     io::stdin().lock().read_exact(&mut start)?;
     let mut recording = bytes;
     recording.truncate(cut);
+    terminal::watch_resizes()?;
     write_slowly(&recording)?;
     thread::spawn(move || redraw_on_resize(&recording));
     hold()
@@ -200,12 +201,14 @@ fn write_slowly(bytes: &[u8]) -> io::Result<()> {
     Ok(())
 }
 
+// A size that lasts less than one poll is seen only through SIGWINCH, and redrawn after
+// as a program that redraws on every resize would.
 fn redraw_on_resize(recording: &[u8]) -> io::Result<()> {
     let mut last = terminal::size()?;
     loop {
         thread::sleep(Duration::from_millis(50));
         let current = terminal::size()?;
-        if current != last {
+        if terminal::take_resized() || current != last {
             last = current;
             write_slowly(b"\x1b[?1049l\x1b[!p\x1b[H\x1b[2J")?;
             write_slowly(recording)?;

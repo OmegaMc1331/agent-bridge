@@ -4,8 +4,10 @@ use std::io;
 mod platform {
     use std::io;
     use std::sync::OnceLock;
+    use std::sync::atomic::{AtomicBool, Ordering};
 
     static HANDLER: OnceLock<fn()> = OnceLock::new();
+    static RESIZED: AtomicBool = AtomicBool::new(false);
 
     pub fn enable_vt_output() {}
 
@@ -56,6 +58,22 @@ mod platform {
             return Err(io::Error::last_os_error());
         }
         Ok(())
+    }
+
+    extern "C" fn on_resize(_: libc::c_int) {
+        RESIZED.store(true, Ordering::Relaxed);
+    }
+
+    pub fn watch_resizes() -> io::Result<()> {
+        let action = on_resize as extern "C" fn(libc::c_int) as libc::sighandler_t;
+        if unsafe { libc::signal(libc::SIGWINCH, action) } == libc::SIG_ERR {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(())
+    }
+
+    pub fn take_resized() -> bool {
+        RESIZED.swap(false, Ordering::Relaxed)
     }
 
     pub fn ignore_hangup() -> io::Result<()> {
@@ -158,6 +176,15 @@ mod platform {
         Ok(())
     }
 
+    /// Windows has no resize signal; the size is polled.
+    pub fn watch_resizes() -> io::Result<()> {
+        Ok(())
+    }
+
+    pub fn take_resized() -> bool {
+        false
+    }
+
     pub fn ignore_hangup() -> io::Result<()> {
         if unsafe { SetConsoleCtrlHandler(Some(ignore_control), 1) } == 0 {
             return Err(io::Error::last_os_error());
@@ -166,7 +193,9 @@ mod platform {
     }
 }
 
-pub use platform::{RawMode, enable_vt_output, ignore_hangup, on_interrupt};
+pub use platform::{
+    RawMode, enable_vt_output, ignore_hangup, on_interrupt, take_resized, watch_resizes,
+};
 
 pub fn size() -> io::Result<(u16, u16)> {
     platform::size()
