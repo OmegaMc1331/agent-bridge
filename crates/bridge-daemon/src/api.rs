@@ -102,6 +102,8 @@ pub struct Status {
 struct GitStatus {
     available: bool,
     version: Option<String>,
+    worktrees: bool,
+    minimum_for_worktrees: String,
 }
 
 #[derive(Serialize)]
@@ -125,6 +127,8 @@ pub async fn status(State(app): State<Arc<App>>) -> ApiResult<Status> {
         git: GitStatus {
             available: app.git.is_some(),
             version: app.git_version.clone(),
+            worktrees: app.git.is_some() && app.repos.supported(),
+            minimum_for_worktrees: bridge_git::GitVersion::WORKTREES.to_string(),
         },
         sessions: SessionCounts {
             active: app.supervisor.live_count(),
@@ -185,6 +189,7 @@ pub async fn import_project(
     git.inspect(&path).await?;
     let canonical = dunce::canonicalize(&path).map_err(ApiError::internal)?;
     let project = register_project(&app, &canonical, body.name.as_deref(), None).await?;
+    let project = link_repository(&app, project).await;
     Ok((
         StatusCode::CREATED,
         Json(project_view(Some(git), project).await),
@@ -250,6 +255,22 @@ async fn register_project(
     Ok(project)
 }
 
+async fn link_repository(app: &App, project: Project) -> Project {
+    if !app.repos.supported() {
+        return project;
+    }
+    match crate::repos::resolve_project(app, &project).await {
+        Ok(resolved) => Project {
+            repository_id: Some(resolved.repository.id),
+            ..project
+        },
+        Err(error) => {
+            tracing::info!(project = %project.id, code = error.code(), "project not linked to a repository");
+            project
+        }
+    }
+}
+
 #[derive(Deserialize)]
 pub struct CloneBody {
     url: String,
@@ -300,6 +321,7 @@ pub async fn clone_project(
         Some(bridge_git::sanitize_remote_url(url)),
     )
     .await?;
+    let project = link_repository(&app, project).await;
     Ok((
         StatusCode::CREATED,
         Json(project_view(Some(git), project).await),
@@ -578,6 +600,7 @@ pub async fn get_session(
 pub struct CreateSessionBody {
     project_id: Uuid,
     profile_id: String,
+    worktree_id: Option<Uuid>,
     name: Option<String>,
     cols: Option<u16>,
     rows: Option<u16>,
@@ -594,10 +617,12 @@ pub async fn create_session(
         .ok_or_else(|| ApiError::not_found("project"))?;
     let profile = load_profile(&app, &body.profile_id).await?;
     let size = TerminalSize::clamped(body.cols.unwrap_or(120), body.rows.unwrap_or(32));
+    let placement = crate::repos::placement(&app, &project, body.worktree_id).await?;
     let session = app
         .sessions
-        .create(&project, &profile, body.name.as_deref(), size)
+        .create(&project, &profile, body.name.as_deref(), size, &placement)
         .await?;
+    drop(placement);
     Ok((StatusCode::CREATED, Json(app.sessions.view(session))))
 }
 
@@ -733,21 +758,60 @@ pub async fn export_session(
 }
 
 #[derive(Deserialize)]
-pub struct SizeQuery {
+pub struct RestartQuery {
     cols: Option<u16>,
     rows: Option<u16>,
+    worktree_id: Option<Uuid>,
 }
 
 pub async fn restart_session(
     State(app): State<Arc<App>>,
     UrlPath(id): UrlPath<String>,
-    Query(query): Query<SizeQuery>,
+    Query(query): Query<RestartQuery>,
 ) -> ApiResult<SessionView> {
     let size = match (query.cols, query.rows) {
         (Some(cols), Some(rows)) => Some(TerminalSize::clamped(cols, rows)),
         _ => None,
     };
-    let session = app.sessions.restart(parse_id(&id)?, size).await?;
+    let session = load_session(&app, &id).await?;
+    let placement = match query.worktree_id {
+        Some(worktree) => {
+            if app.sessions.is_active(session.id) {
+                return Err(ApiError::conflict(
+                    "session_active",
+                    "stop the session before moving it to another working tree",
+                ));
+            }
+            let project = app
+                .database
+                .get_project(session.project_id)
+                .await?
+                .ok_or_else(|| ApiError::not_found("project"))?;
+            Some(crate::repos::placement(&app, &project, Some(worktree)).await?)
+        }
+        None => match session.worktree_id {
+            Some(worktree) => match app.database.get_worktree(worktree).await? {
+                Some(_) => Some(crate::repos::Placement {
+                    _guard: Some(app.repos.lock_worktree(worktree).await?),
+                    cwd: session.cwd.clone(),
+                    repository_id: session.repository_id,
+                    worktree_id: session.worktree_id,
+                }),
+                None => {
+                    return Err(ApiError::conflict(
+                        "worktree_unavailable",
+                        "the working tree of this session was removed; choose another working tree to restart it",
+                    ));
+                }
+            },
+            None => None,
+        },
+    };
+    let session = app
+        .sessions
+        .restart(session.id, size, placement.as_ref())
+        .await?;
+    drop(placement);
     Ok(Json(app.sessions.view(session)))
 }
 

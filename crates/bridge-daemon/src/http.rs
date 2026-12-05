@@ -13,7 +13,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post, put};
 
 use crate::error::ApiError;
-use crate::{App, api, assets, workspace, ws};
+use crate::{App, api, assets, repos, workspace, ws};
 
 const MAX_BODY: usize = 256 * 1024;
 const PUBLIC_API: &[&str] = &["/api/v1/health", "/api/v1/auth/exchange"];
@@ -96,6 +96,52 @@ pub fn router(app: Arc<App>) -> Router {
                 .patch(workspace::update_layout)
                 .delete(workspace::delete_layout),
         )
+        .route(
+            "/api/v1/projects/{id}/worktrees",
+            get(repos::list_worktrees).post(repos::create_worktree),
+        )
+        .route(
+            "/api/v1/projects/{id}/worktrees/plan",
+            post(repos::plan_worktree),
+        )
+        .route(
+            "/api/v1/projects/{id}/worktrees/import",
+            post(repos::import_worktree),
+        )
+        .route("/api/v1/worktrees/{id}", get(repos::get_worktree))
+        .route("/api/v1/worktrees/{id}/removal", get(repos::get_removal))
+        .route(
+            "/api/v1/worktrees/{id}/remove",
+            post(repos::remove_worktree),
+        )
+        .route(
+            "/api/v1/worktrees/{id}/forget",
+            post(repos::forget_worktree),
+        )
+        .route(
+            "/api/v1/worktrees/{id}/switch-branch",
+            post(repos::switch_branch),
+        )
+        .route(
+            "/api/v1/worktrees/{id}/relocate",
+            post(repos::relocate_worktree),
+        )
+        .route("/api/v1/worktrees/{id}/status", get(repos::worktree_status))
+        .route("/api/v1/worktrees/{id}/diff", get(repos::worktree_diff))
+        .route(
+            "/api/v1/worktrees/{id}/history",
+            get(repos::worktree_history),
+        )
+        .route(
+            "/api/v1/repositories/{id}/branches",
+            get(repos::list_branches).post(repos::create_branch),
+        )
+        .route(
+            "/api/v1/repositories/{id}/commits/{revision}",
+            get(repos::commit_details),
+        )
+        .route("/api/v1/repositories/{id}/compare", get(repos::compare))
+        .route("/api/v1/git/operations/{id}", get(repos::get_operation))
         .route("/api/v1/fs/directories", get(api::list_directories))
         .route("/ws/v1/sessions/{id}", get(ws::session_socket))
         .route("/ws/v1/events", get(ws::events_socket))

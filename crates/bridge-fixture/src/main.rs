@@ -36,6 +36,7 @@ fn main() -> ExitCode {
         "exit" => return exit_with(rest),
         "env" => env(rest),
         "args" => print_args(rest),
+        "write-cwd" => write_cwd(rest),
         "cursor-report" => cursor_report(),
         other => {
             eprintln!("unknown command {other}");
@@ -393,6 +394,21 @@ fn env(args: &[String]) -> io::Result<()> {
         say(&format!("ENV {name}={value}"))?;
     }
     say("DONE")?;
+    hold()
+}
+
+fn write_cwd(args: &[String]) -> io::Result<()> {
+    let name = args.first().map_or("agent-notes.txt", String::as_str);
+    let cwd = std::env::current_dir()?;
+    std::fs::write(
+        cwd.join(name),
+        format!(
+            "written in {}
+",
+            cwd.display()
+        ),
+    )?;
+    say(&format!("WROTE {name}"))?;
     hold()
 }
 

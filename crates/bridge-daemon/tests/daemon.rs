@@ -1845,3 +1845,6 @@ fn a_client_that_stops_reading_holds_back_neither_the_terminal_nor_other_clients
     assert_eq!(status, 409, "{body}");
     assert_eq!(body["error"]["code"], "session_not_running", "{body}");
 }
+
+#[path = "daemon/worktrees.rs"]
+mod worktrees;

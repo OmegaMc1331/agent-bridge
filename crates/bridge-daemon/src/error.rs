@@ -67,6 +67,20 @@ impl ApiError {
     pub fn forbidden(message: impl Into<String>) -> Self {
         Self::new(StatusCode::FORBIDDEN, "forbidden", message)
     }
+
+    pub const fn code(&self) -> &'static str {
+        self.code
+    }
+
+    pub fn message(&self) -> &str {
+        &self.message
+    }
+}
+
+impl From<bridge_git::DestinationError> for ApiError {
+    fn from(error: bridge_git::DestinationError) -> Self {
+        Self::unprocessable("unsafe_destination", error.to_string())
+    }
 }
 
 #[derive(Serialize)]

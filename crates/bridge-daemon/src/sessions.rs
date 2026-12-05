@@ -17,6 +17,7 @@ use tokio::sync::{OwnedMutexGuard, broadcast, watch};
 use uuid::Uuid;
 
 use crate::error::ApiError;
+use crate::repos::Placement;
 use crate::views::{Event, SessionView};
 
 const STOP_SETTLE: Duration = Duration::from_secs(3);
@@ -99,6 +100,7 @@ impl Sessions {
         profile: &AgentProfile,
         name: Option<&str>,
         size: TerminalSize,
+        placement: &Placement,
     ) -> Result<Session, ApiError> {
         let name = match name.filter(|name| !name.trim().is_empty()) {
             Some(name) => validate::display_name("name", name)?,
@@ -111,9 +113,9 @@ impl Sessions {
             agent_profile_id: Some(profile.id.clone()),
             name,
             launch_configuration: LaunchConfiguration::from_profile(profile),
-            cwd: project.path.clone(),
-            repository_id: None,
-            worktree_id: None,
+            cwd: placement.cwd.clone(),
+            repository_id: placement.repository_id,
+            worktree_id: placement.worktree_id,
             status: SessionStatus::Starting,
             error: None,
             started_at: None,
@@ -161,7 +163,7 @@ impl Sessions {
                 })
         } else {
             Err(format!(
-                "the project directory {} does not exist",
+                "the working directory {} does not exist",
                 cwd.display()
             ))
         };
@@ -228,9 +230,25 @@ impl Sessions {
         &self,
         id: SessionId,
         size: Option<TerminalSize>,
+        placement: Option<&Placement>,
     ) -> Result<Session, ApiError> {
         let _guard = self.guard(id).await;
         let mut session = self.load(id).await?;
+        if let Some(placement) = placement {
+            let active = self
+                .supervisor
+                .get(id)
+                .is_some_and(|runtime| !runtime.is_exited());
+            if active && placement.worktree_id != session.worktree_id {
+                return Err(ApiError::conflict(
+                    "session_active",
+                    "stop the session before moving it to another working tree",
+                ));
+            }
+            session.cwd.clone_from(&placement.cwd);
+            session.repository_id = placement.repository_id;
+            session.worktree_id = placement.worktree_id;
+        }
         let mut size = size;
         if let Some(runtime) = self.supervisor.get(id) {
             size = size.or(Some(runtime.view().size));

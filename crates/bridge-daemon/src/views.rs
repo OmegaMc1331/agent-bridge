@@ -1,7 +1,10 @@
 use std::path::Path;
 
 use bridge_core::launch;
-use bridge_core::model::{AgentProfile, LaunchConfiguration, Project, Session, SessionId};
+use bridge_core::model::{
+    AgentProfile, LaunchConfiguration, OperationKind, Project, ProjectId, RepositoryId, Session,
+    SessionId, WorktreeId,
+};
 use bridge_core::preferences::Preferences;
 use bridge_core::runtime::SessionRuntime;
 use bridge_git::{Git, GitError, Repository};
@@ -165,13 +168,68 @@ impl ProfileView {
 #[derive(Debug, Clone, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Event {
-    SessionUpdated { session: Box<SessionView> },
-    SessionDeleted { id: SessionId },
-    SessionActivity { id: SessionId, unread: bool },
+    SessionUpdated {
+        session: Box<SessionView>,
+    },
+    SessionDeleted {
+        id: SessionId,
+    },
+    SessionActivity {
+        id: SessionId,
+        unread: bool,
+    },
     ProjectsChanged,
     ProfilesChanged,
-    WorkspaceChanged { revision: u64 },
-    PreferencesChanged { preferences: Box<Preferences> },
+    WorkspaceChanged {
+        revision: u64,
+    },
+    PreferencesChanged {
+        preferences: Box<Preferences>,
+    },
     LayoutsChanged,
+    RepositoryUpdated {
+        repository_id: RepositoryId,
+    },
+    WorktreeCreated {
+        worktree_id: WorktreeId,
+        project_id: ProjectId,
+        repository_id: RepositoryId,
+    },
+    WorktreeUpdated {
+        worktree_id: WorktreeId,
+        project_id: ProjectId,
+        repository_id: RepositoryId,
+    },
+    WorktreeRemoved {
+        worktree_id: WorktreeId,
+        project_id: ProjectId,
+        repository_id: RepositoryId,
+    },
+    GitStatusChanged {
+        worktree_id: WorktreeId,
+        project_id: ProjectId,
+    },
+    GitOperationStarted {
+        operation_id: uuid::Uuid,
+        kind: OperationKind,
+        project_id: ProjectId,
+        repository_id: RepositoryId,
+        worktree_id: Option<WorktreeId>,
+    },
+    GitOperationFinished {
+        operation_id: uuid::Uuid,
+        kind: OperationKind,
+        project_id: ProjectId,
+        repository_id: RepositoryId,
+        worktree_id: Option<WorktreeId>,
+    },
+    GitOperationFailed {
+        operation_id: uuid::Uuid,
+        kind: OperationKind,
+        project_id: ProjectId,
+        repository_id: RepositoryId,
+        worktree_id: Option<WorktreeId>,
+        code: String,
+    },
     Shutdown,
 }

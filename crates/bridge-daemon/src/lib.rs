@@ -5,6 +5,7 @@ pub mod discovery;
 mod error;
 mod http;
 pub mod paths;
+mod repos;
 mod sessions;
 mod views;
 mod workspace;
@@ -17,7 +18,7 @@ use std::time::Duration;
 use bridge_core::model::now_ms;
 use bridge_core::presets::builtin_profiles;
 use bridge_core::runtime::{RuntimeConfig, Supervisor};
-use bridge_git::Git;
+use bridge_git::{Git, GitVersion};
 use bridge_storage::Database;
 use tokio::net::TcpListener;
 use tokio::sync::{Notify, broadcast, watch};
@@ -37,6 +38,7 @@ const PERSIST_INTERVAL: Duration = Duration::from_secs(15);
 const SERVER_DRAIN: Duration = Duration::from_secs(5);
 const LOCK_ATTEMPTS: u32 = 10;
 const LOCK_RETRY: Duration = Duration::from_millis(50);
+const OPERATION_DRAIN: Duration = Duration::from_secs(30);
 const INTERRUPTED_REASON: &str = "Agent Bridge stopped unexpectedly while this session was running; the process was not reattached";
 
 #[derive(Debug, thiserror::Error)]
@@ -56,6 +58,7 @@ pub struct App {
     auth: Auth,
     git: Option<Git>,
     git_version: Option<String>,
+    repos: repos::Repos,
     supervisor: Arc<Supervisor>,
     sessions: Sessions,
     events: broadcast::Sender<Event>,
@@ -93,6 +96,13 @@ pub async fn serve(options: ServeOptions, ready: impl FnOnce(&Ready) + Send) -> 
     if database.seed_profiles(&builtin_profiles(now_ms())).await? {
         tracing::info!("built-in agent profiles created");
     }
+    let interrupted_operations = database.interrupt_running_operations().await?;
+    if interrupted_operations > 0 {
+        tracing::warn!(
+            count = interrupted_operations,
+            "Git operations from a previous run were marked as interrupted"
+        );
+    }
     let auth = Auth::load(database.clone()).await?;
     let git = Git::locate().ok();
     let git_version = match &git {
@@ -101,6 +111,13 @@ pub async fn serve(options: ServeOptions, ready: impl FnOnce(&Ready) + Send) -> 
     };
     if git.is_none() {
         tracing::warn!("git was not found in PATH; project features are unavailable");
+    }
+    let parsed_version = git_version.as_deref().and_then(GitVersion::parse);
+    if parsed_version.is_some_and(|version| !version.supports_worktrees()) {
+        tracing::warn!(
+            minimum = %GitVersion::WORKTREES,
+            "this Git is too old for working tree features"
+        );
     }
 
     let listener =
@@ -137,6 +154,7 @@ pub async fn serve(options: ServeOptions, ready: impl FnOnce(&Ready) + Send) -> 
         auth,
         git,
         git_version,
+        repos: repos::Repos::new(parsed_version),
         supervisor,
         events,
         shutdown: watch::Sender::new(false),
@@ -163,6 +181,9 @@ pub async fn serve(options: ServeOptions, ready: impl FnOnce(&Ready) + Send) -> 
             }
         }
     });
+
+    let monitor_app = Arc::clone(&app);
+    tokio::spawn(repos::run_monitor(monitor_app, app.shutdown.subscribe()));
 
     let router = http::router(Arc::clone(&app));
     let mut servers = Vec::new();
@@ -194,6 +215,13 @@ pub async fn serve(options: ServeOptions, ready: impl FnOnce(&Ready) + Send) -> 
         "Agent Bridge is ready"
     );
     ready(&Ready { info });
+    let linking_app = Arc::clone(&app);
+    tokio::spawn(async move {
+        if linking_app.repos.supported() {
+            repos::resolve_all(&linking_app).await;
+            repos::reconcile(&linking_app).await;
+        }
+    });
 
     tokio::select! {
         () = app.stop_requested.notified() => {}
@@ -201,6 +229,9 @@ pub async fn serve(options: ServeOptions, ready: impl FnOnce(&Ready) + Send) -> 
     }
     tracing::info!("stopping sessions");
     let _ = app.events.send(Event::Shutdown);
+    if !app.repos.wait_for_operations(OPERATION_DRAIN).await {
+        tracing::warn!("Git operations were still running when Agent Bridge stopped");
+    }
     app.sessions.shutdown().await;
     app.sessions.persist_terminals().await;
     app.shutdown.send_replace(true);

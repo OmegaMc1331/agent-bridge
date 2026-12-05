@@ -36,6 +36,7 @@ libc.workspace = true
 
 [dev-dependencies]
 bridge-fixture.workspace = true
+sqlx.workspace = true
 tempfile.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
 tokio-tungstenite = "0.29"
