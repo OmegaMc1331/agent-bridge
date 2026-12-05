@@ -1,0 +1,351 @@
+name: Runtime qualification
+
+on:
+  workflow_dispatch:
+    inputs:
+      activity_runs:
+        description: Runs of the activity test per configuration on Linux
+        default: "1000"
+      other_runs:
+        description: Runs of the activity test per configuration on Windows and macOS
+        default: "300"
+      restoration_runs:
+        description: Runs of the reload scenarios per browser
+        default: "30"
+      suite_runs:
+        description: Runs of the whole end-to-end suite per browser
+        default: "2"
+      measurement_pairs:
+        description: Interleaved v0.2.2 and candidate measurement pairs
+        default: "5"
+      stub_runs:
+        description: SIGINT trials per shell for the installer test stub
+        default: "200"
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+  CARGO_PROFILE_TEST_DEBUG: line-tables-only
+
+jobs:
+  web:
+    name: Web interface
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - run: npm run build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-dist
+          path: web/dist
+          if-no-files-found: error
+          retention-days: 7
+
+  activity:
+    name: Activity announcements (${{ matrix.os }}, ${{ matrix.load }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, load: idle }
+          - { os: ubuntu-latest, load: busy }
+          - { os: ubuntu-latest, load: one-cpu }
+          - { os: windows-latest, load: idle }
+          - { os: windows-latest, load: busy }
+          - { os: macos-latest, load: idle }
+          - { os: macos-latest, load: busy }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 150
+    defaults:
+      run:
+        shell: bash
+    env:
+      LOAD: ${{ matrix.load }}
+      RUNS: ${{ startsWith(matrix.os, 'ubuntu') && inputs.activity_runs || inputs.other_runs }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Build
+        run: |
+          cargo build -p bridge-fixture --locked
+          cargo test -p bridge-daemon --locked --no-run --message-format=json > build.json
+      - name: Repeat the activity tests
+        run: |
+          set -o pipefail
+          daemon=$(jq -r 'select(.reason == "compiler-artifact" and .target.name == "daemon" and .executable != null) | .executable' build.json)
+          unit=$(jq -r 'select(.reason == "compiler-artifact" and .target.kind == ["lib"] and .target.name == "bridge_daemon" and .executable != null) | .executable' build.json)
+          if [ "$RUNNER_OS" = Windows ]; then
+            daemon=$(cygpath -u "$daemon")
+            unit=$(cygpath -u "$unit")
+          fi
+          prefix=()
+          if [ "$LOAD" = busy ]; then
+            cores=$(node -p "require('os').cpus().length")
+            for _ in $(seq $((cores * 2))); do node -e "for (;;) {}" & done
+          elif [ "$LOAD" = one-cpu ]; then
+            prefix=(taskset -c 0)
+          fi
+          mkdir -p failures
+          daemon_failures=0
+          unit_failures=0
+          for run in $(seq "$RUNS"); do
+            if ! "${prefix[@]}" "$daemon" output_missed_by_hidden_views_stays_unread_until_seen --exact --test-threads=1 > run.log 2>&1; then
+              daemon_failures=$((daemon_failures + 1))
+              [ "$daemon_failures" -le 5 ] && cp run.log "failures/daemon-$run.log"
+            fi
+            if ! "${prefix[@]}" "$unit" sessions::tests --test-threads=1 > run.log 2>&1; then
+              unit_failures=$((unit_failures + 1))
+              [ "$unit_failures" -le 5 ] && cp run.log "failures/unit-$run.log"
+            fi
+          done
+          echo "ACTIVITY os=${{ matrix.os }} load=$LOAD runs=$RUNS daemon_failures=$daemon_failures unit_failures=$unit_failures"
+          [ "$daemon_failures" -eq 0 ] && [ "$unit_failures" -eq 0 ]
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: activity-${{ matrix.os }}-${{ matrix.load }}
+          path: failures
+          retention-days: 14
+
+  scenarios:
+    name: Runtime scenarios (${{ matrix.os }})
+    needs: web
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, windows-latest, macos-latest, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 150
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-dist
+          path: web/dist
+      - name: Build
+        run: cargo build --release --locked -p agent-bridge -p bridge-fixture
+      - name: Install the terminal emulator used to check screens
+        working-directory: web
+        run: npm ci
+      - name: S-01 to S-10 with 1,000, 10,000 and 100,000 lines
+        run: node scripts/runtime-qualification.mjs --out "qualification-${{ matrix.os }}.json"
+      - name: One million lines
+        if: ${{ !cancelled() }}
+        run: node scripts/runtime-qualification.mjs --scenarios S-01,S-05,S-10 --loads 1000000 --kinds ascii,unicode,ansi --out "qualification-large-${{ matrix.os }}.json"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: scenarios-${{ matrix.os }}
+          path: qualification-*.json
+          retention-days: 30
+
+  restoration:
+    name: Reload under heavy output (${{ matrix.os }}, ${{ matrix.browser }})
+    needs: web
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest, macos-latest]
+        browser: [chromium, firefox]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 180
+    defaults:
+      run:
+        shell: bash
+    env:
+      BROWSER: ${{ matrix.browser }}
+      RUNS: ${{ inputs.restoration_runs }}
+      SUITE_RUNS: ${{ inputs.suite_runs }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-dist
+          path: web/dist
+      - name: Build
+        run: cargo build -p agent-bridge -p bridge-fixture --locked
+      - name: Install dependencies
+        working-directory: web
+        run: |
+          npm ci
+          npx playwright install --with-deps "$BROWSER"
+      - name: Repeat the reload scenarios
+        working-directory: web
+        run: |
+          set -o pipefail
+          mkdir -p ../failures
+          failed=0
+          for run in $(seq "$RUNS"); do
+            if npx playwright test e2e/reconnect.spec.ts --project="$BROWSER" --reporter=list > run.log 2>&1; then
+              outcome=pass
+            else
+              outcome=fail
+              failed=$((failed + 1))
+              cp run.log "../failures/reconnect-$run.log"
+              [ -d test-results ] && cp -r test-results "../failures/reconnect-$run"
+            fi
+            grep -h '^BURST-PHASES' run.log | sed "s/^/RUN $run $outcome /"
+            grep -hE '^ +[0-9]+ (passed|failed|flaky|skipped)' run.log | tr -s ' ' | sed "s/^/RUN $run /"
+          done
+          echo "RESTORATION os=${{ matrix.os }} browser=$BROWSER runs=$RUNS failed=$failed"
+          [ "$failed" -eq 0 ]
+      - name: Repeat the whole suite
+        if: ${{ !cancelled() }}
+        working-directory: web
+        run: |
+          set -o pipefail
+          failed=0
+          for run in $(seq "$SUITE_RUNS"); do
+            if npx playwright test --project="$BROWSER" --reporter=list > suite.log 2>&1; then
+              outcome=pass
+            else
+              outcome=fail
+              failed=$((failed + 1))
+              cp suite.log "../failures/suite-$run.log"
+              [ -d test-results ] && cp -r test-results "../failures/suite-$run"
+            fi
+            grep -h '^BURST-PHASES' suite.log | sed "s/^/SUITE $run $outcome /"
+            grep -hE '^ +[0-9]+ (passed|failed|flaky|skipped)' suite.log | tr -s ' ' | sed "s/^/SUITE $run /"
+          done
+          echo "SUITE os=${{ matrix.os }} browser=$BROWSER runs=$SUITE_RUNS failed=$failed"
+          [ "$failed" -eq 0 ]
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: restoration-${{ matrix.os }}-${{ matrix.browser }}
+          path: failures
+          retention-days: 14
+
+  stub:
+    name: Installer test stub (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Install dash
+        run: HOMEBREW_NO_AUTO_UPDATE=1 brew install dash
+      - name: SIGINT at the barrier, per shell
+        run: |
+          /bin/sh --version | head -n 1
+          node tests/installers/stub-signal.mjs "${{ inputs.stub_runs }}" /bin/sh /bin/bash dash /bin/ksh "/bin/zsh --emulate sh"
+      - name: Interruption tests, per shell
+        if: ${{ !cancelled() }}
+        run: |
+          set -o pipefail
+          failed=0
+          for shell in sh dash ksh "zsh --emulate sh"; do
+            for run in 1 2 3 4 5; do
+              if INSTALLER=sh INSTALLER_SHELL="$shell" node --test --test-concurrency=1 --test-reporter=dot tests/installers/interrupt.test.mjs > run.log 2>&1; then
+                echo "INTERRUPT shell=\"$shell\" run=$run pass"
+              else
+                failed=$((failed + 1))
+                echo "INTERRUPT shell=\"$shell\" run=$run fail"
+                tail -n 40 run.log
+              fi
+            done
+          done
+          [ "$failed" -eq 0 ]
+
+  performance:
+    name: v0.2.2 against the candidate (${{ matrix.os }})
+    needs: web
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, windows-latest, macos-latest, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash
+    env:
+      PAIRS: ${{ inputs.measurement_pairs }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-dist
+          path: web/dist
+      - name: Build the candidate
+        run: cargo build --release --locked -p agent-bridge -p bridge-fixture
+      - name: Download v0.2.2
+        run: |
+          set -euo pipefail
+          target="$(rustc -vV | sed -n 's/^host: //p')"
+          archive=$(bash scripts/fetch-release.sh v0.2.2 "$target" baseline)
+          case "$archive" in
+          *.zip) 7z x -y -obaseline "$archive" > /dev/null ;;
+          *) tar -xzf "$archive" -C baseline ;;
+          esac
+          suffix=""
+          if [ "${{ runner.os }}" = "Windows" ]; then suffix=".exe"; fi
+          echo "BEFORE_BIN=$PWD/baseline/agent-bridge-v0.2.2-$target/agent-bridge$suffix" >> "$GITHUB_ENV"
+          echo "AFTER_BIN=$PWD/target/release/agent-bridge$suffix" >> "$GITHUB_ENV"
+          "$PWD/baseline/agent-bridge-v0.2.2-$target/agent-bridge$suffix" --version
+      - name: Interleaved measurements
+        run: |
+          set -euo pipefail
+          mkdir -p measurements
+          for pair in $(seq "$PAIRS"); do
+            if [ $((pair % 2)) -eq 1 ]; then order="before after"; else order="after before"; fi
+            for build in $order; do
+              if [ "$build" = before ]; then bin="$BEFORE_BIN"; else bin="$AFTER_BIN"; fi
+              AGENT_BRIDGE_BIN="$bin" node scripts/measure.mjs --out "measurements/$build-$pair.json" > /dev/null
+            done
+          done
+          node scripts/compare-measurements.mjs \
+            --before "$(ls measurements/before-*.json | paste -sd, -)" \
+            --after "$(ls measurements/after-*.json | paste -sd, -)" \
+            --out "measurements/comparison-${{ matrix.os }}.json"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: performance-${{ matrix.os }}
+          path: measurements
+          retention-days: 30
