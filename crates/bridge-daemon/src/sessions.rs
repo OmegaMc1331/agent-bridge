@@ -12,7 +12,7 @@ use bridge_core::terminal::TerminalSize;
 use bridge_core::validate;
 use bridge_storage::Database;
 use parking_lot::Mutex;
-use tokio::sync::{OwnedMutexGuard, broadcast};
+use tokio::sync::{OwnedMutexGuard, broadcast, watch};
 use uuid::Uuid;
 
 use crate::error::ApiError;
@@ -70,29 +70,11 @@ impl Sessions {
     }
 
     fn forward_activity(&self, runtime: &SessionRuntime) {
-        let id = runtime.id();
-        let mut unread = runtime.subscribe_unread();
-        let events = self.events.clone();
-        tokio::spawn(async move {
-            // A new runtime starts read. Its first output can make it unread before
-            // this task runs, so the first value is compared with that instead of
-            // being taken as announced, which left that change unannounced.
-            let mut announced = false;
-            loop {
-                let current = *unread.borrow_and_update();
-                if current != announced {
-                    announced = current;
-                    let _ = events.send(Event::SessionActivity {
-                        id,
-                        unread: current,
-                    });
-                }
-                if unread.changed().await.is_err() {
-                    break;
-                }
-                tokio::time::sleep(ACTIVITY_COALESCE).await;
-            }
-        });
+        tokio::spawn(announce_activity(
+            runtime.id(),
+            runtime.subscribe_unread(),
+            self.events.clone(),
+        ));
     }
 
     fn publish(&self, session: &Session) {
@@ -390,5 +372,91 @@ impl Sessions {
         while !self.supervisor.runtimes().is_empty() && Instant::now() < deadline {
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
+    }
+}
+
+async fn announce_activity(
+    id: SessionId,
+    mut unread: watch::Receiver<bool>,
+    events: broadcast::Sender<Event>,
+) {
+    // A new runtime starts read. Its first output can make it unread before this
+    // task first runs, so the first value is compared with that instead of being
+    // taken as already announced.
+    let mut announced = false;
+    loop {
+        let current = *unread.borrow_and_update();
+        if current != announced {
+            announced = current;
+            let _ = events.send(Event::SessionActivity {
+                id,
+                unread: current,
+            });
+        }
+        if unread.changed().await.is_err() {
+            break;
+        }
+        tokio::time::sleep(ACTIVITY_COALESCE).await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    async fn next_activity(events: &mut broadcast::Receiver<Event>) -> Option<(SessionId, bool)> {
+        match tokio::time::timeout(Duration::from_secs(5), events.recv()).await {
+            Ok(Ok(Event::SessionActivity { id, unread })) => Some((id, unread)),
+            Ok(Ok(_)) => panic!("only activity events are sent here"),
+            Ok(Err(broadcast::error::RecvError::Lagged(missed))) => {
+                panic!("{missed} activity events were lost")
+            }
+            Ok(Err(broadcast::error::RecvError::Closed)) | Err(_) => None,
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn output_before_the_announcer_first_runs_is_announced() {
+        let id = Uuid::new_v4();
+        let (unread, watched) = watch::channel(false);
+        let (events, mut first) = broadcast::channel(16);
+        let mut second = events.subscribe();
+        unread.send_replace(true);
+        let announcer = tokio::spawn(announce_activity(id, watched, events));
+        assert_eq!(next_activity(&mut first).await, Some((id, true)));
+        assert_eq!(next_activity(&mut second).await, Some((id, true)));
+        assert_eq!(next_activity(&mut first).await, None);
+        drop(unread);
+        announcer
+            .await
+            .expect("the announcer ends with its runtime");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn each_change_is_announced_once_after_the_coalescing_window() {
+        let id = Uuid::new_v4();
+        let (unread, watched) = watch::channel(false);
+        let (events, mut received) = broadcast::channel(16);
+        let announcer = tokio::spawn(announce_activity(id, watched, events));
+        assert_eq!(next_activity(&mut received).await, None);
+
+        unread.send_replace(true);
+        let changed = tokio::time::Instant::now();
+        assert_eq!(next_activity(&mut received).await, Some((id, true)));
+        assert!(changed.elapsed() >= ACTIVITY_COALESCE);
+
+        unread.send_replace(false);
+        unread.send_replace(true);
+        assert_eq!(next_activity(&mut received).await, None);
+
+        unread.send_replace(false);
+        assert_eq!(next_activity(&mut received).await, Some((id, false)));
+        unread.send_replace(true);
+        assert_eq!(next_activity(&mut received).await, Some((id, true)));
+        drop(unread);
+        announcer
+            .await
+            .expect("the announcer ends with its runtime");
+        assert_eq!(next_activity(&mut received).await, None);
     }
 }
