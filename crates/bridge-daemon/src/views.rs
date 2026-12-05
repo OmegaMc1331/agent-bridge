@@ -37,7 +37,7 @@ impl SessionView {
                     rows: view.size.rows,
                 }
             });
-        let unread = runtime.map_or(unread, SessionRuntime::unread);
+        let unread = runtime.map_or(unread, SessionRuntime::announced_unread);
         Self {
             session,
             live,

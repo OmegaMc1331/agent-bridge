@@ -1,6 +1,7 @@
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use bridge_core::launch;
@@ -74,6 +75,7 @@ impl Sessions {
         tokio::spawn(announce_activity(
             runtime.id(),
             runtime.subscribe_unread(),
+            runtime.unread_announcement(),
             self.events.clone(),
         ));
     }
@@ -379,16 +381,16 @@ impl Sessions {
 async fn announce_activity(
     id: SessionId,
     mut unread: watch::Receiver<bool>,
+    announced: Arc<AtomicBool>,
     events: broadcast::Sender<Event>,
 ) {
-    // A new runtime starts read. Its first output can make it unread before this
-    // task first runs, so the first value is compared with that instead of being
-    // taken as already announced.
-    let mut announced = false;
+    // `announced` starts read, as a new runtime does, so output before this task
+    // first runs is announced. Session views report `announced`: a client can only
+    // learn a value that is announced, and every later change is announced too.
     loop {
         let current = *unread.borrow_and_update();
-        if current != announced {
-            announced = current;
+        if current != announced.load(Ordering::Acquire) {
+            announced.store(current, Ordering::Release);
             let _ = events.send(Event::SessionActivity {
                 id,
                 unread: current,
@@ -420,11 +422,18 @@ mod tests {
     async fn output_before_the_announcer_first_runs_is_announced() {
         let id = Uuid::new_v4();
         let (unread, watched) = watch::channel(false);
+        let announced = Arc::new(AtomicBool::new(false));
         let (events, mut first) = broadcast::channel(16);
         let mut second = events.subscribe();
         unread.send_replace(true);
-        let announcer = tokio::spawn(announce_activity(id, watched, events));
+        let announcer = tokio::spawn(announce_activity(
+            id,
+            watched,
+            Arc::clone(&announced),
+            events,
+        ));
         assert_eq!(next_activity(&mut first).await, Some((id, true)));
+        assert!(announced.load(Ordering::Acquire));
         assert_eq!(next_activity(&mut second).await, Some((id, true)));
         assert_eq!(next_activity(&mut first).await, None);
         drop(unread);
@@ -438,7 +447,12 @@ mod tests {
         let id = Uuid::new_v4();
         let (unread, watched) = watch::channel(false);
         let (events, mut received) = broadcast::channel(16);
-        let announcer = tokio::spawn(announce_activity(id, watched, events));
+        let announcer = tokio::spawn(announce_activity(
+            id,
+            watched,
+            Arc::new(AtomicBool::new(false)),
+            events,
+        ));
         assert_eq!(next_activity(&mut received).await, None);
 
         unread.send_replace(true);
@@ -459,5 +473,49 @@ mod tests {
             .await
             .expect("the announcer ends with its runtime");
         assert_eq!(next_activity(&mut received).await, None);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_reported_flag_changes_only_with_an_announcement() {
+        let id = Uuid::new_v4();
+        let (unread, watched) = watch::channel(false);
+        let announced = Arc::new(AtomicBool::new(false));
+        let (events, mut received) = broadcast::channel(16);
+        let announcer = tokio::spawn(announce_activity(
+            id,
+            watched,
+            Arc::clone(&announced),
+            events,
+        ));
+        tokio::task::yield_now().await;
+
+        unread.send_replace(true);
+        tokio::time::sleep(ACTIVITY_COALESCE / 2).await;
+        assert!(
+            !announced.load(Ordering::Acquire),
+            "a change is reported only once it is announced"
+        );
+        unread.send_replace(false);
+        assert_eq!(next_activity(&mut received).await, None);
+        assert!(
+            !announced.load(Ordering::Acquire),
+            "a change undone before it was announced is never reported"
+        );
+
+        unread.send_replace(true);
+        assert_eq!(next_activity(&mut received).await, Some((id, true)));
+        assert!(announced.load(Ordering::Acquire));
+        unread.send_replace(false);
+        tokio::time::sleep(ACTIVITY_COALESCE / 2).await;
+        assert!(
+            announced.load(Ordering::Acquire),
+            "the reported flag keeps the announced value until the next announcement"
+        );
+        assert_eq!(next_activity(&mut received).await, Some((id, false)));
+        assert!(!announced.load(Ordering::Acquire));
+        drop(unread);
+        announcer
+            .await
+            .expect("the announcer ends with its runtime");
     }
 }

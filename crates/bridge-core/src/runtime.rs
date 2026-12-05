@@ -131,6 +131,7 @@ pub struct TerminalDiagnostics {
     pub retained_from: u64,
     pub seen_offset: u64,
     pub unread: bool,
+    pub announced_unread: bool,
     pub cols: u16,
     pub rows: u16,
     pub history_rows: usize,
@@ -184,6 +185,7 @@ pub struct SessionRuntime {
     any_visible: AtomicBool,
     seen: AtomicU64,
     unread: watch::Sender<bool>,
+    announced_unread: Arc<AtomicBool>,
     input: Mutex<Option<mpsc::Sender<Vec<u8>>>>,
     last_output: AtomicI64,
     counters: Counters,
@@ -219,6 +221,7 @@ impl SessionRuntime {
             any_visible: AtomicBool::new(false),
             seen: AtomicU64::new(0),
             unread: watch::Sender::new(false),
+            announced_unread: Arc::new(AtomicBool::new(false)),
             input: Mutex::new(Some(input_tx)),
             last_output: AtomicI64::new(now_ms()),
             counters: Counters::default(),
@@ -469,6 +472,15 @@ impl SessionRuntime {
         self.unread.subscribe()
     }
 
+    /// The unread flag as last announced on the event stream.
+    pub fn announced_unread(&self) -> bool {
+        self.announced_unread.load(Ordering::Acquire)
+    }
+
+    pub fn unread_announcement(&self) -> Arc<AtomicBool> {
+        Arc::clone(&self.announced_unread)
+    }
+
     pub fn record_sent(&self, bytes: usize, waited: Duration) {
         self.counters.frames_sent.fetch_add(1, Ordering::Relaxed);
         self.counters
@@ -509,6 +521,7 @@ impl SessionRuntime {
                 retained_from,
                 seen_offset: self.seen_offset(),
                 unread: self.unread(),
+                announced_unread: self.announced_unread(),
                 cols: size.cols,
                 rows: size.rows,
                 history_rows,

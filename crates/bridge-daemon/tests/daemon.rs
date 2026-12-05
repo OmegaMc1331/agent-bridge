@@ -1296,6 +1296,21 @@ fn activity(events: &Terminal, id: &str) -> Vec<bool> {
         .collect()
 }
 
+fn learned_unread(events: &Terminal, id: &str, created: &Value) -> bool {
+    events
+        .messages
+        .iter()
+        .filter_map(|message| match message["type"].as_str() {
+            Some("session_activity") if message["id"] == id => message["unread"].as_bool(),
+            Some("session_updated") if message["session"]["id"] == id => {
+                message["session"]["unread"].as_bool()
+            }
+            _ => None,
+        })
+        .next_back()
+        .unwrap_or_else(|| created["unread"].as_bool().expect("unread flag"))
+}
+
 fn visibility(socket: &mut Socket, visible: bool) {
     socket
         .send(Message::Text(
@@ -1304,6 +1319,41 @@ fn visibility(socket: &mut Socket, visible: bool) {
                 .into(),
         ))
         .expect("send visibility");
+}
+
+#[test]
+fn a_client_that_follows_responses_and_events_ends_with_the_daemons_flag() {
+    let daemon = Daemon::start();
+    let token = daemon.browser_token();
+    fixture_profile(&daemon, &token, "lines", &["lines"]);
+    let project = import_project(&daemon, &token);
+    let mut events_socket = connect(&daemon, "/ws/v1/events", &token, None).expect("events");
+    let mut events = Terminal::default();
+    events.wait_until(&mut events_socket, "hello", |events| {
+        events.has_message("hello").is_some()
+    });
+    for _ in 0..10 {
+        let created = create_session(&daemon, &token, &project, "lines");
+        let id = created["id"].as_str().expect("session id").to_owned();
+        let mut socket =
+            connect(&daemon, &format!("/ws/v1/sessions/{id}"), &token, None).expect("terminal");
+        let mut terminal = Terminal::default();
+        terminal.wait_until(&mut socket, "attached", |terminal| {
+            terminal.has_message("attached").is_some()
+        });
+        visibility(&mut socket, true);
+        let settled = Instant::now() + Duration::from_secs(1);
+        while Instant::now() < settled {
+            events.pump(&mut events_socket);
+        }
+        let learned = learned_unread(&events, &id, &created);
+        assert_eq!(
+            learned,
+            session_unread(&daemon, &token, &id),
+            "the response, the session updates and the activity events lead to the daemon's flag"
+        );
+        assert!(!learned, "a session shown on screen is read");
+    }
 }
 
 #[test]
