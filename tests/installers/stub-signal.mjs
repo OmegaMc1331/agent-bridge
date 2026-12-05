@@ -4,8 +4,8 @@
 // the barrier is reached, as the interruption tests send it.
 //
 //   node tests/installers/stub-signal.mjs <runs> <shell>...
-import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync, spawn } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -22,6 +22,16 @@ const base = mkdtempSync(join(tmpdir(), "stub-signal-"));
 const stub = join(base, "agent-bridge");
 writeFileSync(stub, stubBinary(join(base, "cache"), "1.0.0"), { mode: 0o755 });
 const outer = 'trap "exit 130" INT; out=$($STUB_SHELL "$0" --version); echo "$out"';
+const traces = [];
+
+function group(pgid) {
+  const listing = execFileSync("ps", ["-A", "-o", "pid=,ppid=,pgid=,stat=,command="], { encoding: "utf8" });
+  return listing
+    .split("\n")
+    .map((line) => line.trim().split(/\s+/))
+    .filter((fields) => fields[2] === String(pgid))
+    .map(([pid, ppid, , stat, ...command]) => `${pid}<${ppid} ${stat} ${command.join(" ")}`);
+}
 
 async function trial(shell, index, polling) {
   const dir = join(base, `${shell.replace(/\W+/g, "-")}-${polling}-${index}`);
@@ -49,6 +59,9 @@ async function trial(shell, index, polling) {
     new Promise((resolve) => setTimeout(() => resolve("missed"), 3000)),
   ]);
   if (result === "missed") {
+    traces.push(
+      `shell=${JSON.stringify(shell)} polling=${polling} run=${index} files=${readdirSync(dir).join(",")} processes=${group(child.pid).join(" | ")}`,
+    );
     process.kill(-child.pid, "SIGKILL");
     await ended;
   }
@@ -76,4 +89,5 @@ try {
 } finally {
   rmSync(base, { recursive: true, force: true });
 }
+for (const trace of traces.slice(0, 10)) console.log(`MISSED ${trace}`);
 process.exitCode = missed > 0 ? 1 : 0;
