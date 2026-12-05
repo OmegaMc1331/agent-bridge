@@ -44,13 +44,15 @@ pause() {
   *) return 0 ;;
   esac
   mv "$dir/$name.armed" "$dir/$name.claimed.$$" 2>/dev/null || return 0
+  # The real binary ends on SIGINT. bash 3.2, the /bin/sh of macOS, carries on after
+  # SIGINT when a foreground command it waits for exits normally, as sleep or the
+  # mv below can just after a test sends it. So the stub traps SIGINT before the
+  # barrier is reached and ends by it, and waits with the wait builtin, which a
+  # trapped signal interrupts at once. Trapped after the mv, SIGINT sent as soon
+  # as the barrier appeared was missed 616 times in 800 on the macOS runners.
+  trap 'trap - INT; kill -s INT $$' INT
   printf '%s\\n' "$0" >"$dir/$name.reaching.$$"
   mv "$dir/$name.reaching.$$" "$dir/$name.reached"
-  # The real binary ends on SIGINT. A loop of foreground sleeps under bash 3.2, the
-  # /bin/sh of macOS, kept running after SIGINT 3 times in 300, so the stub traps
-  # it and ends by it, and waits with the wait builtin, which a trapped signal
-  # interrupts at once.
-  trap 'trap - INT; kill -s INT $$' INT
   waited=0
   while [ ! -e "$dir/$name.release" ] && [ "$waited" -lt 2400 ]; do
     sleep 0.05 &
