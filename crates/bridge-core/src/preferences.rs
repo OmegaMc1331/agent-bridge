@@ -9,6 +9,7 @@ pub const MAX_SHORTCUTS: usize = 64;
 const MAX_FONT_FAMILY_CHARS: usize = 120;
 const MAX_ACTION_CHARS: usize = 48;
 const MAX_BINDING_CHARS: usize = 48;
+const MAX_WORKTREE_ROOT_CHARS: usize = 1024;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -59,12 +60,19 @@ impl Default for TerminalPreferences {
     }
 }
 
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct GitPreferences {
+    pub worktree_root: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Preferences {
     pub terminal: TerminalPreferences,
     pub confirm_before_stop: bool,
     pub shortcuts: BTreeMap<String, String>,
+    pub git: GitPreferences,
 }
 
 impl Default for Preferences {
@@ -73,6 +81,7 @@ impl Default for Preferences {
             terminal: TerminalPreferences::default(),
             confirm_before_stop: true,
             shortcuts: BTreeMap::new(),
+            git: GitPreferences::default(),
         }
     }
 }
@@ -114,6 +123,16 @@ impl Preferences {
         if !SCROLLBACK_CHOICES.contains(&terminal.scrollback_lines) {
             return Err(invalid(
                 "the scrollback must be 2,000, 5,000, 10,000 or 25,000 lines",
+            ));
+        }
+        let root = &self.git.worktree_root;
+        if !root.is_empty()
+            && (root.chars().count() > MAX_WORKTREE_ROOT_CHARS
+                || root.chars().any(char::is_control)
+                || !std::path::Path::new(root).is_absolute())
+        {
+            return Err(invalid(
+                "the worktree folder must be an absolute path, or empty for the default",
             ));
         }
         if self.shortcuts.len() > MAX_SHORTCUTS {
@@ -293,9 +312,33 @@ mod tests {
             json!({"shortcuts": {"Tab Next": "Mod+K"}}),
             json!({"shortcuts": {"tab.next": "Mod+<script>"}}),
             json!({"colour": "blue"}),
+            json!({"git": {"worktree_root": "relative/trees"}}),
+            json!({"git": {"worktree_root": "/trees
+next"}}),
+            json!({"git": {"unknown": true}}),
             json!([1, 2]),
         ] {
             assert!(preferences.patched(&patch).is_err(), "{patch} was accepted");
         }
+    }
+
+    #[test]
+    fn the_worktree_folder_is_optional_and_absolute() {
+        let preferences = Preferences::default();
+        assert_eq!(preferences.git.worktree_root, "");
+        let root = std::env::temp_dir().join("trees");
+        let patched = preferences
+            .patched(&json!({"git": {"worktree_root": root.to_str().unwrap()}}))
+            .unwrap();
+        assert_eq!(patched.git.worktree_root, root.to_str().unwrap());
+        let cleared = patched
+            .patched(&json!({"git": {"worktree_root": ""}}))
+            .unwrap();
+        assert_eq!(cleared, Preferences::default());
+        let stored: Preferences = serde_json::from_value(json!({
+            "terminal": {}, "confirm_before_stop": false, "shortcuts": {}
+        }))
+        .unwrap();
+        assert_eq!(stored.git, GitPreferences::default());
     }
 }

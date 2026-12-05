@@ -364,6 +364,27 @@ async fn removal_and_switching_respect_git_protections() {
     assert!(!tree.exists());
     assert!(git_cli.branch_exists(&main, "work").await.unwrap());
     assert!(git_cli.branch_exists(&main, "other").await.unwrap());
+
+    let detached = temp.path().join("detached");
+    git(
+        &main,
+        &[
+            "worktree",
+            "add",
+            "--quiet",
+            "--detach",
+            detached.to_str().unwrap(),
+        ],
+    );
+    assert_eq!(git_cli.unreachable_commits(&detached).await.unwrap(), 0);
+    commit_file(
+        &detached,
+        "lost.txt",
+        "only here
+",
+        "commit on a detached head",
+    );
+    assert_eq!(git_cli.unreachable_commits(&detached).await.unwrap(), 1);
 }
 
 #[tokio::test]

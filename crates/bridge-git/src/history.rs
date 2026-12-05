@@ -206,6 +206,32 @@ impl Git {
         }
     }
 
+    pub async fn unreachable_commits(&self, worktree: &Path) -> Result<u64, GitError> {
+        let output = self
+            .run(
+                Some(worktree),
+                &[
+                    "rev-list",
+                    "--count",
+                    "HEAD",
+                    "--not",
+                    "--branches",
+                    "--tags",
+                    "--remotes",
+                    "--",
+                ],
+                COUNT,
+            )
+            .await?;
+        if !output.success {
+            return Err(failure(&output.stderr));
+        }
+        let text = output.text();
+        text.trim()
+            .parse()
+            .map_err(|_| GitError::UnexpectedOutput(text))
+    }
+
     pub async fn merge_base(
         &self,
         repository: &Path,
