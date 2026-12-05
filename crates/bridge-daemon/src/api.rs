@@ -240,6 +240,7 @@ async fn register_project(
         remote_url,
         position: 0,
         favorite: false,
+        repository_id: None,
         created_at: now,
         updated_at: now,
     };

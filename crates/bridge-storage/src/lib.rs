@@ -4,7 +4,8 @@ use std::str::FromStr;
 use std::time::Duration;
 
 use bridge_core::model::{
-    AgentProfile, Project, ProjectId, Session, SessionId, SessionStatus, now_ms,
+    AgentProfile, GitOperation, OperationKind, OperationState, Project, ProjectId, Repository,
+    RepositoryId, Session, SessionId, SessionStatus, Worktree, WorktreeId, WorktreeOrigin, now_ms,
 };
 use bridge_core::preferences::Preferences;
 use bridge_core::terminal::{Snapshot, TerminalSize};
@@ -24,6 +25,7 @@ const MIGRATIONS: &[(i64, &str, &str)] = &[
         "workspace",
         include_str!("../migrations/0002_workspace.sql"),
     ),
+    (3, "git", include_str!("../migrations/0003_git.sql")),
 ];
 
 const PROFILES_SEEDED: &str = "profiles_seeded";
@@ -73,16 +75,26 @@ impl Database {
             .synchronous(SqliteSynchronous::Normal)
             .foreign_keys(true)
             .busy_timeout(Duration::from_secs(5));
+        let migrating = Self::connect(path, options.clone(), 1).await?;
+        let migrated = migrating.migrate().await;
+        migrating.close().await;
+        migrated?;
+        Self::connect(path, options, 4).await
+    }
+
+    async fn connect(
+        path: &Path,
+        options: SqliteConnectOptions,
+        connections: u32,
+    ) -> Result<Self, StorageError> {
         let pool = SqlitePoolOptions::new()
-            .max_connections(4)
+            .max_connections(connections)
             .connect_with(options)
             .await?;
-        let database = Self {
+        Ok(Self {
             pool,
             path: path.to_path_buf(),
-        };
-        database.migrate().await?;
-        Ok(database)
+        })
     }
 
     pub async fn close(&self) {
@@ -194,8 +206,11 @@ impl Database {
     pub async fn insert_project(&self, project: &mut Project) -> Result<(), StorageError> {
         project.position = sqlx::query_scalar(
             "INSERT INTO projects (
-                id, name, path, remote_url, position, favorite, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, (SELECT COALESCE(MAX(position) + 1, 0) FROM projects), ?, ?, ?)
+                id, name, path, remote_url, position, favorite, repository_id, created_at,
+                updated_at
+            ) VALUES (
+                ?, ?, ?, ?, (SELECT COALESCE(MAX(position) + 1, 0) FROM projects), ?, ?, ?, ?
+            )
             RETURNING position",
         )
         .bind(project.id.to_string())
@@ -203,6 +218,7 @@ impl Database {
         .bind(&project.path)
         .bind(&project.remote_url)
         .bind(project.favorite)
+        .bind(project.repository_id.map(|id| id.to_string()))
         .bind(project.created_at)
         .bind(project.updated_at)
         .fetch_one(&self.pool)
@@ -378,15 +394,17 @@ impl Database {
     pub async fn save_session(&self, session: &Session) -> Result<(), StorageError> {
         sqlx::query(
             "INSERT INTO sessions (
-                id, project_id, agent_profile_id, name, launch_configuration, cwd, status, error,
-                started_at, ended_at, exit_code, exit_signal, process_id, position, created_at,
-                updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                id, project_id, agent_profile_id, name, launch_configuration, cwd, repository_id,
+                worktree_id, status, error, started_at, ended_at, exit_code, exit_signal,
+                process_id, position, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT (id) DO UPDATE SET
                 agent_profile_id = excluded.agent_profile_id,
                 name = excluded.name,
                 launch_configuration = excluded.launch_configuration,
                 cwd = excluded.cwd,
+                repository_id = excluded.repository_id,
+                worktree_id = excluded.worktree_id,
                 status = excluded.status,
                 error = excluded.error,
                 started_at = excluded.started_at,
@@ -402,6 +420,8 @@ impl Database {
         .bind(&session.name)
         .bind(serde_json::to_string(&session.launch_configuration)?)
         .bind(&session.cwd)
+        .bind(session.repository_id.map(|id| id.to_string()))
+        .bind(session.worktree_id.map(|id| id.to_string()))
         .bind(session.status.as_str())
         .bind(&session.error)
         .bind(session.started_at)
@@ -653,6 +673,268 @@ impl Database {
         Ok(result.rows_affected() == 1)
     }
 
+    pub async fn set_project_repository(
+        &self,
+        project: ProjectId,
+        repository: Option<RepositoryId>,
+    ) -> Result<(), StorageError> {
+        sqlx::query("UPDATE projects SET repository_id = ? WHERE id = ?")
+            .bind(repository.map(|id| id.to_string()))
+            .bind(project.to_string())
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+
+    pub async fn list_repositories(&self) -> Result<Vec<Repository>, StorageError> {
+        sqlx::query("SELECT * FROM repositories ORDER BY created_at")
+            .fetch_all(&self.pool)
+            .await?
+            .iter()
+            .map(repository_from_row)
+            .collect()
+    }
+
+    pub async fn get_repository(
+        &self,
+        id: RepositoryId,
+    ) -> Result<Option<Repository>, StorageError> {
+        sqlx::query("SELECT * FROM repositories WHERE id = ?")
+            .bind(id.to_string())
+            .fetch_optional(&self.pool)
+            .await?
+            .as_ref()
+            .map(repository_from_row)
+            .transpose()
+    }
+
+    pub async fn ensure_repository(&self, common_dir: &str) -> Result<Repository, StorageError> {
+        sqlx::query(
+            "INSERT INTO repositories (id, common_dir, created_at) VALUES (?, ?, ?)
+             ON CONFLICT (common_dir) DO NOTHING",
+        )
+        .bind(Uuid::new_v4().to_string())
+        .bind(common_dir)
+        .bind(now_ms())
+        .execute(&self.pool)
+        .await?;
+        let row = sqlx::query("SELECT * FROM repositories WHERE common_dir = ?")
+            .bind(common_dir)
+            .fetch_one(&self.pool)
+            .await?;
+        repository_from_row(&row)
+    }
+
+    pub async fn list_worktrees(&self) -> Result<Vec<Worktree>, StorageError> {
+        sqlx::query("SELECT * FROM worktrees ORDER BY created_at, name")
+            .fetch_all(&self.pool)
+            .await?
+            .iter()
+            .map(worktree_from_row)
+            .collect()
+    }
+
+    pub async fn project_worktrees(
+        &self,
+        project: ProjectId,
+    ) -> Result<Vec<Worktree>, StorageError> {
+        sqlx::query("SELECT * FROM worktrees WHERE project_id = ? ORDER BY created_at, name")
+            .bind(project.to_string())
+            .fetch_all(&self.pool)
+            .await?
+            .iter()
+            .map(worktree_from_row)
+            .collect()
+    }
+
+    pub async fn repository_worktrees(
+        &self,
+        repository: RepositoryId,
+    ) -> Result<Vec<Worktree>, StorageError> {
+        sqlx::query("SELECT * FROM worktrees WHERE repository_id = ? ORDER BY created_at, name")
+            .bind(repository.to_string())
+            .fetch_all(&self.pool)
+            .await?
+            .iter()
+            .map(worktree_from_row)
+            .collect()
+    }
+
+    pub async fn get_worktree(&self, id: WorktreeId) -> Result<Option<Worktree>, StorageError> {
+        sqlx::query("SELECT * FROM worktrees WHERE id = ?")
+            .bind(id.to_string())
+            .fetch_optional(&self.pool)
+            .await?
+            .as_ref()
+            .map(worktree_from_row)
+            .transpose()
+    }
+
+    pub async fn find_worktree_by_path(
+        &self,
+        path: &str,
+    ) -> Result<Option<Worktree>, StorageError> {
+        sqlx::query("SELECT * FROM worktrees WHERE path = ?")
+            .bind(path)
+            .fetch_optional(&self.pool)
+            .await?
+            .as_ref()
+            .map(worktree_from_row)
+            .transpose()
+    }
+
+    pub async fn insert_worktree(&self, worktree: &Worktree) -> Result<(), StorageError> {
+        sqlx::query(
+            "INSERT INTO worktrees (
+                id, repository_id, project_id, name, path, admin_dir, origin, created_at,
+                updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        )
+        .bind(worktree.id.to_string())
+        .bind(worktree.repository_id.to_string())
+        .bind(worktree.project_id.to_string())
+        .bind(&worktree.name)
+        .bind(&worktree.path)
+        .bind(&worktree.admin_dir)
+        .bind(worktree.origin.as_str())
+        .bind(worktree.created_at)
+        .bind(worktree.updated_at)
+        .execute(&self.pool)
+        .await
+        .map_err(|error| conflict(error, "a worktree with this path"))?;
+        Ok(())
+    }
+
+    pub async fn relocate_worktree(
+        &self,
+        id: WorktreeId,
+        path: &str,
+        admin_dir: &str,
+    ) -> Result<bool, StorageError> {
+        let result = sqlx::query(
+            "UPDATE worktrees SET path = ?, admin_dir = ?, updated_at = ? WHERE id = ?",
+        )
+        .bind(path)
+        .bind(admin_dir)
+        .bind(now_ms())
+        .bind(id.to_string())
+        .execute(&self.pool)
+        .await
+        .map_err(|error| conflict(error, "a worktree with this path"))?;
+        Ok(result.rows_affected() == 1)
+    }
+
+    pub async fn delete_worktree(&self, id: WorktreeId) -> Result<bool, StorageError> {
+        let result = sqlx::query("DELETE FROM worktrees WHERE id = ?")
+            .bind(id.to_string())
+            .execute(&self.pool)
+            .await?;
+        Ok(result.rows_affected() == 1)
+    }
+
+    pub async fn associate_sessions(
+        &self,
+        project: ProjectId,
+        cwd: &str,
+        repository: RepositoryId,
+        worktree: WorktreeId,
+    ) -> Result<u64, StorageError> {
+        let result = sqlx::query(
+            "UPDATE sessions SET repository_id = ?, worktree_id = ?
+             WHERE project_id = ? AND cwd = ? AND worktree_id IS NULL",
+        )
+        .bind(repository.to_string())
+        .bind(worktree.to_string())
+        .bind(project.to_string())
+        .bind(cwd)
+        .execute(&self.pool)
+        .await?;
+        Ok(result.rows_affected())
+    }
+
+    pub async fn insert_operation(&self, operation: &GitOperation) -> Result<(), StorageError> {
+        sqlx::query(
+            "INSERT INTO git_operations (
+                id, kind, project_id, repository_id, worktree_id, request, state, error_code,
+                error, created_at, finished_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        )
+        .bind(operation.id.to_string())
+        .bind(operation.kind.as_str())
+        .bind(operation.project_id.to_string())
+        .bind(operation.repository_id.to_string())
+        .bind(operation.worktree_id.map(|id| id.to_string()))
+        .bind(serde_json::to_string(&operation.request)?)
+        .bind(operation.state.as_str())
+        .bind(&operation.error_code)
+        .bind(&operation.error)
+        .bind(operation.created_at)
+        .bind(operation.finished_at)
+        .execute(&self.pool)
+        .await
+        .map_err(|error| conflict(error, "an operation with this id"))?;
+        Ok(())
+    }
+
+    pub async fn finish_operation(&self, operation: &GitOperation) -> Result<(), StorageError> {
+        sqlx::query(
+            "UPDATE git_operations SET
+                state = ?, worktree_id = ?, error_code = ?, error = ?, finished_at = ?
+             WHERE id = ?",
+        )
+        .bind(operation.state.as_str())
+        .bind(operation.worktree_id.map(|id| id.to_string()))
+        .bind(&operation.error_code)
+        .bind(&operation.error)
+        .bind(operation.finished_at)
+        .bind(operation.id.to_string())
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    pub async fn get_operation(&self, id: Uuid) -> Result<Option<GitOperation>, StorageError> {
+        sqlx::query("SELECT * FROM git_operations WHERE id = ?")
+            .bind(id.to_string())
+            .fetch_optional(&self.pool)
+            .await?
+            .as_ref()
+            .map(operation_from_row)
+            .transpose()
+    }
+
+    pub async fn unresolved_operations(
+        &self,
+        repository: RepositoryId,
+    ) -> Result<Vec<GitOperation>, StorageError> {
+        sqlx::query(
+            "SELECT * FROM git_operations
+             WHERE repository_id = ? AND state IN ('failed', 'interrupted')
+             ORDER BY created_at",
+        )
+        .bind(repository.to_string())
+        .fetch_all(&self.pool)
+        .await?
+        .iter()
+        .map(operation_from_row)
+        .collect()
+    }
+
+    pub async fn interrupt_running_operations(&self) -> Result<u64, StorageError> {
+        let result = sqlx::query(
+            "UPDATE git_operations SET
+                state = 'interrupted',
+                error_code = 'interrupted',
+                error = 'Agent Bridge stopped before the operation finished',
+                finished_at = ?
+             WHERE state = 'running'",
+        )
+        .bind(now_ms())
+        .execute(&self.pool)
+        .await?;
+        Ok(result.rows_affected())
+    }
+
     pub async fn insert_browser_session(
         &self,
         token_hash: &str,
@@ -820,6 +1102,54 @@ fn parse_uuid(value: String) -> Result<Uuid, StorageError> {
     Uuid::from_str(&value).map_err(|_| StorageError::Corrupt(format!("invalid id `{value}`")))
 }
 
+fn optional_uuid(value: Option<String>) -> Result<Option<Uuid>, StorageError> {
+    value.map(parse_uuid).transpose()
+}
+
+fn repository_from_row(row: &SqliteRow) -> Result<Repository, StorageError> {
+    Ok(Repository {
+        id: parse_uuid(row.try_get("id")?)?,
+        common_dir: row.try_get("common_dir")?,
+        created_at: row.try_get("created_at")?,
+    })
+}
+
+fn worktree_from_row(row: &SqliteRow) -> Result<Worktree, StorageError> {
+    let origin: String = row.try_get("origin")?;
+    Ok(Worktree {
+        id: parse_uuid(row.try_get("id")?)?,
+        repository_id: parse_uuid(row.try_get("repository_id")?)?,
+        project_id: parse_uuid(row.try_get("project_id")?)?,
+        name: row.try_get("name")?,
+        path: row.try_get("path")?,
+        admin_dir: row.try_get("admin_dir")?,
+        origin: WorktreeOrigin::parse(&origin)
+            .ok_or_else(|| StorageError::Corrupt(format!("unknown worktree origin `{origin}`")))?,
+        created_at: row.try_get("created_at")?,
+        updated_at: row.try_get("updated_at")?,
+    })
+}
+
+fn operation_from_row(row: &SqliteRow) -> Result<GitOperation, StorageError> {
+    let kind: String = row.try_get("kind")?;
+    let state: String = row.try_get("state")?;
+    Ok(GitOperation {
+        id: parse_uuid(row.try_get("id")?)?,
+        kind: OperationKind::parse(&kind)
+            .ok_or_else(|| StorageError::Corrupt(format!("unknown operation `{kind}`")))?,
+        project_id: parse_uuid(row.try_get("project_id")?)?,
+        repository_id: parse_uuid(row.try_get("repository_id")?)?,
+        worktree_id: optional_uuid(row.try_get("worktree_id")?)?,
+        request: serde_json::from_str(&row.try_get::<String, _>("request")?)?,
+        state: OperationState::parse(&state)
+            .ok_or_else(|| StorageError::Corrupt(format!("unknown operation state `{state}`")))?,
+        error_code: row.try_get("error_code")?,
+        error: row.try_get("error")?,
+        created_at: row.try_get("created_at")?,
+        finished_at: row.try_get("finished_at")?,
+    })
+}
+
 fn project_from_row(row: &SqliteRow) -> Result<Project, StorageError> {
     Ok(Project {
         id: parse_uuid(row.try_get("id")?)?,
@@ -828,6 +1158,7 @@ fn project_from_row(row: &SqliteRow) -> Result<Project, StorageError> {
         remote_url: row.try_get("remote_url")?,
         position: row.try_get("position")?,
         favorite: row.try_get("favorite")?,
+        repository_id: optional_uuid(row.try_get("repository_id")?)?,
         created_at: row.try_get("created_at")?,
         updated_at: row.try_get("updated_at")?,
     })
@@ -856,6 +1187,8 @@ fn session_from_row(row: &SqliteRow) -> Result<Session, StorageError> {
             &row.try_get::<String, _>("launch_configuration")?,
         )?,
         cwd: row.try_get("cwd")?,
+        repository_id: optional_uuid(row.try_get("repository_id")?)?,
+        worktree_id: optional_uuid(row.try_get("worktree_id")?)?,
         status: SessionStatus::parse(&status)
             .ok_or_else(|| StorageError::Corrupt(format!("unknown session status `{status}`")))?,
         error: row.try_get("error")?,

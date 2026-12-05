@@ -112,6 +112,8 @@ impl Sessions {
             name,
             launch_configuration: LaunchConfiguration::from_profile(profile),
             cwd: project.path.clone(),
+            repository_id: None,
+            worktree_id: None,
             status: SessionStatus::Starting,
             error: None,
             started_at: None,

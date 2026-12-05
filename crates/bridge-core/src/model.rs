@@ -8,6 +8,8 @@ use uuid::Uuid;
 pub type ProjectId = Uuid;
 pub type SessionId = Uuid;
 pub type ProfileId = String;
+pub type RepositoryId = Uuid;
+pub type WorktreeId = Uuid;
 
 pub fn now_ms() -> i64 {
     std::time::SystemTime::now()
@@ -27,8 +29,133 @@ pub struct Project {
     pub position: i64,
     #[serde(default)]
     pub favorite: bool,
+    #[serde(default)]
+    pub repository_id: Option<RepositoryId>,
     pub created_at: i64,
     pub updated_at: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Repository {
+    pub id: RepositoryId,
+    pub common_dir: String,
+    pub created_at: i64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WorktreeOrigin {
+    Imported,
+    Managed,
+}
+
+impl WorktreeOrigin {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Imported => "imported",
+            Self::Managed => "managed",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        [Self::Imported, Self::Managed]
+            .into_iter()
+            .find(|origin| origin.as_str() == value)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Worktree {
+    pub id: WorktreeId,
+    pub repository_id: RepositoryId,
+    pub project_id: ProjectId,
+    pub name: String,
+    pub path: String,
+    pub admin_dir: String,
+    pub origin: WorktreeOrigin,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OperationKind {
+    CreateWorktree,
+    RemoveWorktree,
+    SwitchBranch,
+}
+
+impl OperationKind {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::CreateWorktree => "create_worktree",
+            Self::RemoveWorktree => "remove_worktree",
+            Self::SwitchBranch => "switch_branch",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        [
+            Self::CreateWorktree,
+            Self::RemoveWorktree,
+            Self::SwitchBranch,
+        ]
+        .into_iter()
+        .find(|kind| kind.as_str() == value)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OperationState {
+    Running,
+    Succeeded,
+    Failed,
+    Interrupted,
+    Recovered,
+}
+
+impl OperationState {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Running => "running",
+            Self::Succeeded => "succeeded",
+            Self::Failed => "failed",
+            Self::Interrupted => "interrupted",
+            Self::Recovered => "recovered",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        [
+            Self::Running,
+            Self::Succeeded,
+            Self::Failed,
+            Self::Interrupted,
+            Self::Recovered,
+        ]
+        .into_iter()
+        .find(|state| state.as_str() == value)
+    }
+
+    pub const fn is_finished(self) -> bool {
+        !matches!(self, Self::Running)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GitOperation {
+    pub id: Uuid,
+    pub kind: OperationKind,
+    pub project_id: ProjectId,
+    pub repository_id: RepositoryId,
+    pub worktree_id: Option<WorktreeId>,
+    pub request: serde_json::Value,
+    pub state: OperationState,
+    pub error_code: Option<String>,
+    pub error: Option<String>,
+    pub created_at: i64,
+    pub finished_at: Option<i64>,
 }
 
 pub struct EnvNames<'a>(pub &'a BTreeMap<String, String>);
@@ -192,6 +319,10 @@ pub struct Session {
     #[serde(serialize_with = "launch_without_values")]
     pub launch_configuration: LaunchConfiguration,
     pub cwd: String,
+    #[serde(default)]
+    pub repository_id: Option<RepositoryId>,
+    #[serde(default)]
+    pub worktree_id: Option<WorktreeId>,
     pub status: SessionStatus,
     pub error: Option<String>,
     pub started_at: Option<i64>,
@@ -247,6 +378,8 @@ mod tests {
             name: "Codex".into(),
             launch_configuration: launch.clone(),
             cwd: "/work".into(),
+            repository_id: None,
+            worktree_id: None,
             status: SessionStatus::Running,
             error: None,
             started_at: None,
@@ -285,6 +418,18 @@ mod tests {
             serde_json::from_str::<LaunchConfiguration>(&stored).unwrap(),
             launch
         );
+    }
+
+    #[test]
+    fn worktree_origins_round_trip_through_their_names() {
+        for origin in [WorktreeOrigin::Imported, WorktreeOrigin::Managed] {
+            assert_eq!(WorktreeOrigin::parse(origin.as_str()), Some(origin));
+            assert_eq!(
+                serde_json::to_string(&origin).unwrap(),
+                format!("\"{}\"", origin.as_str())
+            );
+        }
+        assert_eq!(WorktreeOrigin::parse("cloned"), None);
     }
 
     #[test]

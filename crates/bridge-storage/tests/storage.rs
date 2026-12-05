@@ -1,7 +1,10 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use bridge_core::model::{AgentProfile, LaunchConfiguration, Project, Session, SessionStatus};
+use bridge_core::model::{
+    AgentProfile, GitOperation, LaunchConfiguration, OperationKind, OperationState, Project,
+    Repository, Session, SessionStatus, Worktree, WorktreeOrigin,
+};
 use bridge_core::preferences::{CursorStyle, Preferences, Theme};
 use bridge_core::presets::builtin_profiles;
 use bridge_core::terminal::{Snapshot, TerminalSize};
@@ -25,6 +28,7 @@ fn project(path: &str) -> Project {
         remote_url: None,
         position: 0,
         favorite: false,
+        repository_id: None,
         created_at: 1,
         updated_at: 1,
     }
@@ -50,6 +54,8 @@ fn session(project: &Project, profile: &AgentProfile, status: SessionStatus) -> 
         name: "Session".into(),
         launch_configuration: LaunchConfiguration::from_profile(profile),
         cwd: project.path.clone(),
+        repository_id: None,
+        worktree_id: None,
         status,
         error: None,
         started_at: Some(10),
@@ -599,4 +605,433 @@ async fn browser_sessions_expire() {
     assert_eq!(remaining, vec![("bb".to_owned(), 300)]);
     database.delete_browser_session("bb").await.unwrap();
     assert!(database.browser_sessions(0).await.unwrap().is_empty());
+}
+
+fn v0_2_3_database(dir: &Path) -> std::path::PathBuf {
+    let path = dir.join("agent-bridge.db");
+    std::fs::copy(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/v0.2.3.db"),
+        &path,
+    )
+    .expect("fixture copied");
+    path
+}
+
+async fn schema_version(path: &Path) -> i64 {
+    let options = sqlx::sqlite::SqliteConnectOptions::new().filename(path);
+    let pool = sqlx::SqlitePool::connect_with(options)
+        .await
+        .expect("database opens");
+    let version = sqlx::query_scalar("SELECT MAX(version) FROM schema_migrations")
+        .fetch_one(&pool)
+        .await
+        .expect("schema version");
+    pool.close().await;
+    version
+}
+
+#[tokio::test]
+async fn a_database_written_by_version_0_2_3_is_upgraded_without_loss() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = v0_2_3_database(dir.path());
+    assert_eq!(schema_version(&path).await, 2);
+    let database = Database::open(&path).await.unwrap();
+    let found = backups(dir.path());
+    assert_eq!(found.len(), 1, "one backup was written: {found:?}");
+    assert!(found[0].starts_with("agent-bridge.db.schema-2."));
+
+    let projects = database.list_projects().await.unwrap();
+    let id = |text: &str| Uuid::parse_str(text).unwrap();
+    assert_eq!(
+        projects
+            .iter()
+            .map(|project| (
+                project.id,
+                project.name.as_str(),
+                project.path.as_str(),
+                project.position,
+                project.favorite,
+                project.repository_id
+            ))
+            .collect::<Vec<_>>(),
+        vec![
+            (
+                id("57c70b42-e464-42e6-8393-64958249153e"),
+                "Alpha",
+                r"C:\abfix\projects\alpha",
+                0,
+                false,
+                None
+            ),
+            (
+                id("65e348cd-b055-4e4f-8659-4dfa46bd06af"),
+                "Alpha feature",
+                r"C:\abfix\projects\alpha feature",
+                1,
+                false,
+                None
+            ),
+            (
+                id("3d88340c-f189-48c1-8614-7e1d87b296e0"),
+                "Alpha clone",
+                r"C:\abfix\projects\alpha-clone",
+                2,
+                true,
+                None
+            ),
+            (
+                id("ba5522d8-29f5-4e4a-9331-32daf5a47d02"),
+                "Gone",
+                r"C:\abfix\projects\gone",
+                3,
+                false,
+                None
+            ),
+        ]
+    );
+
+    let sessions = database.list_sessions().await.unwrap();
+    assert_eq!(sessions.len(), 5);
+    for (session_id, name, project) in [
+        (
+            "369b3e57-2edc-47d3-8f45-5a868a05549e",
+            "first",
+            &projects[0],
+        ),
+        (
+            "0d67c98e-ff5f-43ae-bfe0-182821524e4c",
+            "second",
+            &projects[0],
+        ),
+        (
+            "260b875b-3fa5-4316-9b18-25bff8e8f770",
+            "third",
+            &projects[1],
+        ),
+        (
+            "c21b2cbf-8134-4dee-b7cf-7484fcfebc8f",
+            "fourth",
+            &projects[2],
+        ),
+        (
+            "dc9a168f-7610-4c6d-8a60-873891725beb",
+            "fifth",
+            &projects[3],
+        ),
+    ] {
+        let session = sessions
+            .iter()
+            .find(|session| session.id == id(session_id))
+            .unwrap();
+        assert_eq!(session.name, name);
+        assert_eq!(session.project_id, project.id);
+        assert_eq!(session.cwd, project.path);
+        assert_eq!(session.status, SessionStatus::Exited);
+        assert_eq!(session.exit_code, Some(0));
+        assert_eq!((session.repository_id, session.worktree_id), (None, None));
+        assert_eq!(
+            session.launch_configuration.args,
+            vec!["--version".to_owned()]
+        );
+        assert_eq!(session.launch_configuration.env["FIXTURE_MODE"], "v0.2.3");
+        let (snapshot, _) = database
+            .load_terminal_state(session.id)
+            .await
+            .unwrap()
+            .expect("terminal state kept");
+        assert!(snapshot.data.starts_with(b"git version"));
+    }
+
+    let profiles = database.list_profiles().await.unwrap();
+    assert_eq!(profiles.len(), 5);
+    let custom = profiles
+        .iter()
+        .find(|profile| profile.id == "git-version")
+        .unwrap();
+    assert_eq!(custom.command, "git");
+    assert_eq!(custom.env["FIXTURE_MODE"], "v0.2.3");
+
+    let workspace = database.load_workspace().await.unwrap();
+    assert_eq!(workspace.revision, 1);
+    assert_eq!(workspace.selected_project, Some(projects[0].id));
+    assert_eq!(workspace.collapsed_projects, vec![projects[3].id]);
+    assert_eq!(
+        workspace.recent_sessions,
+        vec![
+            id("260b875b-3fa5-4316-9b18-25bff8e8f770"),
+            id("369b3e57-2edc-47d3-8f45-5a868a05549e")
+        ]
+    );
+    assert_eq!(
+        database
+            .load_preferences()
+            .await
+            .unwrap()
+            .terminal
+            .font_size,
+        15
+    );
+    assert_eq!(
+        database
+            .list_layouts()
+            .await
+            .unwrap()
+            .iter()
+            .map(|layout| layout.name.as_str())
+            .collect::<Vec<_>>(),
+        vec!["Review"]
+    );
+    assert!(database.list_repositories().await.unwrap().is_empty());
+    assert!(database.list_worktrees().await.unwrap().is_empty());
+    database.close().await;
+    assert_eq!(schema_version(&path).await, 3);
+
+    let reopened = Database::open(&path).await.unwrap();
+    assert_eq!(reopened.list_projects().await.unwrap(), projects);
+    assert_eq!(
+        backups(dir.path()).len(),
+        1,
+        "no second backup once upgraded"
+    );
+    reopened.close().await;
+    assert_eq!(schema_version(&dir.path().join(&found[0])).await, 2);
+}
+
+#[tokio::test]
+async fn a_failed_upgrade_leaves_the_version_0_2_3_database_as_it_was() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = v0_2_3_database(dir.path());
+    let options = sqlx::sqlite::SqliteConnectOptions::new().filename(&path);
+    let pool = sqlx::SqlitePool::connect_with(options.clone())
+        .await
+        .unwrap();
+    sqlx::raw_sql("CREATE TABLE worktrees (blocking INTEGER)")
+        .execute(&pool)
+        .await
+        .unwrap();
+    pool.close().await;
+
+    assert!(Database::open(&path).await.is_err());
+    assert_eq!(schema_version(&path).await, 2);
+    let pool = sqlx::SqlitePool::connect_with(options).await.unwrap();
+    let added: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM pragma_table_info('projects') WHERE name = 'repository_id'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let repositories: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'repositories'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!((added, repositories), (0, 0));
+    sqlx::raw_sql("DROP TABLE worktrees")
+        .execute(&pool)
+        .await
+        .unwrap();
+    pool.close().await;
+
+    let database = Database::open(&path).await.unwrap();
+    assert_eq!(database.list_projects().await.unwrap().len(), 4);
+    assert_eq!(database.list_sessions().await.unwrap().len(), 5);
+    database.close().await;
+}
+
+fn worktree(
+    repository: &Repository,
+    project: &Project,
+    path: &str,
+    origin: WorktreeOrigin,
+) -> Worktree {
+    let name = path.rsplit('/').next().unwrap_or(path);
+    Worktree {
+        id: Uuid::new_v4(),
+        repository_id: repository.id,
+        project_id: project.id,
+        name: name.to_owned(),
+        path: path.to_owned(),
+        admin_dir: format!("/work/repo/.git/worktrees/{name}"),
+        origin,
+        created_at: 5,
+        updated_at: 5,
+    }
+}
+
+#[tokio::test]
+async fn repositories_and_worktrees_keep_session_history_when_removed() {
+    let (database, _dir) = open().await;
+    let repository = database.ensure_repository("/work/repo/.git").await.unwrap();
+    assert_eq!(
+        database.ensure_repository("/work/repo/.git").await.unwrap(),
+        repository
+    );
+    let other = database
+        .ensure_repository("/work/clone/.git")
+        .await
+        .unwrap();
+    assert_ne!(other.id, repository.id);
+
+    let mut repo = project("/work/repo");
+    repo.repository_id = Some(repository.id);
+    database.insert_project(&mut repo).await.unwrap();
+    assert_eq!(
+        database
+            .get_project(repo.id)
+            .await
+            .unwrap()
+            .unwrap()
+            .repository_id,
+        Some(repository.id)
+    );
+    let home = worktree(&repository, &repo, "/work/repo", WorktreeOrigin::Imported);
+    let feature = worktree(
+        &repository,
+        &repo,
+        "/work/trees/feature",
+        WorktreeOrigin::Managed,
+    );
+    database.insert_worktree(&home).await.unwrap();
+    database.insert_worktree(&feature).await.unwrap();
+    let mut duplicate = worktree(
+        &repository,
+        &repo,
+        "/work/trees/feature",
+        WorktreeOrigin::Managed,
+    );
+    duplicate.id = Uuid::new_v4();
+    assert!(matches!(
+        database.insert_worktree(&duplicate).await,
+        Err(StorageError::Conflict(_))
+    ));
+    assert_eq!(database.project_worktrees(repo.id).await.unwrap().len(), 2);
+    assert_eq!(
+        database
+            .repository_worktrees(repository.id)
+            .await
+            .unwrap()
+            .len(),
+        2
+    );
+    assert_eq!(
+        database
+            .find_worktree_by_path("/work/trees/feature")
+            .await
+            .unwrap(),
+        Some(feature.clone())
+    );
+
+    let profile = profile("custom");
+    database.insert_profile(&profile).await.unwrap();
+    let historical = session(&repo, &profile, SessionStatus::Exited);
+    database.save_session(&historical).await.unwrap();
+    assert_eq!(
+        database
+            .associate_sessions(repo.id, "/work/repo", repository.id, home.id)
+            .await
+            .unwrap(),
+        1
+    );
+    let mut in_feature = session(&repo, &profile, SessionStatus::Exited);
+    in_feature.cwd = feature.path.clone();
+    in_feature.repository_id = Some(repository.id);
+    in_feature.worktree_id = Some(feature.id);
+    database.save_session(&in_feature).await.unwrap();
+
+    assert!(
+        database
+            .relocate_worktree(
+                feature.id,
+                "/work/moved/feature",
+                "/work/repo/.git/worktrees/feature"
+            )
+            .await
+            .unwrap()
+    );
+    assert!(database.delete_worktree(feature.id).await.unwrap());
+    assert!(!database.delete_worktree(feature.id).await.unwrap());
+    let kept = database.get_session(in_feature.id).await.unwrap().unwrap();
+    assert_eq!(kept.worktree_id, Some(feature.id));
+    assert_eq!(kept.cwd, "/work/trees/feature");
+    let associated = database.get_session(historical.id).await.unwrap().unwrap();
+    assert_eq!(associated.worktree_id, Some(home.id));
+    assert_eq!(associated.cwd, "/work/repo");
+
+    assert!(database.delete_project(repo.id).await.unwrap());
+    assert!(database.list_worktrees().await.unwrap().is_empty());
+    assert_eq!(database.list_repositories().await.unwrap().len(), 2);
+}
+
+#[tokio::test]
+async fn git_operations_are_recorded_and_interrupted_ones_found_again() {
+    let (database, _dir) = open().await;
+    let repository = database.ensure_repository("/work/repo/.git").await.unwrap();
+    let mut repo = project("/work/repo");
+    database.insert_project(&mut repo).await.unwrap();
+    let mut operation = GitOperation {
+        id: Uuid::new_v4(),
+        kind: OperationKind::CreateWorktree,
+        project_id: repo.id,
+        repository_id: repository.id,
+        worktree_id: None,
+        request: serde_json::json!({ "path": "/work/trees/api", "branch": "api" }),
+        state: OperationState::Running,
+        error_code: None,
+        error: None,
+        created_at: 7,
+        finished_at: None,
+    };
+    database.insert_operation(&operation).await.unwrap();
+    assert!(matches!(
+        database.insert_operation(&operation).await,
+        Err(StorageError::Conflict(_))
+    ));
+    assert_eq!(
+        database.get_operation(operation.id).await.unwrap(),
+        Some(operation.clone())
+    );
+
+    let mut second = operation.clone();
+    second.id = Uuid::new_v4();
+    second.kind = OperationKind::SwitchBranch;
+    database.insert_operation(&second).await.unwrap();
+    second.state = OperationState::Succeeded;
+    second.finished_at = Some(9);
+    database.finish_operation(&second).await.unwrap();
+
+    assert_eq!(database.interrupt_running_operations().await.unwrap(), 1);
+    let interrupted = database.get_operation(operation.id).await.unwrap().unwrap();
+    assert_eq!(interrupted.state, OperationState::Interrupted);
+    assert_eq!(interrupted.error_code.as_deref(), Some("interrupted"));
+    assert_eq!(
+        database
+            .unresolved_operations(repository.id)
+            .await
+            .unwrap()
+            .iter()
+            .map(|operation| operation.id)
+            .collect::<Vec<_>>(),
+        vec![operation.id]
+    );
+    operation.state = OperationState::Recovered;
+    operation.worktree_id = Some(Uuid::new_v4());
+    operation.finished_at = Some(11);
+    database.finish_operation(&operation).await.unwrap();
+    assert!(
+        database
+            .unresolved_operations(repository.id)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(
+        database
+            .get_operation(second.id)
+            .await
+            .unwrap()
+            .unwrap()
+            .state,
+        OperationState::Succeeded
+    );
 }
