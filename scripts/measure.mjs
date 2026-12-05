@@ -7,6 +7,7 @@ import {
   cpuOver,
   createHarness,
   distribution,
+  freePort,
   machine,
   mib,
   now,

@@ -819,7 +819,7 @@ async function inputUnderLoad() {
     await burst("ascii", heaviest, {
       id: "S-09",
       name: `20 lines typed during ${heaviest} lines`,
-      during: async ({ main, problems, done }) => {
+      during: async ({ main, done }) => {
         for (let index = 0; index < 20; index += 1) {
           main.type(`probe-${index}\r`);
           await sleep(20);
