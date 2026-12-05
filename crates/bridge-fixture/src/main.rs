@@ -21,6 +21,7 @@ fn main() -> ExitCode {
         "lines" => lines(),
         "history" => history(rest),
         "burst" => burst(rest),
+        "stream" => stream(rest),
         "replay" => replay(rest),
         "interrupt" => interrupt(),
         "colors" => colors(),
@@ -118,6 +119,58 @@ fn burst(args: &[String]) -> io::Result<()> {
     io::stdin().lock().read_line(&mut line)?;
     history_lines(count, label)?;
     say(&format!("{label} READY"))?;
+    repeat_lines()
+}
+
+const LONG_TAIL: &str = "0123456789abcdefghijklmnopqrstuvwxyz";
+
+fn stream(args: &[String]) -> io::Result<()> {
+    let count: usize = parse(args.first(), 10_000)?;
+    let kind = args.get(1).map_or("ascii", String::as_str);
+    let label = args.get(2).map_or("stream", String::as_str);
+    say(&format!("{label} WAITING"))?;
+    let mut line = String::new();
+    io::stdin().lock().read_line(&mut line)?;
+    let mut out = io::BufWriter::with_capacity(64 * 1024, io::stdout().lock());
+    if kind == "alt" {
+        write!(out, "\x1b[?1049h\x1b[H\x1b[2J")?;
+    }
+    for index in 1..=count {
+        match kind {
+            "ascii" => write!(
+                out,
+                "{label} {index:07} the quick brown fox jumps over the lazy dog\r\n"
+            )?,
+            "unicode" => write!(out, "{label} {index:07} é漢字🙂 Ωμέγα ✓ ok\r\n")?,
+            "ansi" => write!(
+                out,
+                "\x1b[38;5;{}m{label} {index:07}\x1b[m \x1b[1;48;2;10;20;30mcolour\x1b[m plain\r\n",
+                index % 256
+            )?,
+            "long" => {
+                write!(out, "{label} {index:07} ")?;
+                for _ in 0..8 {
+                    out.write_all(LONG_TAIL.as_bytes())?;
+                }
+                out.write_all(b"\r\n")?;
+            }
+            "cursor" => write!(
+                out,
+                "{label} {index:07} draft\r\x1b[K{label} {index:07} \x1b[s0%\x1b[u100% done\r\n"
+            )?,
+            "nonewline" => write!(out, "{label} {index:07};")?,
+            "alt" => write!(out, "{label} {index:07} alternate\r\n")?,
+            other => return Err(io::Error::other(format!("unknown stream kind {other}"))),
+        }
+    }
+    match kind {
+        "alt" => write!(out, "\x1b[?1049l")?,
+        "nonewline" => write!(out, "\r\n")?,
+        _ => {}
+    }
+    out.flush()?;
+    drop(out);
+    say(&format!("{label} DONE {count}"))?;
     repeat_lines()
 }
 
