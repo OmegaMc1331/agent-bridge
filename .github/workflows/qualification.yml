@@ -74,7 +74,7 @@ jobs:
         shell: bash
     env:
       LOAD: ${{ matrix.load }}
-      RUNS: ${{ startsWith(matrix.os, 'ubuntu') && inputs.activity_runs || inputs.other_runs }}
+      RUNS: ${{ startsWith(matrix.os, 'ubuntu') && (inputs.activity_runs || '1000') || (inputs.other_runs || '300') }}
     steps:
       - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
@@ -181,8 +181,8 @@ jobs:
         shell: bash
     env:
       BROWSER: ${{ matrix.browser }}
-      RUNS: ${{ inputs.restoration_runs }}
-      SUITE_RUNS: ${{ inputs.suite_runs }}
+      RUNS: ${{ inputs.restoration_runs || '30' }}
+      SUITE_RUNS: ${{ inputs.suite_runs || '2' }}
     steps:
       - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
@@ -268,7 +268,7 @@ jobs:
       - name: SIGINT at the barrier, per shell
         run: |
           /bin/sh --version | head -n 1
-          node tests/installers/stub-signal.mjs "${{ inputs.stub_runs }}" /bin/sh /bin/bash dash /bin/ksh "/bin/zsh --emulate sh"
+          node tests/installers/stub-signal.mjs "${{ inputs.stub_runs || '200' }}" /bin/sh /bin/bash dash /bin/ksh "/bin/zsh --emulate sh"
       - name: Interruption tests, per shell
         if: ${{ !cancelled() }}
         run: |
@@ -300,7 +300,7 @@ jobs:
       run:
         shell: bash
     env:
-      PAIRS: ${{ inputs.measurement_pairs }}
+      PAIRS: ${{ inputs.measurement_pairs || '5' }}
     steps:
       - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
