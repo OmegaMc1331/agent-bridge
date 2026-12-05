@@ -1,11 +1,19 @@
 #!/usr/bin/env node
-import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { createServer } from "node:net";
-import os from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { writeFileSync } from "node:fs";
 import { parseArgs } from "node:util";
-import { fileURLToPath } from "node:url";
+
+import {
+  alive,
+  cpuOver,
+  createHarness,
+  distribution,
+  machine,
+  mib,
+  now,
+  processSample,
+  round,
+  sleep,
+} from "./harness.mjs";
 
 const { values: options } = parseArgs({
   options: {
@@ -23,143 +31,8 @@ const SAMPLES = Number(options.samples);
 const FLOOD_BYTES = Number(options["flood-mb"]) * 1024 * 1024;
 const IDLE_MS = Number(options["idle-seconds"]) * 1000;
 
-const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const suffix = process.platform === "win32" ? ".exe" : "";
-
-function releaseBinary(name, override) {
-  if (process.env[override]) return process.env[override];
-  const targets = [process.env.CARGO_TARGET_DIR, join(root, "target")].filter(Boolean);
-  for (const target of targets) {
-    const candidate = join(target, "release", `${name}${suffix}`);
-    if (existsSync(candidate)) return candidate;
-  }
-  throw new Error(`no release build of ${name}; run cargo build --release --workspace first`);
-}
-
-const bridge = releaseBinary("agent-bridge", "AGENT_BRIDGE_BIN");
-const fixture = releaseBinary("bridge-fixture", "BRIDGE_FIXTURE_BIN");
-const home = mkdtempSync(join(os.tmpdir(), "agent-bridge-measure-"));
-const data = join(home, "data");
-const env = { ...process.env, AGENT_BRIDGE_HOME: data };
-delete env.AGENT_BRIDGE_PORT;
-delete env.AGENT_BRIDGE_LOG;
-
-const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
-const now = () => performance.now();
-
-function cli(args) {
-  const result = spawnSync(bridge, args, { env, encoding: "utf8" });
-  if (result.status !== 0) {
-    throw new Error(`agent-bridge ${args.join(" ")} failed (${result.status}): ${result.stderr}`);
-  }
-  return result.stdout;
-}
-
-function freePort() {
-  return new Promise((done, fail) => {
-    const server = createServer();
-    server.once("error", fail);
-    server.listen(0, "127.0.0.1", () => {
-      const { port } = server.address();
-      server.close(() => done(port));
-    });
-  });
-}
-
-function daemonInfo() {
-  return JSON.parse(readFileSync(join(data, "daemon.json"), "utf8"));
-}
-
-async function api(method, path, body) {
-  const { port, token } = daemonInfo();
-  const response = await fetch(`http://127.0.0.1:${port}${path}`, {
-    method,
-    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
-  const text = await response.text();
-  if (!response.ok) throw new Error(`${method} ${path} -> ${response.status}: ${text}`);
-  return text ? JSON.parse(text) : null;
-}
-
-function cpuSeconds(text) {
-  const [clock, fraction = "0"] = text.split(".");
-  const parts = clock.split(/[:-]/).map(Number);
-  let seconds = 0;
-  for (const part of parts) seconds = seconds * 60 + part;
-  return seconds + Number(`0.${fraction}`);
-}
-
-function processSample(pid) {
-  if (process.platform === "win32") {
-    const script = `$p = Get-Process -Id ${pid}; "$($p.WorkingSet64) $($p.PrivateMemorySize64) $($p.TotalProcessorTime.TotalMilliseconds)"`;
-    const out = execFileSync("powershell", ["-NoProfile", "-NonInteractive", "-Command", script], {
-      encoding: "utf8",
-    });
-    const [rss, privateBytes, cpuMs] = out
-      .trim()
-      .split(/\s+/)
-      .map((value) => Number(value.replace(",", ".")));
-    return { rss, privateBytes, cpuMs };
-  }
-  if (process.platform === "linux") {
-    const status = readFileSync(`/proc/${pid}/status`, "utf8");
-    const kib = (field) => Number(new RegExp(`${field}:\\s+(\\d+)`).exec(status)?.[1] ?? 0) * 1024;
-    const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
-    const fields = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
-    const hz = Number(execFileSync("getconf", ["CLK_TCK"], { encoding: "utf8" }).trim()) || 100;
-    const cpuMs = ((Number(fields[11]) + Number(fields[12])) * 1000) / hz;
-    return { rss: kib("VmRSS"), privateBytes: kib("RssAnon"), cpuMs };
-  }
-  const out = execFileSync("ps", ["-o", "rss=,time=", "-p", String(pid)], { encoding: "utf8" }).trim();
-  const [rssKib, time] = out.split(/\s+/);
-  return { rss: Number(rssKib) * 1024, privateBytes: null, cpuMs: cpuSeconds(time) * 1000 };
-}
-
-async function cpuOver(pid, ms) {
-  const before = processSample(pid);
-  const start = now();
-  await sleep(ms);
-  const after = processSample(pid);
-  const elapsed = now() - start;
-  return { ...after, cpuPercent: ((after.cpuMs - before.cpuMs) / elapsed) * 100 };
-}
-
-function alive(pid) {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-function percentile(values, p) {
-  const sorted = [...values].sort((a, b) => a - b);
-  const index = Math.min(sorted.length - 1, Math.ceil((p / 100) * sorted.length) - 1);
-  return sorted[Math.max(0, index)];
-}
-
-function distribution(values) {
-  return {
-    count: values.length,
-    p50: percentile(values, 50),
-    p95: percentile(values, 95),
-    p99: percentile(values, 99),
-    max: Math.max(...values),
-  };
-}
-
-async function browserToken() {
-  const { code } = await api("POST", "/api/v1/auth/launch-code");
-  const { port } = daemonInfo();
-  const response = await fetch(`http://127.0.0.1:${port}/api/v1/auth/exchange`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ code }),
-  });
-  return (await response.json()).token;
-}
+const { fixture, cli, daemonInfo, api, browserToken, gitRepository, cleanup } =
+  createHarness("agent-bridge-measure-");
 
 class TerminalClient {
   constructor(sessionId, token) {
@@ -214,56 +87,6 @@ class TerminalClient {
     this.socket.close();
   }
 }
-
-function gitRepository() {
-  const repo = join(home, "repo");
-  mkdirSync(repo);
-  const git = (...args) =>
-    execFileSync(
-      "git",
-      [
-        "-c",
-        "user.name=Agent Bridge Measurements",
-        "-c",
-        "user.email=measure@agent-bridge.invalid",
-        "-c",
-        "init.defaultBranch=main",
-        "-c",
-        "commit.gpgsign=false",
-        "-C",
-        repo,
-        ...args,
-      ],
-      { stdio: "pipe" },
-    );
-  git("init", "--quiet");
-  writeFileSync(join(repo, "README.md"), "measurements\n");
-  git("add", ".");
-  git("commit", "--quiet", "-m", "init");
-  return repo;
-}
-
-function machine() {
-  let commit = null;
-  try {
-    commit = execFileSync("git", ["-C", root, "rev-parse", "--short", "HEAD"], { encoding: "utf8" }).trim();
-  } catch {
-    commit = null;
-  }
-  return {
-    os: `${os.type()} ${os.release()}`,
-    platform: process.platform,
-    arch: process.arch,
-    cpu: os.cpus()[0]?.model.trim() ?? "unknown",
-    cores: os.cpus().length,
-    memoryGiB: Math.round((os.totalmem() / 1024 ** 3) * 10) / 10,
-    node: process.version,
-    commit,
-  };
-}
-
-const mib = (bytes) => (bytes === null ? null : Math.round((bytes / 1024 ** 2) * 10) / 10);
-const round = (value, digits = 1) => Math.round(value * 10 ** digits) / 10 ** digits;
 
 async function main() {
   const results = { machine: machine(), parameters: { SESSIONS, CYCLES, SAMPLES, FLOOD_BYTES, IDLE_MS } };
@@ -414,6 +237,5 @@ try {
   console.log(report(results));
   if (options.out) writeFileSync(options.out, `${JSON.stringify(results, null, 2)}\n`);
 } finally {
-  spawnSync(bridge, ["stop", "--yes"], { env });
-  rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
+  cleanup();
 }
