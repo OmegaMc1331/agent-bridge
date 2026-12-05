@@ -1724,6 +1724,14 @@ fn diagnostics(daemon: &Daemon, token: &str, id: &str) -> Value {
     body
 }
 
+fn assert_only_counts(value: &Value) {
+    match value {
+        Value::Object(fields) => fields.values().for_each(assert_only_counts),
+        Value::Number(_) | Value::Bool(_) => {}
+        other => panic!("diagnostics hold only numbers and booleans, not {other}"),
+    }
+}
+
 fn shown_text(terminal: &Terminal) -> String {
     let snapshot = terminal
         .snapshots
@@ -1802,6 +1810,8 @@ fn a_client_that_stops_reading_holds_back_neither_the_terminal_nor_other_clients
         resumed["transport"]["resyncs"].as_u64() >= Some(1),
         "the client that fell behind was resynchronised: {resumed}"
     );
+    assert_only_counts(&resumed);
+    assert!(!resumed.to_string().contains("stalled"), "{resumed}");
     assert!(shown_text(&stalled).contains("stalled READY"), "{resumed}");
 
     watcher_socket
