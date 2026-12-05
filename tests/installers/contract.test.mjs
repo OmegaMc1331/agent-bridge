@@ -7,6 +7,7 @@ import { test } from "node:test";
 import { kind, powershell, powershellFunctions, root, shell, shellFunctions } from "./harness.mjs";
 
 const shellShared = [
+  "stdout_gone",
   "say",
   "begin",
   "detail",

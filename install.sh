@@ -88,24 +88,34 @@ and AGENT_BRIDGE_INSTALL_VERBOSE=1.
 EOF
 }
 
+# Called when a write to standard output fails because nothing reads it any
+# more (curl ... | sh | head). bash 3.2, the /bin/sh of macOS, keeps what it
+# could not write and adds it to the next output of the shell, even when that
+# goes to a file such as a lock record or the journal. The output now goes to
+# /dev/null, and that text is flushed there.
+stdout_gone() {
+	exec >/dev/null
+	printf '\n'
+}
+
 say() {
-	printf '%s\n' "$*"
+	printf '%s\n' "$*" 2>/dev/null || stdout_gone
 }
 
 begin() {
-	printf '%s... ' "$1"
+	printf '%s... ' "$1" 2>/dev/null || stdout_gone
 	line_open=1
 }
 
 finish() {
-	printf '%s\n' "${1:-OK}"
+	printf '%s\n' "${1:-OK}" 2>/dev/null || stdout_gone
 	line_open=0
 }
 
 detail() {
 	if [ "$verbose" = 1 ]; then
 		if [ "$line_open" = 1 ]; then
-			printf '\n'
+			printf '\n' 2>/dev/null || stdout_gone
 			line_open=0
 		fi
 		printf '  %s\n' "$*" >&2
@@ -117,7 +127,7 @@ die() {
 		exit "$interrupted"
 	fi
 	if [ "$line_open" = 1 ]; then
-		printf 'failed\n'
+		printf 'failed\n' 2>/dev/null || stdout_gone
 		line_open=0
 	fi
 	printf 'error: %s\n' "$1" >&2

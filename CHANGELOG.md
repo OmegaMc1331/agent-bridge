@@ -4,6 +4,10 @@ All notable changes to Agent Bridge are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Fixed
+
+- When nothing read its output any more (`curl ... | sh | head`), the Linux and macOS installer could leave its lock on the shell startup files behind; the next installer or uninstaller then left the startup files alone and asked for the lock to be removed by hand. bash 3.2, the `/bin/sh` of macOS, kept the text it had failed to write and added it to the lock's record, so the installer no longer recognized its own lock. After a failed write, the installers and uninstallers now send their output to `/dev/null`. Found by the check that installs the published v0.2.2 on macOS Intel. The one-line commands download the scripts from `main`, so they include this fix; the v0.2.2 archives are unchanged.
+
 ## [0.2.2] - 2026-12-05
 
 Installer Hardening. The installers and uninstallers no longer get in each other's way, recover from interruptions, and never delete the only copy of a working binary. Agent Bridge itself is unchanged; updating from v0.2.0 or v0.2.1 keeps all data. See [docs/installer-transactions.md](docs/installer-transactions.md) and the [audit](docs/v0.2.2-audit.md).

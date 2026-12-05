@@ -493,6 +493,26 @@ test("adds the directory to PATH once, in the startup file of the user's shell",
   assert.equal(readFileSync(join(box.home, ".profile"), "utf8"), "");
 });
 
+test("an installer whose output is no longer read leaves no lock behind", posixHost, async (t) => {
+  // As in curl ... | sh | head, with SIGPIPE ignored as on CI runners: every write after the first
+  // line fails. bash 3.2 used to add the unwritten text to the next lock record, which was then left.
+  const box = prepare(t);
+  publishStub("v0.2.1");
+  const status = join(box.root, "status");
+  const wrapper = join(box.root, "first-line-only");
+  writeFileSync(wrapper, `#!/bin/sh\ntrap '' PIPE\n{ "$@"; echo "$?" >'${status}'; } | head -n 1\n`);
+  chmodSync(wrapper, 0o755);
+  const result = await installWith(box, { wrap: wrapper });
+  assert.equal(result.stdout, "Agent Bridge installer\n");
+  assert.equal(readFileSync(status, "utf8").trim(), "0", result.output);
+  assert.doesNotMatch(result.stderr, /write error|I\/O error/);
+  assert.equal(versionOf(box.binary()), "agent-bridge 0.2.1");
+  assert.match(readFileSync(join(box.home, ".bashrc"), "utf8"), /Added by the Agent Bridge installer/);
+  assertClean(box);
+  ok(await uninstall(box));
+  assert.doesNotMatch(readFileSync(join(box.home, ".bashrc"), "utf8"), /Added by the Agent Bridge installer/);
+});
+
 test("uses the startup file of zsh, fish or a POSIX shell", unixOnly, async (t) => {
   const shells = [
     ["/bin/zsh", ".zshrc"],
