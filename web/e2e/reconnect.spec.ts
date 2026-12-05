@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { type BrowserContext, type Page, expect, test } from "@playwright/test";
 
 import { api, git, processAlive, signInLink, state } from "./env";
+import { type Sample, caughtUp, followOutput, sample } from "./progress";
 import { browserToken, screenText, waitForScreen } from "./terminal";
 
 test.describe.configure({ mode: "serial" });
@@ -155,11 +156,51 @@ test("a reload in the middle of heavy output restores what the scrollback keeps"
   await expect(view).toHaveAttribute("data-phase", "live");
   await waitForScreen(token, burst.id, (text) => text.includes("burst WAITING"));
   await view.click();
-  await page.keyboard.press("Enter");
-  await page.waitForTimeout(150);
-  await page.reload();
-  await expect(view).toHaveAttribute("data-phase", "live");
-  await waitForScreen(token, burst.id, (text) => text.includes("burst READY"), 60_000);
+  const started = Date.now();
+  const samples: Sample[] = [];
+  const phases: Record<string, number | string | null> = {};
+  try {
+    await page.keyboard.press("Enter");
+    await page.waitForTimeout(150);
+    phases.reload = Date.now() - started;
+    await page.reload();
+    await expect(view).toHaveAttribute("data-phase", "live");
+    phases.live = Date.now() - started;
+    await followOutput({
+      token,
+      page,
+      sessionId: burst.id,
+      since: started,
+      samples,
+      done: (text) => text.includes("burst READY"),
+      timeout: 60_000,
+      stalledAfter: 15_000,
+    });
+    phases.daemonReady = Date.now() - started;
+    await expect
+      .poll(
+        async () => {
+          const current = await sample(token, page, burst.id, started);
+          samples.push(current);
+          return caughtUp(current);
+        },
+        { timeout: 30_000 },
+      )
+      .toBe(true);
+    phases.shown = Date.now() - started;
+  } finally {
+    const last = samples.at(-1);
+    phases.produced = last && last.lastReadAgo !== null ? last.at - last.lastReadAgo : null;
+    phases.renderer = last?.browser?.renderer ?? null;
+    const report = { browser: test.info().project.name, phases, samples };
+    await test.info().attach("burst-progress.json", {
+      body: JSON.stringify(report, null, 2),
+      contentType: "application/json",
+    });
+    console.log(
+      `BURST-PHASES ${JSON.stringify({ browser: report.browser, ...phases, resyncs: last?.resyncs ?? null })}`,
+    );
+  }
 
   await expectSearch(page, burst, "burst READY", "1 of 1");
   await expectSearch(page, burst, "burst 0999[0-9]{2} output", /^(1|100) of 100$/, true);
