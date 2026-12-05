@@ -128,27 +128,39 @@ impl From<ValidationError> for ApiError {
 
 impl From<GitError> for ApiError {
     fn from(error: GitError) -> Self {
-        let code = match &error {
-            GitError::NotInstalled => "git_not_installed",
-            GitError::MissingDirectory(_) => "missing_directory",
-            GitError::NotADirectory(_) => "not_a_directory",
-            GitError::NonUnicodePath => "invalid_path",
-            GitError::NotARepository(_) => "not_a_repository",
-            GitError::UnsafeRepository(_) => "unsafe_repository",
-            GitError::InvalidUrl(_) => "invalid_url",
-            GitError::DestinationExists(_) => "destination_exists",
-            GitError::DestinationParentMissing(_) => "missing_directory",
-            GitError::AuthenticationRequired => "authentication_required",
-            GitError::Timeout => "git_timeout",
-            GitError::Failed(_) | GitError::Io(_) => "git_failed",
-        };
-        let status = match &error {
-            GitError::NotInstalled | GitError::Timeout => StatusCode::SERVICE_UNAVAILABLE,
-            GitError::DestinationExists(_) => StatusCode::CONFLICT,
-            GitError::Failed(_) | GitError::Io(_) | GitError::AuthenticationRequired => {
-                StatusCode::BAD_GATEWAY
+        let (status, code) = match &error {
+            GitError::NotInstalled => (StatusCode::SERVICE_UNAVAILABLE, "git_not_installed"),
+            GitError::MissingDirectory(_) | GitError::DestinationParentMissing(_) => {
+                (StatusCode::UNPROCESSABLE_ENTITY, "missing_directory")
             }
-            _ => StatusCode::UNPROCESSABLE_ENTITY,
+            GitError::NotADirectory(_) => (StatusCode::UNPROCESSABLE_ENTITY, "not_a_directory"),
+            GitError::NonUnicodePath => (StatusCode::UNPROCESSABLE_ENTITY, "invalid_path"),
+            GitError::NotARepository(_) => (StatusCode::UNPROCESSABLE_ENTITY, "not_a_repository"),
+            GitError::UnsafeRepository(_) => {
+                (StatusCode::UNPROCESSABLE_ENTITY, "unsafe_repository")
+            }
+            GitError::InvalidUrl(_) => (StatusCode::UNPROCESSABLE_ENTITY, "invalid_url"),
+            GitError::DestinationExists(_) => (StatusCode::CONFLICT, "destination_exists"),
+            GitError::AuthenticationRequired => {
+                (StatusCode::BAD_GATEWAY, "authentication_required")
+            }
+            GitError::InvalidBranch(_) => (StatusCode::UNPROCESSABLE_ENTITY, "invalid_branch"),
+            GitError::InvalidReference(_) => {
+                (StatusCode::UNPROCESSABLE_ENTITY, "invalid_reference")
+            }
+            GitError::UnknownReference(_) => {
+                (StatusCode::UNPROCESSABLE_ENTITY, "unknown_reference")
+            }
+            GitError::BranchExists(_) => (StatusCode::CONFLICT, "branch_exists"),
+            GitError::BranchInUse(_) => (StatusCode::CONFLICT, "branch_in_use"),
+            GitError::Locked(_) => (StatusCode::CONFLICT, "git_lock"),
+            GitError::PermissionDenied(_) => (StatusCode::FORBIDDEN, "permission_denied"),
+            GitError::OutputTooLarge => (StatusCode::BAD_GATEWAY, "output_too_large"),
+            GitError::Busy => (StatusCode::SERVICE_UNAVAILABLE, "git_busy"),
+            GitError::Timeout => (StatusCode::SERVICE_UNAVAILABLE, "git_timeout"),
+            GitError::UnexpectedOutput(_) | GitError::Failed(_) | GitError::Io(_) => {
+                (StatusCode::BAD_GATEWAY, "git_failed")
+            }
         };
         Self::new(status, code, error.to_string())
     }

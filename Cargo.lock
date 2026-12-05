@@ -291,6 +291,7 @@ version = "0.2.3"
 dependencies = [
  "bridge-pty",
  "dunce",
+ "serde",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
