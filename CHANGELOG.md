@@ -6,7 +6,7 @@ All notable changes to Agent Bridge are documented here. The format follows [Kee
 
 ### Fixed
 
-- When nothing read its output any more (`curl ... | sh | head`), the Linux and macOS installer could leave its lock on the shell startup files behind; the next installer or uninstaller then left the startup files alone and asked for the lock to be removed by hand. bash 3.2, the `/bin/sh` of macOS, kept the text it had failed to write and added it to the lock's record, so the installer no longer recognized its own lock. After a failed write, the installers and uninstallers now send their output to `/dev/null`. Found by the check that installs the published v0.2.2 on macOS Intel. The one-line commands download the scripts from `main`, so they include this fix; the v0.2.2 archives are unchanged.
+- When nothing read its output any more (`curl ... | sh | head`) and `SIGPIPE` was ignored, as on CI runners, the Linux and macOS installer could leave its lock on the shell startup files behind; the next installer or uninstaller then left the startup files alone and asked for the lock to be removed by hand. bash 3.2, the `/bin/sh` of macOS, kept the text it had failed to write and added it to the lock's record, so the installer no longer recognized its own lock. After a failed write, the installers and uninstallers now send their output to `/dev/null`. Found by the check that installs the published v0.2.2 on macOS Intel. The one-line commands download the scripts from `main`, so they include this fix; the v0.2.2 archives are unchanged.
 
 ## [0.2.2] - 2026-12-05
 

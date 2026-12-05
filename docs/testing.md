@@ -234,7 +234,7 @@ bash tests/installers/run.sh                                                  # 
 
 `--test-concurrency=1` runs one file at a time: the `PATH` tests on Windows change the real user `PATH` and must not overlap. `INSTALLER_SCRIPT_DIR` runs the suites against scripts in another directory, for example those of an earlier version.
 
-After a release is published, `tests/installers/public.sh` and `public.ps1` run the public one-line commands on fresh runners: install, the version, `PATH` in a new shell, start, a second installation that changes nothing, an uninstallation refused while running, stop, uninstall, and the database still there.
+After a release is published, `tests/installers/public.sh` and `public.ps1` run the public one-line commands on fresh runners: install (on Linux and macOS with `~/.local/bin` removed from `PATH`, so the startup files are changed), the version, `PATH` in a new shell, start, a second installation that changes nothing, an uninstallation refused while running, stop, uninstall, the database still there and, on Linux and macOS, no `PATH` line left in a startup file.
 
 ## Real agents
 

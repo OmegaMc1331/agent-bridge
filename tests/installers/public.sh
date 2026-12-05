@@ -19,6 +19,12 @@ fail() {
 	exit 1
 }
 
+# The PATH of most runners already has ~/.local/bin, so the installer would leave
+# the startup files alone. Without it, the installer changes them and the
+# uninstaller must restore them, as on a new machine.
+PATH=$(printf '%s\n' "$PATH" | tr ':' '\n' | grep -vx "$HOME/.local/bin" | paste -sd : -)
+export PATH
+
 curl -fsSL "$base/install.sh" | sh
 [ -x "$binary" ] || fail "$binary was not installed"
 [ "$("$binary" --version)" = "agent-bridge $expected" ] || fail "the installed version is not $expected"
