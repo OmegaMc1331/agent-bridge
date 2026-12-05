@@ -184,6 +184,27 @@ export async function observe(token: string, sessionId: string): Promise<Observe
   };
 }
 
+export async function waitForOutput(
+  token: string,
+  sessionId: string,
+  text: string,
+  timeout = 15_000,
+): Promise<void> {
+  const { port } = state();
+  const deadline = Date.now() + timeout;
+  let last = "";
+  while (Date.now() < deadline) {
+    const response = await fetch(
+      `http://127.0.0.1:${port}/api/v1/sessions/${sessionId}/export?format=text&scope=all`,
+      { headers: { Authorization: `Bearer ${token}` } },
+    );
+    last = await response.text();
+    if (response.ok && last.includes(text)) return;
+    await new Promise((resolveDelay) => setTimeout(resolveDelay, 200));
+  }
+  throw new Error(`the output never contained ${JSON.stringify(text)}; it ended with:\n${last.slice(-2000)}`);
+}
+
 export async function waitForScreen(
   token: string,
   sessionId: string,

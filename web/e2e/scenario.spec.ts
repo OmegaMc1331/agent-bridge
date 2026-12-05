@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { type BrowserContext, type Page, expect, test } from "@playwright/test";
 
 import { api, git, processAlive, root, signInLink, state } from "./env";
-import { browserToken, screenText, typeInto, waitForScreen } from "./terminal";
+import { browserToken, screenText, typeInto, waitForOutput, waitForScreen } from "./terminal";
 
 test.describe.configure({ mode: "serial" });
 
@@ -285,7 +285,8 @@ test("steps 1-23: tabs, groups, unread output, search, export, preferences, save
     await expect(tab(page, "three")).toHaveCount(0);
     await expect.poll(async () => (await current("three")).unread).toBe(false);
     await typeInto(token, sessions.three.id, "produced while hidden\r");
-    await waitForScreen(token, sessions.three.id, (text) => text.includes("LINE produced while hidden"));
+    // A terminal socket would count as a viewer and make this output seen, so read the export instead.
+    await waitForOutput(token, sessions.three.id, "LINE produced while hidden");
   });
 
   await test.step("11. the session is marked as having new output", async () => {
