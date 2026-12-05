@@ -167,6 +167,7 @@ class RawSocket {
           this.onframe(original, Buffer.concat(parts));
         }
       } else if (opcode === 8) {
+        this.closeCode = payload.length >= 2 ? payload.readUInt16BE(0) : null;
         if (!this.closing) this.send(8, payload.subarray(0, 2));
         this.closing = true;
         this.socket.end();
@@ -343,7 +344,29 @@ class TerminalClient {
   }
 
   async waitFor(text, timeout) {
-    await until(() => this.seen(text), JSON.stringify(text), timeout);
+    try {
+      await until(() => this.seen(text), JSON.stringify(text), timeout);
+    } catch (error) {
+      throw new Error(`${error.message}; client ${this.describe()}`);
+    }
+  }
+
+  describe() {
+    return JSON.stringify({
+      frames: this.frames,
+      received: this.received,
+      snapshots: this.snapshots,
+      next: this.next,
+      gaps: this.gaps,
+      pending: this.pending,
+      queued: this.queue.length,
+      busy: this.busy,
+      held: this.held,
+      flowPaused: this.flowPaused,
+      closed: this.socket.closed,
+      closeCode: this.socket.closeCode ?? null,
+      tailEnd: this.tail.slice(-120),
+    });
   }
 
   send(value) {
@@ -541,8 +564,9 @@ async function burst(kind, count, { id, name, prepare, during, after }) {
   const opened = [];
   const clients = [];
   const watch = memoryWatch();
+  let session = null;
   try {
-    const session = await start(kind, count, opened);
+    session = await start(kind, count, opened);
     const main = await new TerminalClient(session.id).open();
     clients.push(main);
     const tracked = [["the client that started the output", main]];
@@ -567,6 +591,10 @@ async function burst(kind, count, { id, name, prepare, during, after }) {
     if (after) await after({ session, main, clients, problems, metrics, diag });
   } catch (error) {
     problems.push(String(error.message ?? error));
+    if (session) {
+      const diag = await diagnostics(session.id).catch(() => null);
+      if (diag) problems.push(`daemon ${JSON.stringify({ pty: diag.pty, transport: diag.transport })}`);
+    }
   } finally {
     await finish(opened, clients, problems);
     const memory = watch();
