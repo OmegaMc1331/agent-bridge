@@ -1,0 +1,159 @@
+{
+  "machine": {
+    "os": "Darwin 25.6.0",
+    "platform": "darwin",
+    "arch": "arm64",
+    "cpu": "Apple M1 (Virtual)",
+    "cores": 3,
+    "memoryGiB": 7,
+    "node": "v24.22.3",
+    "commit": "105313c"
+  },
+  "version": "0.3.0",
+  "git": "git version 2.50.1 (Apple Git-155)",
+  "results": [
+    {
+      "id": "Q-01",
+      "name": "paths with spaces, accents, CJK and decomposed Unicode",
+      "problems": [],
+      "metrics": {
+        "normalizedOnDisk": true
+      },
+      "ok": true
+    },
+    {
+      "id": "Q-02",
+      "name": "a destination longer than the platform's usual limit",
+      "problems": [],
+      "metrics": {
+        "length": 1123,
+        "outcome": "unsafe_destination",
+        "message": "/var/folders/q2/p1t6rgxj5fj32g1dc7dmd49r0000gn/T/agent-bridge-git-RjUxfZ/long-paths/a-rather-long-folder-name/a-rather-long-folder-name/a-rather-long-folder-name/a-rather-long-folder-name/a-rather-lon",
+        "folderLeft": false
+      },
+      "ok": true
+    },
+    {
+      "id": "Q-03",
+      "name": "letter case of paths and branches",
+      "problems": [],
+      "metrics": {
+        "caseInsensitive": true,
+        "importStatus": 409,
+        "importCode": "worktree_tracked",
+        "otherCaseBranch": "branch_exists",
+        "branchesListedByGit": "refs/heads/feature/case"
+      },
+      "ok": true
+    },
+    {
+      "id": "Q-04",
+      "name": "a repository reached through a link",
+      "problems": [],
+      "metrics": {
+        "kind": "symbolic link",
+        "projectPath": "/private/var/folders/q2/p1t6rgxj5fj32g1dc7dmd49r0000gn/T/agent-bridge-git-RjUxfZ/real-parent/linked-repo",
+        "worktreePath": "/private/var/folders/q2/p1t6rgxj5fj32g1dc7dmd49r0000gn/T/agent-bridge-git-RjUxfZ/real-parent/linked-repo.worktrees/feature-linked"
+      },
+      "ok": true
+    },
+    {
+      "id": "Q-05",
+      "name": "a repository of 20000 files and 5300 commits",
+      "problems": [],
+      "metrics": {
+        "files": 20000,
+        "commits": 5000,
+        "ahead": 300,
+        "prepareMs": 4483.3,
+        "timings": {
+          "list working trees": {
+            "p50Ms": 107.9,
+            "maxMs": 119.9
+          },
+          "status": {
+            "p50Ms": 229.9,
+            "maxMs": 240.9
+          },
+          "diff of one file": {
+            "p50Ms": 29.7,
+            "maxMs": 33.5
+          },
+          "history, first page": {
+            "p50Ms": 180.4,
+            "maxMs": 214.6
+          },
+          "history, page at 4000": {
+            "p50Ms": 199.1,
+            "maxMs": 225.8
+          },
+          "branches": {
+            "p50Ms": 36.3,
+            "maxMs": 39.5
+          },
+          "compare from the common ancestor": {
+            "p50Ms": 125.2,
+            "maxMs": 169.3
+          },
+          "commit details": {
+            "p50Ms": 59.2,
+            "maxMs": 81.9
+          },
+          "create a working tree": {
+            "p50Ms": 3016.6,
+            "maxMs": 3016.6
+          },
+          "remove a working tree": {
+            "p50Ms": 1624.2,
+            "maxMs": 1624.2
+          }
+        }
+      },
+      "ok": true
+    },
+    {
+      "id": "Q-06",
+      "name": "a destination inside a folder the user cannot write to",
+      "problems": [],
+      "metrics": {
+        "outcome": "unsafe_destination",
+        "code": null,
+        "branchLeft": false
+      },
+      "ok": true
+    },
+    {
+      "id": "Q-07",
+      "name": "1001 branches, 21 working trees and 10 sessions in one repository",
+      "problems": [],
+      "metrics": {
+        "files": 1001,
+        "branches": 1001,
+        "worktrees": 21,
+        "sessions": 10,
+        "allStatusesMs": 1074.1,
+        "gitProcessesPeak": 8,
+        "daemonRssMiB": 20.5,
+        "timings": {
+          "create a working tree": {
+            "p50Ms": 502.3,
+            "maxMs": 526.3
+          },
+          "list working trees": {
+            "p50Ms": 77.6,
+            "maxMs": 89.1
+          },
+          "branches": {
+            "p50Ms": 113.3,
+            "maxMs": 125.4
+          },
+          "outside commit announced": {
+            "p50Ms": 1505.3,
+            "maxMs": 1981.1
+          }
+        }
+      },
+      "ok": true
+    }
+  ]
+}

@@ -96,6 +96,70 @@ Terminals render with xterm.js's WebGL renderer when the browser has hardware ac
 
 ## Performance
 
+### v0.3.0 against v0.2.3
+
+`scripts/measure.mjs` measured the published v0.2.3 binary and the v0.3.0 candidate alternately, five times each, on each hosted runner, with the same fixture and a fresh data directory per run; then five more pairs with `--git-load`, where `scripts/git-load.mjs` plays an agent working in the sessions' repository (2,000 files; a file edited and `git status` run every 250 ms, a commit every second) and, for v0.3.0, reads each changed working tree's status as the Git panel does. Runtime qualification run 47623123809 on commit `105313c`; the raw results are in [measurements/v0.3.0-comparison](measurements/v0.3.0-comparison). Each cell gives v0.3.0's median and its difference from v0.2.3; differences in bold are more than 10% worse.
+
+Without Git activity:
+
+| Metric | Linux x64 | Linux ARM64 | Windows | macOS Apple silicon | macOS Intel |
+|---|---|---|---|---|---|
+| Daemon start-up (ms) | 11.5 (+5.5%) | 11.0 (+6.8%) | 58.0 (+2.3%) | 30.1 (-8.8%) | 47.0 (**+21.1%**) |
+| Idle CPU (%) | 0 (0.0%) | 0 (0.0%) | 0 (0.0%) | 0 (-100.0%) | 0 (0.0%) |
+| Idle memory (MiB) | 14.2 (+6.8%) | 13.1 (+7.4%) | 15.3 (+2.7%) | 11.6 (+2.7%) | 9.10 (+1.1%) |
+| Memory, 1 session (MiB) | 15.9 (+8.9%) | 14.6 (+9.0%) | 19.2 (+2.7%) | 13.6 (+5.4%) | 11.3 (+6.6%) |
+| Memory, 4 sessions (MiB) | 17.0 (+6.9%) | 15.9 (+7.4%) | 20.8 (+3.0%) | 15.0 (+4.9%) | 12.7 (+4.1%) |
+| Memory, 10 sessions (MiB) | 19.4 (+5.4%) | 18.6 (+6.3%) | 23.6 (+1.7%) | 17.6 (+3.5%) | 15.5 (+2.6%) |
+| CPU, 10 sessions (%) | 0.10 (0.0%) | 0.10 (0.0%) | 0 (0.0%) | 0 (-100.0%) | 0.10 (0.0%) |
+| Throughput (MiB/s) | 35.3 (-0.3%) | 50.6 (+2.4%) | 13.2 (+2.3%) | 28.9 (+11.2%) | 8.80 (+14.3%) |
+| Keystroke echo p50 (ms) | 0.24 (-4.0%) | 0.27 (-6.9%) | 0.45 (0.0%) | 0.19 (-26.9%) | 0.48 (-25.0%) |
+| Keystroke echo p95 (ms) | 0.33 (-25.0%) | 0.38 (-99.1%) | 10.9 (+7.4%) | 0.43 (-17.3%) | 0.79 (-8.1%) |
+| Keystroke echo p99 (ms) | 0.57 (-98.6%) | 0.61 (-98.5%) | 20.0 (**+23.8%**) | 0.58 (-26.6%) | 1.03 (+3.0%) |
+| Full snapshot (ms) | 0.83 (-11.7%) | 0.82 (-2.4%) | 1.09 (-6.0%) | 0.54 (-11.5%) | 1.22 (**+14.0%**) |
+| Reconnection (ms) | 1.09 (-0.9%) | 1.19 (-0.8%) | 1.47 (+3.5%) | 0.77 (-12.5%) | 1.88 (-22.0%) |
+| Restoration during a burst (ms) | 137 (+1.7%) | 108 (+3.1%) | 417 (+0.5%) | 189 (**+13.2%**) | 528 (+0.9%) |
+| Burst alone (ms) | 170 (-15.5%) | 124 (-21.2%) | 488 (+0.5%) | 190 (-7.7%) | 609 (+3.9%) |
+| Burst with a stalled client (ms) | 169 (-19.8%) | 129 (-19.2%) | 473 (-0.6%) | 193 (+8.6%) | 601 (-4.5%) |
+| Create, stop and delete p50 (ms) | 9.55 (+2.9%) | 8.12 (-0.9%) | 212 (+0.0%) | 6.29 (-5.6%) | 19.0 (+1.0%) |
+| Create, stop and delete p95 (ms) | 11.7 (+7.6%) | 10.4 (+9.8%) | 223 (-0.0%) | 8.66 (-2.1%) | 21.2 (+1.3%) |
+| Memory after the cycles (MiB) | 41.7 (+4.0%) | 38.2 (+1.9%) | 25.9 (+1.6%) | 25.6 (+0.8%) | 28.0 (+1.1%) |
+| Stop with 10 sessions (ms) | 106 (-0.1%) | 106 (0.0%) | 218 (-0.0%) | 227 (+1.3%) | 156 (+3.6%) |
+
+While an agent uses Git in the repository:
+
+| Metric | Linux x64 | Linux ARM64 | Windows | macOS Apple silicon | macOS Intel |
+|---|---|---|---|---|---|
+| Daemon start-up (ms) | 11.7 (+8.3%) | 10.8 (+2.9%) | 58.3 (-19.7%) | 26.6 (+0.8%) | 37.6 (-17.9%) |
+| Idle CPU (%) | 0 (0.0%) | 0 (0.0%) | 0 (0.0%) | 0 (0.0%) | 0 (0.0%) |
+| Idle memory (MiB) | 14.3 (+7.5%) | 13.1 (+7.4%) | 15.3 (+2.7%) | 11.6 (+2.7%) | 9.20 (+2.2%) |
+| Memory, 1 session (MiB) | 16.7 (**+10.6%**) | 15.5 (**+14.0%**) | 20.2 (+5.2%) | 14.0 (+7.7%) | 11.9 (+9.2%) |
+| Memory, 4 sessions (MiB) | 18.1 (+9.7%) | 16.8 (**+12.0%**) | 21.5 (+3.9%) | 15.4 (+6.2%) | 13.3 (+6.4%) |
+| Memory, 10 sessions (MiB) | 20.6 (+9.0%) | 19.4 (+9.6%) | 24.9 (+6.0%) | 18.2 (+5.8%) | 16.5 (+7.8%) |
+| CPU, 10 sessions (%) | 0.20 (0.0%) | 0.10 (0.0%) | 0.61 (0.0%) | 0.20 (0.0%) | 0.40 (+300.0%) |
+| Throughput (MiB/s) | 35.0 (+2.6%) | 49.0 (-0.2%) | 12.5 (-2.3%) | 37.3 (+2.5%) | 8.10 (0.0%) |
+| Keystroke echo p50 (ms) | 0.24 (-4.0%) | 0.28 (-6.7%) | 0.46 (+2.2%) | 0.16 (-11.1%) | 0.58 (-12.1%) |
+| Keystroke echo p95 (ms) | 0.34 (-48.5%) | 0.37 (-99.1%) | 10.2 (+7.9%) | 0.22 (-24.1%) | 0.83 (-19.4%) |
+| Keystroke echo p99 (ms) | 0.62 (-98.5%) | 0.59 (-98.6%) | 16.6 (-23.8%) | 0.29 (-29.3%) | 1.15 (-39.5%) |
+| Full snapshot (ms) | 1.01 (**+14.8%**) | 0.80 (+6.7%) | 1.08 (+0.9%) | 0.54 (-1.8%) | 1.18 (-19.2%) |
+| Reconnection (ms) | 1.06 (-3.6%) | 1.20 (+2.6%) | 1.48 (+0.7%) | 0.71 (-6.6%) | 2.43 (**+13.0%**) |
+| Restoration during a burst (ms) | 146 (+6.6%) | 111 (+4.3%) | 442 (+2.7%) | 136 (-4.8%) | 543 (+0.9%) |
+| Burst alone (ms) | 170 (-19.4%) | 124 (-23.5%) | 492 (-3.4%) | 158 (-7.1%) | 627 (-0.3%) |
+| Burst with a stalled client (ms) | 171 (-19.1%) | 129 (-18.9%) | 493 (-1.2%) | 161 (+0.8%) | 643 (-2.3%) |
+| Create, stop and delete p50 (ms) | 9.58 (0.0%) | 9.19 (+8.0%) | 212 (+0.3%) | 5.48 (+0.4%) | 17.4 (-13.7%) |
+| Create, stop and delete p95 (ms) | 12.1 (+8.5%) | 10.6 (+6.5%) | 224 (+0.5%) | 6.46 (-5.6%) | 20.5 (-11.4%) |
+| Memory after the cycles (MiB) | 42.4 (+4.2%) | 40.2 (+6.1%) | 27.0 (+3.8%) | 26.1 (+2.4%) | 29.3 (+4.3%) |
+| Stop with 10 sessions (ms) | 106 (-0.2%) | 107 (-0.3%) | 219 (+0.0%) | 208 (-2.8%) | 125 (-44.0%) |
+
+A difference counts as a regression when it is more than 10% worse, the runs of both builds vary by less than 10%, and an exact two-sided Mann–Whitney test over the two sets of five runs gives p < 0.05. Processor percentages differ by less than 0.5 points, which is below what the measurement resolves.
+
+- **Memory on Linux while an agent uses Git** is the only difference that met the test: with one session, 15.1 → 16.7 MiB on x64 (+10.6%, p < 0.01) and 13.6 → 15.5 MiB on ARM64 (+14.0%, p < 0.01), and 15.0 → 16.8 MiB with four sessions on ARM64 (+12.0%). It is a fixed amount, not growth: the idle daemon already uses 0.9 to 1.0 MiB more than v0.2.3 on Linux with or without Git activity, and once the daemon has run Git and kept a working tree's state the difference is 1.6 to 1.9 MiB, and it stays there with 4 and 10 sessions and after 40 create, stop and delete cycles (1.7 and 2.3 MiB, +4.2% and +6.1%). It only exceeds 10% where the total is smallest. On Windows and macOS the same difference is 0.6 to 1.4 MiB. Q-07 found the daemon at 17 to 26 MiB with 1,001 branches, 21 working trees and 10 sessions.
+- **Other differences above 10%** did not hold up statistically (variation of 13% to 35%, p ≥ 0.22): daemon start-up on macOS Intel, keystroke echo p99 on Windows, full snapshot on Linux x64 and macOS Intel, restoration on macOS Apple silicon, reconnection on macOS Intel. Each of them went the other way in the other half of the measurement or in the previous run (47608674404). Start-up compared locally on Windows, twelve alternating runs each: 83.4 ms for v0.2.3 and 83.6 ms for v0.3.0 when the database exists, 111.5 and 114.9 ms for a first start.
+- **Faster**: on Linux the keystroke echo's 99th percentile fell from about 41 ms to 0.6 ms (F-11, `TCP_NODELAY`), and a burst of output took 15% to 24% less time.
+
+The Git qualification's own timings are in [platform-support.md](platform-support.md#git), and S-11 measures a terminal while Git is read without pause ([audit F-10](v0.3.0-audit.md#f-10-git-reads-competing-with-a-terminal-on-windows)).
+
+### v0.2.3 against v0.2.2
+
 `scripts/measure.mjs` measured the published v0.2.2 binary and the v0.2.3 candidate alternately, eight times each, on each hosted runner, with the same fixture and a fresh data directory per run (run 47541879157). The raw results are in [measurements/v0.2.3-comparison](measurements/v0.2.3-comparison/). Medians of the eight v0.2.3 runs, with the change from v0.2.2:
 
 | Metric | Linux x86_64 | Linux ARM64 | Windows x86_64 | macOS Apple silicon | macOS Intel |

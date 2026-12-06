@@ -1,0 +1,158 @@
+{
+  "machine": {
+    "os": "Linux 7.0.0-1020-azure",
+    "platform": "linux",
+    "arch": "x64",
+    "cpu": "AMD EPYC 9V74 80-Core Processor",
+    "cores": 4,
+    "memoryGiB": 15.6,
+    "node": "v24.22.3",
+    "commit": "105313c"
+  },
+  "version": "0.3.0",
+  "git": "git version 2.56.1",
+  "results": [
+    {
+      "id": "Q-01",
+      "name": "paths with spaces, accents, CJK and decomposed Unicode",
+      "problems": [],
+      "metrics": {
+        "normalizedOnDisk": false
+      },
+      "ok": true
+    },
+    {
+      "id": "Q-02",
+      "name": "a destination longer than the platform's usual limit",
+      "problems": [],
+      "metrics": {
+        "length": 1105,
+        "outcome": "created",
+        "status": 200
+      },
+      "ok": true
+    },
+    {
+      "id": "Q-03",
+      "name": "letter case of paths and branches",
+      "problems": [],
+      "metrics": {
+        "caseInsensitive": false,
+        "importStatus": 409,
+        "importCode": "worktree_unavailable",
+        "otherCaseBranch": "created",
+        "branchesListedByGit": "refs/heads/Feature/Case,refs/heads/feature/case"
+      },
+      "ok": true
+    },
+    {
+      "id": "Q-04",
+      "name": "a repository reached through a link",
+      "problems": [],
+      "metrics": {
+        "kind": "symbolic link",
+        "projectPath": "/tmp/agent-bridge-git-2nReFK/real-parent/linked-repo",
+        "worktreePath": "/tmp/agent-bridge-git-2nReFK/real-parent/linked-repo.worktrees/feature-linked"
+      },
+      "ok": true
+    },
+    {
+      "id": "Q-05",
+      "name": "a repository of 50000 files and 10300 commits",
+      "problems": [],
+      "metrics": {
+        "files": 50000,
+        "commits": 10000,
+        "ahead": 300,
+        "prepareMs": 6907.3,
+        "timings": {
+          "list working trees": {
+            "p50Ms": 4.4,
+            "maxMs": 4.7
+          },
+          "status": {
+            "p50Ms": 139.8,
+            "maxMs": 148
+          },
+          "diff of one file": {
+            "p50Ms": 8.2,
+            "maxMs": 8.4
+          },
+          "history, first page": {
+            "p50Ms": 118,
+            "maxMs": 120.1
+          },
+          "history, page at 9000": {
+            "p50Ms": 143.9,
+            "maxMs": 144.9
+          },
+          "branches": {
+            "p50Ms": 3.1,
+            "maxMs": 4
+          },
+          "compare from the common ancestor": {
+            "p50Ms": 11.8,
+            "maxMs": 13
+          },
+          "commit details": {
+            "p50Ms": 5.8,
+            "maxMs": 6.3
+          },
+          "create a working tree": {
+            "p50Ms": 1628.1,
+            "maxMs": 1628.1
+          },
+          "remove a working tree": {
+            "p50Ms": 1007.7,
+            "maxMs": 1007.7
+          }
+        }
+      },
+      "ok": true
+    },
+    {
+      "id": "Q-06",
+      "name": "a destination inside a folder the user cannot write to",
+      "problems": [],
+      "metrics": {
+        "outcome": "unsafe_destination",
+        "code": null,
+        "branchLeft": false
+      },
+      "ok": true
+    },
+    {
+      "id": "Q-07",
+      "name": "1001 branches, 21 working trees and 10 sessions in one repository",
+      "problems": [],
+      "metrics": {
+        "files": 1001,
+        "branches": 1001,
+        "worktrees": 21,
+        "sessions": 10,
+        "allStatusesMs": 159.3,
+        "gitProcessesPeak": 8,
+        "daemonRssMiB": 22.3,
+        "timings": {
+          "create a working tree": {
+            "p50Ms": 109.5,
+            "maxMs": 111.4
+          },
+          "list working trees": {
+            "p50Ms": 6,
+            "maxMs": 6.7
+          },
+          "branches": {
+            "p50Ms": 34.2,
+            "maxMs": 35.4
+          },
+          "outside commit announced": {
+            "p50Ms": 1497.8,
+            "maxMs": 1685.4
+          }
+        }
+      },
+      "ok": true
+    }
+  ]
+}

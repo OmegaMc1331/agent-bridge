@@ -1,0 +1,156 @@
+{
+  "machine": {
+    "os": "Windows_NT 10.0.26100",
+    "platform": "win32",
+    "arch": "x64",
+    "cpu": "INTEL(R) XEON(R) PLATINUM 8573C",
+    "cores": 4,
+    "memoryGiB": 16,
+    "node": "v24.22.3",
+    "commit": "105313c"
+  },
+  "version": "0.3.0",
+  "git": "git version 2.56.1.windows.1",
+  "results": [
+    {
+      "id": "Q-01",
+      "name": "paths with spaces, accents, CJK and decomposed Unicode",
+      "problems": [],
+      "metrics": {
+        "normalizedOnDisk": false
+      },
+      "ok": true
+    },
+    {
+      "id": "Q-02",
+      "name": "a destination longer than the platform's usual limit",
+      "problems": [],
+      "metrics": {
+        "length": 305,
+        "outcome": "git_failed",
+        "message": "git failed: could not create leading directories of 'C:/Users/runneradmin/AppData/Local/Temp/agent-bridge-git-Fa2xQu/long-paths/a-rather-long-folder-name/a-rather-long-folder-name/a-rather-long-folder",
+        "folderLeft": false
+      },
+      "ok": true
+    },
+    {
+      "id": "Q-03",
+      "name": "letter case of paths and branches",
+      "problems": [],
+      "metrics": {
+        "caseInsensitive": true,
+        "importStatus": 409,
+        "importCode": "worktree_tracked",
+        "otherCaseBranch": "branch_exists",
+        "branchesListedByGit": "refs/heads/feature/case"
+      },
+      "ok": true
+    },
+    {
+      "id": "Q-04",
+      "name": "a repository reached through a link",
+      "problems": [],
+      "metrics": {
+        "kind": "junction",
+        "projectPath": "C:\\Users\\runneradmin\\AppData\\Local\\Temp\\agent-bridge-git-Fa2xQu\\real-parent\\linked-repo",
+        "worktreePath": "C:\\Users\\runneradmin\\AppData\\Local\\Temp\\agent-bridge-git-Fa2xQu\\real-parent\\linked-repo.worktrees\\feature-linked"
+      },
+      "ok": true
+    },
+    {
+      "id": "Q-05",
+      "name": "a repository of 50000 files and 10300 commits",
+      "problems": [],
+      "metrics": {
+        "files": 50000,
+        "commits": 10000,
+        "ahead": 300,
+        "prepareMs": 24068.6,
+        "timings": {
+          "list working trees": {
+            "p50Ms": 70.8,
+            "maxMs": 91.8
+          },
+          "status": {
+            "p50Ms": 166.8,
+            "maxMs": 1096.6
+          },
+          "diff of one file": {
+            "p50Ms": 35.1,
+            "maxMs": 36.6
+          },
+          "history, first page": {
+            "p50Ms": 130.5,
+            "maxMs": 135.1
+          },
+          "history, page at 9000": {
+            "p50Ms": 194.2,
+            "maxMs": 196.9
+          },
+          "branches": {
+            "p50Ms": 45.1,
+            "maxMs": 47.2
+          },
+          "compare from the common ancestor": {
+            "p50Ms": 127.7,
+            "maxMs": 128.7
+          },
+          "commit details": {
+            "p50Ms": 73.2,
+            "maxMs": 76.9
+          },
+          "create a working tree": {
+            "p50Ms": 18415.6,
+            "maxMs": 18415.6
+          },
+          "remove a working tree": {
+            "p50Ms": 8886.2,
+            "maxMs": 8886.2
+          }
+        }
+      },
+      "ok": true
+    },
+    {
+      "id": "Q-06",
+      "name": "a destination inside a folder the user cannot write to",
+      "problems": [],
+      "metrics": {},
+      "skipped": "folder permissions are ACLs on Windows",
+      "ok": true
+    },
+    {
+      "id": "Q-07",
+      "name": "1001 branches, 21 working trees and 10 sessions in one repository",
+      "problems": [],
+      "metrics": {
+        "files": 1001,
+        "branches": 1001,
+        "worktrees": 21,
+        "sessions": 10,
+        "allStatusesMs": 1649.3,
+        "gitProcessesPeak": 8,
+        "daemonRssMiB": 25.8,
+        "timings": {
+          "create a working tree": {
+            "p50Ms": 782.9,
+            "maxMs": 973.7
+          },
+          "list working trees": {
+            "p50Ms": 80.3,
+            "maxMs": 95.6
+          },
+          "branches": {
+            "p50Ms": 161.1,
+            "maxMs": 171.3
+          },
+          "outside commit announced": {
+            "p50Ms": 1502.7,
+            "maxMs": 1506
+          }
+        }
+      },
+      "ok": true
+    }
+  ]
+}
