@@ -211,6 +211,7 @@ needs Rust 1.94+, Node.js 24+ and a C compiler. [CONTRIBUTING.md](CONTRIBUTING.m
 - On exFAT, FAT32 and some network drives, Git refuses repositories as owned by someone else until you add them to `safe.directory` yourself; Agent Bridge reports them as unsafe and never changes that setting.
 - On Windows, a working tree destination longer than about 260 characters fails in Git unless long paths are enabled in Windows and in Git; Agent Bridge does not enable them, and nothing is left behind ([details](docs/platform-support.md#git)).
 - On Windows, creating a working tree with a new branch in a folder you cannot write to fails after Git created the branch; the branch stays, and Agent Bridge does not delete it.
+- On Windows, Git reads made without pause slow a terminal that prints heavily (4.9 to 9.6 times as long in the qualification's worst case); the interface's own reads do not ([audit F-10](docs/v0.3.0-audit.md#f-10-git-reads-competing-with-a-terminal-on-windows)).
 - A bare repository cannot be a project. Git LFS and other filters, partial clones, SHA-256 repositories, sparse checkouts and `extensions.worktreeConfig` have not been tested ([Git configurations](docs/git-integration.md#git-configurations)).
 - Sessions do not survive the daemon: after a crash or a reboot they are *interrupted* and must be restarted by hand.
 - Scrollback is limited to the number of lines chosen in the settings (5,000 by default, at most 25,000) and to about 8 MiB per session. It is not a complete record of a session: older lines are dropped.
