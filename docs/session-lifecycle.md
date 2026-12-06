@@ -38,13 +38,15 @@ A session is one run of an agent profile inside a project. It has a UUID, a name
 
 ## Starting
 
-The command is resolved before anything runs: a bare name is looked up on `PATH` (with `PATHEXT` on Windows) and never in the project directory; a command with a path separator is resolved relative to the project. The process starts in the project directory with the user's environment, plus:
+The command is resolved before anything runs: a bare name is looked up on `PATH` (with `PATHEXT` on Windows) and never in the session's folder; a command with a path separator is resolved relative to that folder. The process starts in that folder with the user's environment, plus:
 
 - `TERM=xterm-256color`, `COLORTERM=truecolor`, `TERM_PROGRAM=AgentBridge`, `TERM_PROGRAM_VERSION`, `AGENT_BRIDGE_SESSION_ID`;
 - the profile's environment overrides;
 - minus variables describing the terminal Agent Bridge itself was started from (`TMUX`, `VSCODE_*`, `WT_*`, `ITERM_*`, `COLUMNS`, `LINES`, …), which would otherwise mislead the agent about its terminal.
 
 The initial size is the size of the terminal area of the group the session opens in.
+
+**Which folder.** A session runs in the project folder, or in a working tree of the project's repository chosen when it is created (`worktree_id`; see [worktrees.md](worktrees.md)). The session records its repository and working tree, which is how the sidebar groups sessions and how a working tree knows it is in use. Starting a session in a working tree takes that working tree's lock and checks that its folder is still there, so a session never starts in a working tree being switched or removed, and never in a folder that has disappeared. A working tree with a starting, running or stopping session cannot be removed or switched to another branch. Sessions created before v0.3.0 are linked to their project's working tree at the first start of v0.3.0; their folder does not change.
 
 ## Stopping
 
@@ -61,7 +63,7 @@ After the process exits, Agent Bridge keeps reading for up to one second (or unt
 
 ## Restarting
 
-Restart stops the session if it is active, clears its terminal, and starts the launch snapshot again in the same project, keeping the session's id and name. The terminal size is the size the session had, or the size of the group that shows it.
+Restart stops the session if it is active, clears its terminal, and starts the launch snapshot again in the same project and working tree, keeping the session's id and name. A stopped session can be restarted in another working tree of the same project (**Restart in a working tree…** in its menu, `POST /api/v1/sessions/{id}/restart?worktree_id=`); its folder then changes to that working tree's. The terminal size is the size the session had, or the size of the group that shows it.
 
 ## Renaming and deleting
 

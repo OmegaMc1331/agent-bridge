@@ -118,11 +118,13 @@ Events are signals to read again, not the state itself: a client reads the statu
 | --- | --- |
 | `unsupported_git_version`, `git_not_installed` | Git is missing or older than 2.36. |
 | `unsafe_repository` | Git refuses the repository (`safe.directory`). |
+| `not_a_repository`, `missing_directory`, `repository_unavailable` | The project folder is not a Git working tree, is gone, or its repository cannot be read. |
 | `repository_busy`, `worktree_busy` | Another operation holds the lock. |
 | `operation_conflict` | The working tree changed since it was checked, or an operation id was reused for another request. |
 | `branch_exists`, `branch_in_use`, `invalid_branch` | Branch name problems. |
 | `unknown_reference`, `invalid_reference` | The start point or revision cannot be resolved. |
-| `unsafe_destination`, `not_a_worktree`, `not_the_same_worktree`, `worktree_tracked` | Folder problems. |
+| `unsafe_destination`, `not_a_worktree`, `not_the_same_worktree`, `worktree_tracked`, `invalid_path` | Folder or file path problems. |
+| `worktree_not_in_project` | A session was asked to start in a working tree of another project. |
 | `active_sessions`, `dirty_worktree`, `operation_in_progress`, `not_managed`, `removal_refused`, `forget_refused` | A removal, switch or forget was refused; the message says why. |
 | `removal_incomplete` | Git deleted the files and stopped listing the working tree, but another program kept its folder open (seen on Windows). The record stays, shown as not listed, so you can delete the folder and forget it. |
 | `worktree_unavailable`, `worktree_available` | The folder is missing, or still in place when relocating. |

@@ -16,7 +16,7 @@ Each agent runs exactly as it would in your own terminal: its own process, its o
 - **Keyboard first, without taking keys from your agents.** A command palette lists every action, and shortcuts use combinations that terminal programs leave alone. `Ctrl+C`, `Ctrl+R` and `Alt` keys still reach the agent.
 - **Find and export.** Search a terminal's scrollback (plain text, case, whole word or regular expression) and save it as plain or coloured text.
 - **Your terminal settings.** Theme, font, size, spacing, cursor and how much scrollback Agent Bridge keeps, applied at once to every terminal and window.
-- **Projects are Git repositories** you import from disk or clone. Agent Bridge shows the branch and never pulls, resets or commits.
+- **Git working trees.** Projects are Git repositories you import from disk or clone. Give each agent its own working tree and branch, created, switched and removed safely from the interface, with the sessions grouped under the working tree they run in. A Git panel shows each working tree's changes and diffs, branches, history and comparisons, and keeps up when an agent edits files. Agent Bridge never commits, merges, pushes, resets or deletes your work. See [Git integration](docs/git-integration.md).
 - **One controller per session.** Any number of windows can watch; one types and sizes the terminal. Taking control is explicit.
 - **Clean stops.** Stopping a session ends the agent and everything it started. After a crash, sessions are marked *interrupted* and are never relaunched behind your back.
 - **Local and locked down.** One small native binary with the interface built in. No account, no cloud service, no telemetry, nothing loaded from the internet. It listens on `localhost` only, needs a sign-in token for every request, and checks Host and Origin headers against DNS rebinding and cross-site requests. See [security](docs/security.md).
@@ -93,6 +93,10 @@ irm https://raw.githubusercontent.com/OmegaMc1331/agent-bridge/main/uninstall.ps
 curl -fsSL https://raw.githubusercontent.com/OmegaMc1331/agent-bridge/main/uninstall.sh | sh   # Linux and macOS
 ```
 
+### Upgrading from v0.2.x
+
+Stop Agent Bridge and run the installation command again. The first start of v0.3.0 makes a full copy of the database (`agent-bridge.db.schema-2.<time>.backup`), upgrades it, and links your projects and sessions to their Git working tree; nothing else changes, and the installer itself never touches the database. See [migration](docs/migration-v0.3.0.md), including how to go back.
+
 ### Upgrading from v0.1.0
 
 Install v0.2.0 or later with the installer, or replace the binary yourself, and start it. The first start makes a full copy of the database next to it (`agent-bridge.db.schema-1.<time>.backup`) and then upgrades it; projects, agents, sessions and your layout are kept. Stop v0.1.0 first (`agent-bridge stop`). See [migration](docs/migration-v0.2.0.md), including how to go back.
@@ -103,11 +107,11 @@ Download the archive for your platform and `SHA256SUMS` from the [latest release
 
 | Platform | Archive |
 |---|---|
-| Windows x64 | `agent-bridge-v0.2.3-x86_64-pc-windows-msvc.zip` |
-| Linux x64 | `agent-bridge-v0.2.3-x86_64-unknown-linux-gnu.tar.gz` |
-| Linux arm64 | `agent-bridge-v0.2.3-aarch64-unknown-linux-gnu.tar.gz` |
-| macOS Apple silicon | `agent-bridge-v0.2.3-aarch64-apple-darwin.tar.gz` |
-| macOS Intel | `agent-bridge-v0.2.3-x86_64-apple-darwin.tar.gz` |
+| Windows x64 | `agent-bridge-v0.3.0-x86_64-pc-windows-msvc.zip` |
+| Linux x64 | `agent-bridge-v0.3.0-x86_64-unknown-linux-gnu.tar.gz` |
+| Linux arm64 | `agent-bridge-v0.3.0-aarch64-unknown-linux-gnu.tar.gz` |
+| macOS Apple silicon | `agent-bridge-v0.3.0-aarch64-apple-darwin.tar.gz` |
+| macOS Intel | `agent-bridge-v0.3.0-x86_64-apple-darwin.tar.gz` |
 
 ```sh
 sha256sum -c SHA256SUMS --ignore-missing          # Linux
@@ -115,7 +119,7 @@ shasum -a 256 -c SHA256SUMS --ignore-missing      # macOS
 ```
 
 ```powershell
-Get-FileHash agent-bridge-v0.2.3-x86_64-pc-windows-msvc.zip -Algorithm SHA256   # Windows
+Get-FileHash agent-bridge-v0.3.0-x86_64-pc-windows-msvc.zip -Algorithm SHA256   # Windows
 ```
 
 The binaries are not code-signed or notarized: Windows SmartScreen may warn on first run of a browser download, and macOS quarantines downloaded files (`xattr -d com.apple.quarantine agent-bridge` after checking the checksum). From v0.2.2 each archive also has a build provenance attestation; with the GitHub CLI, `gh attestation verify <archive> --repo OmegaMc1331/agent-bridge` checks that this repository's release workflow built it.
@@ -175,6 +179,10 @@ needs Rust 1.94+, Node.js 24+ and a C compiler. [CONTRIBUTING.md](CONTRIBUTING.m
 - [Workspace: tabs, groups, palette, search, export, saved layouts](docs/workspace.md)
 - [Keyboard shortcuts](docs/keyboard-shortcuts.md)
 - [Terminal preferences and scrollback](docs/terminal-preferences.md)
+- [Git integration: working trees, the Git panel, diffs, history, compare](docs/git-integration.md)
+- [Working trees: creating, importing, switching, removing](docs/worktrees.md)
+- [Git operations: what changes a repository, locks, recovery, API](docs/git-operations.md)
+- [Migrating from v0.2.x](docs/migration-v0.3.0.md)
 - [Migrating from v0.1.0](docs/migration-v0.2.0.md)
 - [Architecture](docs/architecture.md)
 - [Agent profiles](docs/agent-profiles.md)
@@ -196,6 +204,11 @@ needs Rust 1.94+, Node.js 24+ and a C compiler. [CONTRIBUTING.md](CONTRIBUTING.m
 - Hyperlinks written by agents (Codex and Claude Code use them) are not kept across a reload or a reconnect: the text stays, with its colours, but is no longer a link until the agent draws it again.
 - A cell that is both bold and faint comes back with only one of the two after a reload or a reconnect.
 - On Linux and macOS, if a full-screen program does not redraw after its terminal is narrowed and widened again, the page shows again the text the narrower size cut off, and a reloaded page shows it cut off. Programs that redraw on resize, as agents, editors and pagers do, are not affected.
+- Git working trees need Git 2.36 or later; with an older Git, projects and sessions work as before, without working trees or the Git panel. Agent Bridge never installs Git.
+- Agent Bridge watches Git's own files and the output of sessions, not every file of a working tree: a change made outside Agent Bridge by a program that prints nothing there appears within 30 seconds while the page is visible, when the window comes back to the foreground, or on Refresh ([details](docs/git-integration.md#keeping-up-with-changes)).
+- Git runs the repository's hooks when a working tree is created or switched, as it would in your terminal ([details](docs/security.md#git)).
+- On Windows, a working tree whose folder another program keeps open (a terminal or editor opened in it) cannot be removed completely: Git deletes its files and stops listing it, but the empty folder stays until that program closes; Agent Bridge says so and lets you forget it ([details](docs/worktrees.md#removing-a-managed-working-tree)).
+- On exFAT, FAT32 and some network drives, Git refuses repositories as owned by someone else until you add them to `safe.directory` yourself; Agent Bridge reports them as unsafe and never changes that setting.
 - Sessions do not survive the daemon: after a crash or a reboot they are *interrupted* and must be restarted by hand.
 - Scrollback is limited to the number of lines chosen in the settings (5,000 by default, at most 25,000) and to about 8 MiB per session. It is not a complete record of a session: older lines are dropped.
 - A window keeps up to six hidden terminals ready; a tab hidden longer than that is rebuilt from the daemon when shown again, which takes a moment for a long scrollback.

@@ -11,13 +11,14 @@ Agents are ordinary command-line programs. Agent Bridge starts each one in its o
  browser tab ──HTTP/WebSocket (127.0.0.1)──┐
  browser tab ──────────────────────────────┤
                                            ▼
- agent-bridge (CLI) ──HTTP──►  daemon ── SQLite (projects, profiles, sessions, workspace, layouts)
+ agent-bridge (CLI) ──HTTP──►  daemon ── SQLite (projects, repositories, worktrees, profiles, sessions, workspace, layouts)
                                  │
                                  ├── session runtime ── PTY ── codex
                                  ├── session runtime ── PTY ── claude
                                  └── session runtime ── PTY ── opencode
                                  │
-                                 └── git (CLI, for project metadata and clones)
+                                 ├── repository monitor (Git metadata, session activity)
+                                 └── git (CLI: status, diffs, history, branches, worktrees, clones)
 ```
 
 ## Crates
@@ -27,8 +28,8 @@ Agents are ordinary command-line programs. Agent Bridge starts each one in its o
 | `bridge-pty` | Spawns a program in a pseudo-terminal: ConPTY plus a Job Object on Windows, `portable-pty` with session and process-group signalling on Unix. Resolves commands on `PATH`, launches `.cmd`/`.bat` scripts safely, and hangs up or kills a whole process tree. |
 | `bridge-core` | The domain model (projects, agent profiles, sessions, launch configurations, the workspace layout tree, saved layouts, preferences), input validation, the built-in agent presets, the terminal state engine (an `avt` emulator, encoded history, an output ring, the snapshot encoder and the exporter), and the session runtime that ties a PTY to that engine. |
 | `bridge-storage` | SQLite through SQLx: migrations with a backup before each upgrade, projects, profiles, sessions, terminal snapshots, the workspace with its revision, preferences, saved layouts, browser sessions. |
-| `bridge-git` | A hardened wrapper around the `git` command line for inspecting repositories and cloning. |
-| `bridge-daemon` | The Axum server: REST API, WebSocket endpoints, authentication, the security middleware, embedded web assets, session supervision, single-instance lock and discovery file. |
+| `bridge-git` | A hardened wrapper around the `git` command line: version detection, repository location, working tree listing and changes, status with line counts, diffs, history pages, references, commit details and comparisons, branch creation, clones, and checks on destination folders. |
+| `bridge-daemon` | The Axum server: REST API, WebSocket endpoints, authentication, the security middleware, embedded web assets, session supervision, single-instance lock and discovery file. Its `repos` module links projects to repositories and working trees, runs Git operations under locks, recovers them after a crash, caches status and watches repositories. |
 | `bridge-cli` (package `agent-bridge`) | The `agent-bridge` binary: command-line parsing, daemon discovery, detached start-up, readiness handshake, stop, status and the browser sign-in link. |
 | `bridge-fixture` | A small terminal program used by the tests (echo, colours, alternate screen, floods, process trees, ignoring hang-ups, …). Never shipped. |
 
@@ -72,7 +73,7 @@ Session states and transitions are described in [session-lifecycle.md](session-l
 
 SQLite (WAL mode, foreign keys on) holds projects (with their order and favorite flag), agent profiles, sessions with their launch snapshots and order, the latest terminal snapshot of each session, the workspace with its revision, the preferences, the saved layouts, and hashes of browser session tokens. Terminal snapshots are saved every 15 seconds while output changes and when a session ends, so a session's last screen is still shown after it exits or after Agent Bridge restarts.
 
-The schema is versioned. Before upgrading an existing database, the daemon writes a full copy of it next to the original (`VACUUM INTO`); each migration then runs in one transaction. A database with a newer schema than the binary knows is refused. See [migration-v0.2.0.md](migration-v0.2.0.md).
+The schema is versioned (version 3 since v0.3.0). Before upgrading an existing database, the daemon writes a full copy of it next to the original (`VACUUM INTO`); each migration then runs in one transaction. A database with a newer schema than the binary knows is refused. See [migration-v0.2.0.md](migration-v0.2.0.md) and [migration-v0.3.0.md](migration-v0.3.0.md).
 
 **The workspace** (the layout tree, the selected project, collapsed projects and recently opened sessions) is a single document with a revision number. A save based on an older revision is refused, so one window cannot silently overwrite a change made in another; every accepted save is announced on the event stream. **Preferences** are a separate document updated with JSON merge patches, so two windows changing different settings do not overwrite each other. Project and session order and favorites are columns of their tables, not workspace state, because they describe the data rather than one window.
 
@@ -80,7 +81,13 @@ Nothing is stored outside the data directory, and nothing is sent anywhere else.
 
 ## Git
 
-Projects are Git working trees on the local disk. Agent Bridge runs the `git` executable to read the branch, the remote URL (credentials removed) and whether the tree is dirty, and to clone. It never pulls, fetches, resets, checks out or commits on its own. Removing a project from Agent Bridge never deletes files. See [security.md](security.md#git) for how Git is invoked.
+A **repository** is identified by its Git common directory (the `.git` folder shared by all its working trees). A **project** is a folder you imported or cloned; it is linked to the repository it belongs to and to its **home working tree**, the working tree at its folder. A **working tree** is either **imported** (it existed before, Agent Bridge only tracks it) or **managed** (Agent Bridge created it with `git worktree add`, and is the only one allowed to remove it). A **session** records the working tree it runs in. These links are rows of the database (`repositories`, `worktrees`, and `repository_id` and `worktree_id` on projects and sessions), but Git stays the source of truth: every list is compared with `git worktree list --porcelain`, and a tracked working tree Git no longer lists, or whose folder is gone, is shown as such instead of being repaired.
+
+Creating, removing and switching are **operations** recorded in `git_operations` before they start, run under a repository lock and a working tree lock, and announced on the event stream; an operation interrupted by a crash is examined again at the next start. Reads (status, diffs, history, branches, commits, comparisons) run Git with optional locks off and limits on time and output. A status is cached for a second and dropped when the repository monitor sees the working tree change.
+
+The **repository monitor** checks, every two seconds, small fingerprints of the Git metadata of the working trees someone looked at during the last minute or that have a running session: `HEAD`, the index, references, `packed-refs`, `FETCH_HEAD`, the working tree list and the files that mark a merge or rebase in progress. It also watches the output of sessions running in a working tree: when one has printed and then stayed quiet for a second, or every ten seconds while it keeps printing, the working tree's status is read again. It does not watch every file of a working tree; a change made by a program outside Agent Bridge, with no session printing, is picked up by the periodic refresh of the web interface (every 30 seconds while the page is visible, backing off up to five minutes while reads fail), when the window comes back to the foreground, or on demand.
+
+See [git-integration.md](git-integration.md), [worktrees.md](worktrees.md), [git-operations.md](git-operations.md), and [security.md](security.md#git) for how Git is invoked.
 
 ## Web interface
 
@@ -90,4 +97,5 @@ The interface is a single-page React application with zustand stores:
 - `features/terminals/` holds `TerminalConnection` (protocol, sequencing, backpressure, reconnects, visibility reports), the terminal registry, groups, tabs, the split tree, the find bar and the export dialog. The registry keeps one xterm.js instance (with the fit, Unicode 11, search and WebGL addons) per open tab. It uses the DOM renderer instead of WebGL when WebGL is unavailable or runs on the processor (SwiftShader, llvmpipe, softpipe, Microsoft Basic Render Driver), and `window.agentBridgeTerminals()` reports each terminal's renderer, phase and connection counters. A terminal is moved into a group's terminal area when its tab is shown and detached from the page, still connected, when it is hidden; at most six hidden terminals are kept, the least recently shown beyond that are released and rebuilt from a snapshot when shown again.
 - `features/commands/` holds the command registry shared by the palette and the shortcuts, the fuzzy matcher and the key-binding rules.
 - `features/projects`, `features/sessions`, `features/agents`, `features/layouts` and `features/settings` hold the sidebar, dialogs, profile editor, saved layouts and settings.
+- `features/git/` holds the Git panel (changes, branches, history, worktrees), the diff viewer, commit and comparison details, the dialogs for working trees and branches, and the grouping of sessions by working tree; `stores/git.ts` caches what the daemon returned and reads it again on Git events, on focus and on a timer.
 - `stores/` holds application state and the pure layout model (split, move, close, presets, validation). The workspace is saved to the daemon a short moment after each change with the revision it was based on; a conflict loads the newer version. See [workspace.md](workspace.md).

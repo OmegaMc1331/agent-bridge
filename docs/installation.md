@@ -58,15 +58,15 @@ The installer prints what it does:
 Agent Bridge installer
 
 Platform: Windows x64 (x86_64-pc-windows-msvc)
-Version: 0.2.2
+Version: 0.3.0
 
-Downloading agent-bridge-v0.2.2-x86_64-pc-windows-msvc.zip... OK
+Downloading agent-bridge-v0.3.0-x86_64-pc-windows-msvc.zip... OK
 Verifying SHA-256 checksum... OK
 Installing to C:\Users\you\AppData\Local\AgentBridge\bin... OK
 Updating PATH... OK
   Added C:\Users\you\AppData\Local\AgentBridge\bin to your user PATH
 
-Agent Bridge 0.2.2 installed successfully.
+Agent Bridge 0.3.0 installed successfully.
 
 Run agent-bridge to get started.
 ```
@@ -91,26 +91,26 @@ What the installer does, in order:
 **Linux and macOS**: pass options after `sh -s --`:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/OmegaMc1331/agent-bridge/main/install.sh | sh -s -- --version v0.2.2
+curl -fsSL https://raw.githubusercontent.com/OmegaMc1331/agent-bridge/main/install.sh | sh -s -- --version v0.3.0
 curl -fsSL https://raw.githubusercontent.com/OmegaMc1331/agent-bridge/main/install.sh | sh -s -- --install-dir "$HOME/bin"
 ```
 
 **Windows**: `irm | iex` cannot pass parameters, so either set environment variables first:
 
 ```powershell
-$env:AGENT_BRIDGE_INSTALL_VERSION = 'v0.2.2'
+$env:AGENT_BRIDGE_INSTALL_VERSION = 'v0.3.0'
 irm https://raw.githubusercontent.com/OmegaMc1331/agent-bridge/main/install.ps1 | iex
 ```
 
 or run the downloaded script as a script block with parameters:
 
 ```powershell
-& ([scriptblock]::Create((irm https://raw.githubusercontent.com/OmegaMc1331/agent-bridge/main/install.ps1))) -Version v0.2.2 -InstallDir 'D:\Tools\AgentBridge'
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/OmegaMc1331/agent-bridge/main/install.ps1))) -Version v0.3.0 -InstallDir 'D:\Tools\AgentBridge'
 ```
 
 | `install.sh` | `install.ps1` | Environment variable | |
 |---|---|---|---|
-| `--version <version>` | `-Version <version>` | `AGENT_BRIDGE_INSTALL_VERSION` | Install this release, `v0.2.2` or `0.2.2`. Default: the latest stable release. |
+| `--version <version>` | `-Version <version>` | `AGENT_BRIDGE_INSTALL_VERSION` | Install this release, `v0.3.0` or `0.3.0`. Default: the latest stable release. |
 | `--install-dir <dir>` | `-InstallDir <dir>` | `AGENT_BRIDGE_INSTALL_DIR` | Install into this absolute directory. |
 | `--no-modify-path` | `-NoModifyPath` | `AGENT_BRIDGE_INSTALL_NO_MODIFY_PATH=1` | Leave `PATH` alone and print how to run Agent Bridge. |
 | `--allow-downgrade` | `-AllowDowngrade` | `AGENT_BRIDGE_INSTALL_ALLOW_DOWNGRADE=1` | Allow replacing a newer installed version with the older one you asked for. |
@@ -161,12 +161,12 @@ set -gx PATH '/home/you/.local/bin' $PATH     # fish
 
 Run the same command again. The installer compares versions by [SemVer](https://semver.org/):
 
-- **Same version installed**: nothing is downloaded or changed (`Agent Bridge 0.2.2 is already installed.`).
-- **Older version installed**: it is replaced (`Agent Bridge updated from 0.2.1 to 0.2.2.`).
+- **Same version installed**: nothing is downloaded or changed (`Agent Bridge 0.3.0 is already installed.`).
+- **Older version installed**: it is replaced (`Agent Bridge updated from 0.2.3 to 0.3.0.`).
 - **Newer version installed** than the latest release (a pre-release, for example): nothing is changed.
-- **You ask for an older version** with `--version`: the installer says that a newer version is installed and that an older one may not open data a newer one has upgraded, then asks for confirmation. Without a terminal to ask in, or with `--non-interactive`, it refuses unless you also pass `--allow-downgrade`. Your data is not restored to an older state; see [going back to v0.1.0](migration-v0.2.0.md#going-back-to-v010) for how that works.
+- **You ask for an older version** with `--version`: the installer says that a newer version is installed and that an older one may not open data a newer one has upgraded, then asks for confirmation. Without a terminal to ask in, or with `--non-interactive`, it refuses unless you also pass `--allow-downgrade`. Your data is not restored to an older state; see [going back to v0.2.x](migration-v0.3.0.md#going-back-to-v02x) for how that works.
 
-An update keeps everything in the data directory. Updating from v0.2.0 or v0.2.1 to v0.2.2 needs no database change.
+An update keeps everything in the data directory, and the installer never opens or migrates the database. Updating from v0.2.x to v0.3.0 replaces the binary only; the first start of v0.3.0 backs up the database, upgrades it to schema 3 and links projects and sessions to their Git working tree ([migration](migration-v0.3.0.md)).
 
 ### A running Agent Bridge
 
@@ -229,7 +229,7 @@ To delete your data as well, stop Agent Bridge, uninstall it, and delete the dat
    ```
 
    ```powershell
-   (Get-FileHash agent-bridge-v0.2.2-x86_64-pc-windows-msvc.zip -Algorithm SHA256).Hash   # Windows: compare with SHA256SUMS
+   (Get-FileHash agent-bridge-v0.3.0-x86_64-pc-windows-msvc.zip -Algorithm SHA256).Hash   # Windows: compare with SHA256SUMS
    ```
 
 3. Extract it and put `agent-bridge` (or `agent-bridge.exe`) in a directory on your `PATH`.

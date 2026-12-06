@@ -100,16 +100,25 @@ Logs (`logs/daemon.<date>.log`, seven days kept) record lifecycle events: start-
 
 ## Git
 
-Agent Bridge runs the `git` executable with:
+Agent Bridge runs the `git` executable found on `PATH`; it never downloads, bundles or updates Git. Every command runs:
 
-- `GIT_TERMINAL_PROMPT=0`: Git never prompts for credentials (authentication uses your configured credential helper or SSH agent; Agent Bridge never sees or stores credentials);
-- `-c core.fsmonitor=false`: a repository's configuration cannot make Git run a monitor program;
-- `-c protocol.ext.allow=never -c protocol.fd.allow=never`: no command-executing transports;
-- standard input closed, and timeouts (15 seconds for inspection, 30 minutes for a clone).
+- with an argument list, never through a shell, with standard input closed and no console window on Windows;
+- with `GIT_TERMINAL_PROMPT=0`, so Git never asks for credentials (authentication uses your credential helper or SSH agent; Agent Bridge never sees or stores credentials), `GIT_PAGER=cat` and `LC_ALL=C`;
+- without the environment variables that would point Git at another repository, index, object store or configuration (`GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE`, `GIT_CONFIG*`, `GIT_EXTERNAL_DIFF`, `GIT_TRACE*` and similar), even if the daemon was started with them;
+- with `-c core.fsmonitor=false` (a repository's configuration cannot make Git run a monitor program), `-c protocol.ext.allow=never -c protocol.fd.allow=never` (no command-executing transports) and `--literal-pathspecs` (a file name is never read as a pattern);
+- for reads, with `--no-optional-locks` and `GIT_OPTIONAL_LOCKS=0`, so reading never rewrites the index of a repository an agent is working in, and `GIT_NO_LAZY_FETCH=1`, so a partial clone never fetches during a read;
+- for diffs, with `--no-ext-diff --no-textconv`, so no external diff or conversion program configured in the repository runs;
+- with a time limit (15 to 60 seconds for reads, 30 seconds for branch creation, 10 minutes for creating, switching or removing a working tree, 30 minutes for a clone) and a limit on the output it may return; at most eight Git processes run at once.
 
-Clone URLs must use `https`, `http`, `ssh`, `git` or `file` (or the `user@host:path` SSH form). Credentials embedded in a URL are removed before the URL is displayed, stored or written to an error message. Git's `safe.directory` protection is respected: a repository owned by another user is refused with an explanation instead of being trusted silently.
+The browser names working trees by their id, never by a path. A file path it sends must be relative and stay inside the working tree; an untracked file is read only if it is a regular file inside it (a link is shown as a link, not followed), and paths reach Git after `--`, as literal paths. A new working tree's folder must be an absolute path without `.` or `..`, must not exist yet or be an empty folder, and must not be inside a `.git` folder, another working tree of the repository, Agent Bridge's data or install directory, or a system directory. A branch name or revision starting with `-`, or containing control characters, is refused before Git sees it; new branch names are checked with `git check-ref-format`, and revisions are resolved with `rev-parse --verify` before use.
 
-Agent Bridge never runs `pull`, `fetch`, `reset`, `checkout`, `commit` or `push`, and removing a project never deletes files.
+**Changes are explicit.** Agent Bridge changes a repository only when you ask it to: creating a branch, creating, switching or removing a working tree, cloning. It never commits, merges, rebases, resets, cleans, stashes, fetches, pulls, pushes, prunes, repairs or deletes branches, and it never passes `--force` to Git. Removal is refused while a session runs in the working tree, while it has uncommitted or untracked files, or during a merge, rebase or similar; a working tree it did not create is only ever forgotten, never deleted. See [git-operations.md](git-operations.md).
+
+**Hooks.** Git runs the repository's own hooks during `git worktree add` (`post-checkout`) and `git switch` (`post-checkout`), exactly as it would in your terminal. Agent Bridge does not disable them, because that would change what your repository expects, and does not add any. Only create working trees in repositories whose hooks you trust, as you would before running Git there yourself.
+
+**`safe.directory`.** Git's protection against repositories owned by another user is respected: such a repository is refused with `unsafe_repository` and an explanation instead of being trusted silently, and Agent Bridge never changes `safe.directory`, `core.hooksPath` or your identity. File systems that do not record owners (exFAT, FAT32, some network shares) make Git treat every repository on them as owned by someone else; adding the folder to `safe.directory` yourself is then the way to use it.
+
+Clone URLs must use `https`, `http`, `ssh`, `git` or `file` (or the `user@host:path` SSH form). Credentials embedded in a URL are removed before the URL is displayed, stored or written to an error message. Removing a project never deletes files.
 
 ## Directory browsing
 

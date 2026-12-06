@@ -21,8 +21,9 @@ Every shortcut can be changed or removed in **Settings → Shortcuts**, and ever
 | `Ctrl+Alt+Shift+W` | Close group (its sessions keep running) |
 | `Ctrl+Alt+←` `→` `↑` `↓` | Focus the group on that side |
 | `Ctrl+Alt+1` / `2` / `3` | Single / Split / Quad layout |
+| `Ctrl+Alt+G` | Show or hide the Git panel |
 
-Commands without a default shortcut (rename, stop, restart, delete, export, saved layouts, focus next or previous group, reset group sizes, settings, close other tabs, move a tab to a new group) can be given one in the settings.
+Commands without a default shortcut (rename, stop, restart, delete, export, saved layouts, focus next or previous group, reset group sizes, settings, close other tabs, move a tab to a new group, and the Git commands: show changes, show history, compare branches, switch worktree view, refresh Git status, create, import, remove or forget a worktree, new session in worktree, create or switch a branch) can be given one in the settings.
 
 In the find bar: `Enter` and `Shift+Enter` go to the next and previous match, `Alt+C`, `Alt+W` and `Alt+R` toggle case sensitivity, whole words and regular expressions, and `Escape` closes it.
 

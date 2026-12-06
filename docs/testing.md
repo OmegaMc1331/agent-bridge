@@ -4,15 +4,16 @@ Every test in this repository runs real code against real processes: real pseudo
 
 | Suite | What | Where it runs |
 |---|---|---|
-| Rust | 168 tests (on Windows; a few are specific to one platform) | `cargo test --workspace`, CI on Windows, Linux and macOS |
-| Web unit | 71 Vitest tests | `npm test` in `web/` |
-| End-to-end | 44 Playwright tests × 2 browsers, including the 25 steps of the v0.2.0 acceptance scenario and the reconstruction of terminals against a live one | `npm run test:e2e` in `web/` |
+| Rust | 222 tests (on Windows; a few are specific to one platform) | `cargo test --workspace`, CI on Windows, Linux and macOS |
+| Web unit | 115 Vitest tests | `npm test` in `web/` |
+| End-to-end | 45 Playwright tests × 2 browsers, including the 25 steps of the v0.2.0 acceptance scenario, the 23 steps of the v0.3.0 working tree scenario and the reconstruction of terminals against a live one | `npm run test:e2e` in `web/` |
 | Terminal fidelity | 7 recordings of real terminal programs and 2 written by scripts | `npm run test:fidelity` in `web/` |
 | Interface check | a real shell, Vim and optionally a built-in agent started and used from the interface, including Ctrl+C | `node scripts/interface-check.mjs`, CI on Windows, Linux and macOS |
 | Clone check | a public GitHub repository cloned through the API and used by a session | `node scripts/clone-check.mjs`, CI on Windows, Linux and macOS |
 | Installers | 40 Node tests run against `install.sh` with several shells and against `install.ps1` with Windows PowerShell 5.1 and PowerShell 7 | `node --test tests/installers/installers.test.mjs`, CI on Windows, Linux and macOS, and the release workflow before publishing |
 | Real agents | Codex, Claude Code, OpenCode, Gemini CLI | `node scripts/real-agents.mjs`, on demand |
-| Runtime qualification | terminal scenarios S-01 to S-10 from 1,000 to 1,000,000 lines, session cycles, repeated activity, reload and resize tests | `node scripts/runtime-qualification.mjs` and the Runtime qualification workflow, on demand ([details](runtime-qualification.md)) |
+| Runtime qualification | terminal scenarios S-01 to S-11 from 1,000 to 1,000,000 lines (S-11 reads Git during heavy output), session cycles, repeated activity, reload and resize tests | `node scripts/runtime-qualification.mjs` and the Runtime qualification workflow, on demand ([details](runtime-qualification.md)) |
+| Git qualification | paths with spaces, accents, CJK and decomposed Unicode, long paths, letter case, links and junctions, timings on a 20,000-file, 5,300-commit repository | `node scripts/git-qualification.mjs` and the Git job of the Runtime qualification workflow on the five targets ([details](#git-integration)) |
 | Performance | latency, throughput, memory, CPU, reconnection, snapshots, slow clients, clean-up | `node scripts/measure.mjs`, on demand, and against the previous release in the Runtime qualification workflow |
 | Workspace performance | tab switches, layout changes, group cycles, reload, frontend memory, scrollback cost | `node scripts/workspace-measure.mjs`, on demand |
 
@@ -68,7 +69,7 @@ These tests start a real daemon and talk to it over TCP:
 
 ## Web unit tests
 
-Vitest with jsdom covers the sign-in flow (taking the launch code from the fragment and removing it, storage that throws), the terminal protocol client (frame parsing, ordering of snapshots, output and resizes, rows added by a resize written before later output, gap detection, replay trimming, backpressure, input chunking, view-only clients, reconnection with backoff, visibility reports), the resize gate (one resize per drag, none while hidden), growing a terminal without pulling history back, the layout model (splitting, moving, closing, presets, limits, validation of stored layouts), workspace saving with revisions and conflicts, the command registry and fuzzy matching, key-binding rules (refused and warned combinations, conflicts), search pattern safety, export file names, saved layouts and the profile editor's handling of environment values.
+Vitest with jsdom covers the sign-in flow (taking the launch code from the fragment and removing it, storage that throws), the terminal protocol client (frame parsing, ordering of snapshots, output and resizes, rows added by a resize written before later output, gap detection, replay trimming, backpressure, input chunking, view-only clients, reconnection with backoff, visibility reports), the resize gate (one resize per drag, none while hidden), growing a terminal without pulling history back, the layout model (splitting, moving, closing, presets, limits, validation of stored layouts), workspace saving with revisions and conflicts, the command registry and fuzzy matching, key-binding rules (refused and warned combinations, conflicts), search pattern safety, export file names, saved layouts and the profile editor's handling of environment values. For Git: the unified diff parser (headers, renames, binary files, no newline at the end, lines that look like headers), labels of working trees and branches, the grouping of sessions by working tree (including while the list is loading), status sections and line counts, the Git store (coalesced events, entries kept only while shown, a status read again when it is older than ten seconds, idempotent operation ids, retries) and the Git views (changes, branches, history, worktrees, the removal dialog and its blockers, Check again).
 
 ## End-to-end tests
 
@@ -107,7 +108,31 @@ Playwright drives the real binary in Chromium and Firefox, with a fresh data dir
 
 The replaying fixture redraws its screen after every resize, clearing it and writing the recording again, as vim, less and tmux redraw theirs. On Linux and macOS it redraws on every `SIGWINCH`, so a size that lasts less than its 50 ms check is not missed. Without a redraw the two emulators part ways: when a terminal is narrowed and widened again, xterm.js shows again the text that the narrower size cut off, while the daemon's terminal engine keeps it cut off, as most terminals do. On Windows ConPTY repaints the screen after a resize, so the difference only appears on Linux and macOS, and only with a program that does not redraw (see the known limitations in the README).
 
+`e2e/git-worktrees.spec.ts` walks through the working tree scenario of v0.3.0 in the interface, with a real shell in each session (PowerShell on Windows, `sh` elsewhere): a repository imported; a branch created in the Branches tab and a working tree for it from the project menu; a second branch and working tree from the command palette; three sessions, one in each working tree, each changing files from its terminal; each shell's folder and branch checked; the Git panel showing the status of the chosen working tree only; the diff of a modified and of an untracked file; commits made from the terminals; the history of each working tree; a comparison from the common ancestor; the browser closed and reopened with the same processes still running and still attached to their working trees; removal refused while a session runs (in the interface and through the API), the session stopped, removal still refused for an untracked file, the file deleted, Check again, the working tree removed; and its branch and commits kept.
+
 `e2e/layouts.spec.ts` saves, replaces after confirmation, reopens, renames and deletes saved layouts, checking that opening one starts and stops nothing. `e2e/search-export.spec.ts` assigns another shortcut to search in the settings and checks that the new one works and the old one no longer does, before and after a reload; it checks that search finds text in the scrollback without anything reaching the agent and that exports are plain or coloured text with a safe file name.
+
+## Git integration
+
+Git is tested against the real `git` of each runner, in temporary repositories, never against a mock.
+
+- **`bridge-git`** (44 tests): version parsing and the 2.36 minimum, locating a repository and its common directory, `git worktree list --porcelain -z` with locked, prunable, detached and bare entries, status in porcelain v2 with renames, conflicts, submodules and line counts, diffs of staged, unstaged and untracked files, history pages that do not drift, references, commit details, comparisons in both modes, branch creation, destination checks (system folders, the data and install directories, `.git`, non-empty folders, `.` and `..`), URL redaction, and the environment Git runs with.
+- **Daemon** (`crates/bridge-daemon/tests/daemon/worktrees.rs`, 16 tests named after the cases G-01 to G-22): identity of a repository across its working trees; discovery; creation in each mode with conflicts on branches and folders; sessions starting in their working tree and protecting it; external changes announced without a restart, and files written by a session invalidating the status; removal refused with every blocker and keeping user files, branches and history; a folder held open by another program (Windows); branch switches only in clean working trees without sessions; missing and moved working trees keeping their sessions; concurrent creations of one branch; an interrupted creation reconciled after a restart; diffs, history and comparisons checked against Git's own output; a v0.2.3 database linked without changing sessions; terminals staying faithful while Git is read; and reads through the API never running repository helpers (`core.fsmonitor`, external diff, `textconv`), checked with helpers that leave a trace if they run.
+- **Storage**: the migration of a v0.2.3 database (schema 2 to 3) with its backup, keeping every project, session and setting.
+- **End-to-end**: `e2e/git-worktrees.spec.ts` above, in Chromium and Firefox on Windows, Linux and macOS.
+- **Installers**: the upgrade from v0.2.3 and v0.2.2 checks, at the first start of v0.3.0, that the database was copied before its schema changed and that projects and sessions are linked to their home working tree, without the installer touching the data directory; v0.2.3, installed again with the downgrade option, then refuses to start on the upgraded database and leaves it unchanged.
+- **S-11** in the [runtime qualification](runtime-qualification.md) reads status, diffs, history and branches in a 2,000-file repository while a terminal prints, and checks every line of output and the Git read times.
+- **`scripts/git-qualification.mjs`** runs through the API with a release build on each target:
+
+| Scenario | What it checks |
+|---|---|
+| Q-01 | A repository and a working tree under folders with spaces, accents, CJK characters and a decomposed (NFD) name: creation, a session that writes a file in its folder, status, removal refused for an untracked file, removal, branch kept. |
+| Q-02 | A destination longer than the usual limit (300 characters on Windows, 1,100 elsewhere): either it works end to end, or it fails cleanly, with no folder, no Git registration and no tracked working tree left behind. |
+| Q-03 | Letter case: importing the same folder spelled differently is refused as already tracked on case-insensitive file systems; a branch differing only in case is created or refused as Git decides, and a refusal changes no reference. |
+| Q-04 | A repository reached through a junction (Windows) or a symbolic link: creation, a session in the working tree, removal, nothing lost in the main working tree. |
+| Q-05 | A repository of 20,000 files and 5,000 commits plus 300 on a branch, with 500 modified and 200 untracked files: listing working trees, status, one diff, the first history page and one 4,000 commits deep, branches, a comparison, commit details, creating and removing a working tree, timed, with the results checked against what was written. |
+
+Locally on Windows 11 (debug build, 5,000 files and 1,250 commits) all five passed with Git 2.55; results for the five targets are in [the v0.3.0 audit](v0.3.0-audit.md).
 
 ## Terminal fidelity
 
