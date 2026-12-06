@@ -287,7 +287,11 @@ fn status(args: StatusArgs) -> anyhow::Result<ExitCode> {
                         "started_at": status.started_at,
                         "data_dir": status.data_dir,
                         "log_dir": status.log_dir,
-                        "git": {"available": status.git.available, "version": status.git.version},
+                        "git": {
+                            "available": status.git.available,
+                            "version": status.git.version,
+                            "worktrees": status.git.worktrees,
+                        },
                         "sessions": {"active": status.sessions.active, "total": status.sessions.total},
                     })
                 );
@@ -308,7 +312,12 @@ fn status(args: StatusArgs) -> anyhow::Result<ExitCode> {
             println!(
                 "  Git       {}",
                 match (&status.git.available, &status.git.version) {
-                    (true, Some(version)) => version.clone(),
+                    (true, Some(version)) =>
+                        match (status.git.worktrees, &status.git.minimum_for_worktrees) {
+                            (Some(false), Some(minimum)) =>
+                                format!("{version} (working trees need {minimum} or later)"),
+                            _ => version.clone(),
+                        },
                     (true, None) => "available".to_owned(),
                     (false, _) => "not found in PATH".to_owned(),
                 }

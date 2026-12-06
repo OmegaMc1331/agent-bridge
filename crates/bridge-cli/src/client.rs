@@ -22,6 +22,10 @@ pub struct Status {
 pub struct GitStatus {
     pub available: bool,
     pub version: Option<String>,
+    #[serde(default)]
+    pub worktrees: Option<bool>,
+    #[serde(default)]
+    pub minimum_for_worktrees: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
