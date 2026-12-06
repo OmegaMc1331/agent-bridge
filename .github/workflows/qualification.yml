@@ -16,7 +16,7 @@ on:
         description: Runs of the whole end-to-end suite per browser
         default: "2"
       measurement_pairs:
-        description: Interleaved v0.2.2 and candidate measurement pairs
+        description: Interleaved v0.2.3 and candidate measurement pairs
         default: "5"
       stub_runs:
         description: SIGINT trials per shell for the installer test stub
@@ -154,7 +154,7 @@ jobs:
       - name: Install the terminal emulator used to check screens
         working-directory: web
         run: npm ci
-      - name: S-01 to S-10 with 1,000, 10,000 and 100,000 lines, then repeated session cycles
+      - name: S-01 to S-11 with 1,000, 10,000 and 100,000 lines, then repeated session cycles
         run: node scripts/runtime-qualification.mjs --cycles 10 --out "qualification-${{ matrix.os }}.json"
       - name: One million lines
         if: ${{ !cancelled() }}
@@ -176,6 +176,46 @@ jobs:
         with:
           name: scenarios-${{ matrix.os }}
           path: qualification-*.json
+          retention-days: 30
+
+  git:
+    name: Git operations (${{ matrix.os }})
+    needs: web
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, windows-latest, macos-latest, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-dist
+          path: web/dist
+      - name: Git found on the runner
+        run: git --version
+      - name: Git crate
+        run: cargo test --locked -p bridge-git
+      - name: G-01 to G-22 against the daemon
+        run: cargo test --locked -p bridge-daemon --test daemon worktrees
+      - name: Build
+        run: cargo build --release --locked -p agent-bridge -p bridge-fixture
+      - name: Paths, links, letter case and a large repository
+        run: node scripts/git-qualification.mjs --out "git-qualification-${{ matrix.os }}.json"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: git-${{ matrix.os }}
+          path: git-qualification-*.json
           retention-days: 30
 
   restoration:
@@ -308,7 +348,7 @@ jobs:
           [ "$failed" -eq 0 ]
 
   performance:
-    name: v0.2.2 against the candidate (${{ matrix.os }})
+    name: v0.2.3 against the candidate (${{ matrix.os }})
     needs: web
     strategy:
       fail-fast: false
@@ -334,20 +374,20 @@ jobs:
           path: web/dist
       - name: Build the candidate
         run: cargo build --release --locked -p agent-bridge -p bridge-fixture
-      - name: Download v0.2.2
+      - name: Download v0.2.3
         run: |
           set -euo pipefail
           target="$(rustc -vV | sed -n 's/^host: //p')"
-          archive=$(bash scripts/fetch-release.sh v0.2.2 "$target" baseline)
+          archive=$(bash scripts/fetch-release.sh v0.2.3 "$target" baseline)
           case "$archive" in
           *.zip) 7z x -y -obaseline "$archive" > /dev/null ;;
           *) tar -xzf "$archive" -C baseline ;;
           esac
           suffix=""
           if [ "${{ runner.os }}" = "Windows" ]; then suffix=".exe"; fi
-          echo "BEFORE_BIN=$PWD/baseline/agent-bridge-v0.2.2-$target/agent-bridge$suffix" >> "$GITHUB_ENV"
+          echo "BEFORE_BIN=$PWD/baseline/agent-bridge-v0.2.3-$target/agent-bridge$suffix" >> "$GITHUB_ENV"
           echo "AFTER_BIN=$PWD/target/release/agent-bridge$suffix" >> "$GITHUB_ENV"
-          "$PWD/baseline/agent-bridge-v0.2.2-$target/agent-bridge$suffix" --version
+          "$PWD/baseline/agent-bridge-v0.2.3-$target/agent-bridge$suffix" --version
       - name: Interleaved measurements
         run: |
           set -euo pipefail
