@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -334,7 +334,9 @@ describe("supervision settings", () => {
     await user.selectOptions(within(form).getByRole("combobox", { name: "When" }), "silence");
     await user.selectOptions(within(form).getByRole("combobox", { name: "Applies to" }), "session");
     await user.selectOptions(within(form).getByRole("combobox", { name: "One session" }), "s-2");
-    fireEvent.submit(form);
+    // The settings dialog is a form already; a nested one would reload the page.
+    expect(document.querySelector("form")).toBeNull();
+    await user.click(within(form).getByRole("button", { name: "Add rule" }));
     await waitFor(() => expect(create).toHaveBeenCalledOnce());
     expect(create.mock.calls[0]?.[0]).toMatchObject({
       trigger: { type: "silence" },

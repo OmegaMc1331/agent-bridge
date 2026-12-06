@@ -180,26 +180,32 @@ function NewRule({ onDone }: { onDone: () => void }) {
   const [desktop, setDesktop] = useState(false);
   const [cooldown, setCooldown] = useState(0);
   const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const add = () => {
+    setSaving(true);
+    setError(null);
+    saveRule({
+      name: TRIGGER_LABELS[type],
+      trigger: defaultTrigger(type),
+      scope,
+      center: true,
+      desktop,
+      enabled: true,
+      cooldown_seconds: cooldown,
+    })
+      .then(onDone)
+      .catch((failure: unknown) => {
+        setSaving(false);
+        setError(failure instanceof Error ? failure.message : "Could not save.");
+      });
+  };
+  // Not a <form>: the settings dialog is one, and browsers do not let a submit
+  // event leave a form nested in another, so it would reload the page.
   return (
-    <form
+    <div
+      role="form"
       className="flex flex-col gap-2 rounded-md border border-line p-3"
       aria-label="New notification rule"
-      onSubmit={(event) => {
-        event.preventDefault();
-        saveRule({
-          name: TRIGGER_LABELS[type],
-          trigger: defaultTrigger(type),
-          scope,
-          center: true,
-          desktop,
-          enabled: true,
-          cooldown_seconds: cooldown,
-        })
-          .then(onDone)
-          .catch((failure: unknown) =>
-            setError(failure instanceof Error ? failure.message : "Could not save."),
-          );
-      }}
     >
       <div className="flex flex-wrap items-center gap-2">
         <select
@@ -245,14 +251,14 @@ function NewRule({ onDone }: { onDone: () => void }) {
       </div>
       {error ? <p className="text-xs text-danger">{error}</p> : null}
       <div className="flex gap-2">
-        <Button size="sm" variant="primary" type="submit">
+        <Button size="sm" variant="primary" busy={saving} onClick={add}>
           Add rule
         </Button>
         <Button size="sm" variant="ghost" onClick={onDone}>
           Cancel
         </Button>
       </div>
-    </form>
+    </div>
   );
 }
 
