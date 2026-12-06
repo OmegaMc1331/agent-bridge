@@ -40,6 +40,7 @@ interface SupervisionEvent {
   kind: string;
   category: string;
   severity: string;
+  project_id: string | null;
   session_id: string | null;
   worktree_id: string | null;
   summary: string;
@@ -575,8 +576,14 @@ test("steps 1-26: supervision of three agents across browser and daemon restarts
 
   await test.step("26. events, runs and notifications were kept", async () => {
     const after = await events();
-    for (const event of exported) {
-      expect(after.some((kept) => kept.sequence === event.sequence && kept.kind === event.kind)).toBe(true);
+    // The export holds every project of the daemon, which other specs share.
+    const ours = exported.filter((event) => event.project_id === project.id);
+    expect(ours.length).toBeGreaterThan(10);
+    for (const event of ours) {
+      expect(
+        after.some((kept) => kept.sequence === event.sequence && kept.kind === event.kind),
+        `${event.kind} ${event.sequence}`,
+      ).toBe(true);
     }
     const history = await runs("main");
     expect(history).toHaveLength(2);
