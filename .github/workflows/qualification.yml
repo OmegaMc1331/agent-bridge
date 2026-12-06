@@ -21,6 +21,9 @@ on:
       stub_runs:
         description: SIGINT trials per shell for the installer test stub
         default: "200"
+      jobs:
+        description: Jobs to run, all or a comma-separated list of activity, scenarios, git, restoration, stub and performance
+        default: all
 
 permissions:
   contents: read
@@ -56,6 +59,7 @@ jobs:
 
   activity:
     name: Activity announcements (${{ matrix.os }}, ${{ matrix.load }})
+    if: ${{ !inputs.jobs || inputs.jobs == 'all' || contains(format(',{0},', inputs.jobs), ',activity,') }}
     strategy:
       fail-fast: false
       matrix:
@@ -126,6 +130,7 @@ jobs:
 
   scenarios:
     name: Runtime scenarios (${{ matrix.os }})
+    if: ${{ !inputs.jobs || inputs.jobs == 'all' || contains(format(',{0},', inputs.jobs), ',scenarios,') }}
     needs: web
     strategy:
       fail-fast: false
@@ -180,6 +185,7 @@ jobs:
 
   git:
     name: Git operations (${{ matrix.os }})
+    if: ${{ !inputs.jobs || inputs.jobs == 'all' || contains(format(',{0},', inputs.jobs), ',git,') }}
     needs: web
     strategy:
       fail-fast: false
@@ -231,6 +237,7 @@ jobs:
 
   restoration:
     name: Reload under heavy output (${{ matrix.os }}, ${{ matrix.browser }}, ${{ matrix.load }})
+    if: ${{ !inputs.jobs || inputs.jobs == 'all' || contains(format(',{0},', inputs.jobs), ',restoration,') }}
     needs: web
     strategy:
       fail-fast: false
@@ -323,6 +330,7 @@ jobs:
 
   stub:
     name: Installer test stub (${{ matrix.os }})
+    if: ${{ !inputs.jobs || inputs.jobs == 'all' || contains(format(',{0},', inputs.jobs), ',stub,') }}
     strategy:
       fail-fast: false
       matrix:
@@ -360,6 +368,7 @@ jobs:
 
   performance:
     name: v0.3.0 against the candidate (${{ matrix.os }})
+    if: ${{ !inputs.jobs || inputs.jobs == 'all' || contains(format(',{0},', inputs.jobs), ',performance,') }}
     needs: web
     strategy:
       fail-fast: false
