@@ -484,13 +484,21 @@ test("steps 1-26: supervision of three agents across browser and daemon restarts
   await test.step("18. the timeline holds what happened while it was closed", async () => {
     await palette(page, "Show activity");
     // Before any filter: the page opened after these events, and live events
-    // that arrived since must not stand in for the timeline.
-    await expect(
-      page.getByTestId("activity-event").filter({ hasText: "Stopped by the user" }).first(),
-    ).toBeVisible();
-    await expect(
-      page.getByTestId("activity-event").filter({ hasText: names.main }).filter({ hasText: "Started" }),
-    ).toBeVisible();
+    // that arrived since must not stand in for the timeline. The timeline
+    // shows every project, and other runs of this scenario use the same
+    // names, so rows are found by sequence.
+    const ours = await events();
+    const stopped = ours.find(
+      (event) =>
+        event.sequence > lastSeen && event.kind === "session_exited" && event.session_id === sessions.spin.id,
+    );
+    const started = ours.find(
+      (event) => event.kind === "session_started" && event.session_id === sessions.main.id,
+    );
+    const row = (event: SupervisionEvent | undefined) =>
+      page.locator(`[data-testid="activity-event"][data-sequence="${event?.sequence}"]`);
+    await expect(row(stopped)).toContainText("Stopped by the user");
+    await expect(row(started)).toContainText("Started");
     await page.getByRole("combobox", { name: "Session" }).selectOption(sessions.spin.id);
     await expect(
       page.getByTestId("activity-event").filter({ hasText: "Stopped by the user" }).first(),
