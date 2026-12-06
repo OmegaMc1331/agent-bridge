@@ -6,6 +6,7 @@ import {
   mkdirSync,
   readFileSync,
   realpathSync,
+  rmdirSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -544,8 +545,26 @@ async function readOnlyParent() {
         )
       : chmodSync(locked, on ? 0o555 : 0o755);
   lock(true);
+  // Some accounts are not stopped by these permissions (root, or the account
+  // of GitHub's Windows runners, which can still create folders where
+  // Everyone is denied). Agent Bridge then rightly finds the folder writable,
+  // and there is nothing to qualify.
+  try {
+    mkdirSync(join(locked, "probe"));
+    rmdirSync(join(locked, "probe"));
+    lock(false);
+    return {
+      id,
+      name,
+      problems: [],
+      metrics: { deniedHere: false },
+      skipped: "this account can create folders there despite its permissions",
+    };
+  } catch {
+    // Refused, as for an ordinary account.
+  }
   const destination = join(locked, "tree");
-  const metrics = {};
+  const metrics = { deniedHere: true };
   try {
     const created = await createWorktree(project, {
       mode: "new_branch",
