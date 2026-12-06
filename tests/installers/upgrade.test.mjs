@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -202,7 +202,7 @@ async function upgradeFrom(t, source) {
   assert.deepEqual(await view(box), seeded, "projects, profiles, sessions, layouts and preferences are kept");
   await linkedToWorktrees(box, seeded);
   assert.ok(
-    Object.keys(files(box.data)).some((name) => /agent-bridge\.db\.schema-2\.\d+\.backup$/.test(name)),
+    readdirSync(box.data).some((name) => /^agent-bridge\.db\.schema-2\.\d+\.backup$/.test(name)),
     "the database was copied before its schema was upgraded",
   );
   await stopped(box);
