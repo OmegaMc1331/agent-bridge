@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { execFileSync, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { connect } from "node:net";
 import { basename, join } from "node:path";
@@ -1069,6 +1069,29 @@ function commitMany(repo, files) {
 
 let gitPrepared = false;
 
+// Set by the measurement workflow when a counting copy of the fixture stands in
+// for Git on PATH; each line of the file is one Git process the daemon started.
+function countedGitProcesses() {
+  const file = process.env.AGENT_BRIDGE_GIT_COUNT;
+  if (!file) return null;
+  const by = {};
+  let total = 0;
+  const text = existsSync(file) ? readFileSync(file, "utf8") : "";
+  for (const name of text.split("\n").filter(Boolean)) {
+    by[name] = (by[name] ?? 0) + 1;
+    total++;
+  }
+  return { total, by };
+}
+
+async function gitActivity() {
+  try {
+    return await api("GET", "/api/v1/git/activity");
+  } catch {
+    return null;
+  }
+}
+
 async function gitDuringOutput() {
   if (!gitPrepared) commitMany(project.path, 2000);
   gitPrepared = true;
@@ -1090,6 +1113,8 @@ async function gitDuringOutput() {
     during: async ({ main, problems, metrics, done }) => {
       const latencies = [];
       let running = true;
+      const processesBefore = countedGitProcesses();
+      const activityBefore = await gitActivity();
       const reader = async (offset) => {
         for (let turn = offset; running; turn++) {
           const started = now();
@@ -1111,6 +1136,39 @@ async function gitDuringOutput() {
       }
       metrics.gitReads = latencies.length;
       metrics.gitReadP95Ms = latencies.length > 0 ? round(percentile(latencies, 95)) : null;
+      metrics.gitReadP50Ms = latencies.length > 0 ? round(percentile(latencies, 50)) : null;
+      const processesAfter = countedGitProcesses();
+      if (processesBefore !== null && processesAfter !== null) {
+        metrics.gitProcessesCounted = processesAfter.total - processesBefore.total;
+        metrics.gitProcessesPerRead =
+          latencies.length > 0 ? round(metrics.gitProcessesCounted / latencies.length, 3) : null;
+        metrics.gitSubcommands = Object.fromEntries(
+          Object.entries(processesAfter.by).map(([name, count]) => [
+            name,
+            count - (processesBefore.by[name] ?? 0),
+          ]),
+        );
+      }
+      const activityAfter = await gitActivity();
+      if (activityBefore && activityAfter) {
+        const delta = (path) =>
+          path.reduce((value, key) => value[key], activityAfter) -
+          path.reduce((value, key) => value[key], activityBefore);
+        metrics.gitProcessesReported = ["background", "interactive", "mutation"]
+          .map((kind) => delta(["processes", kind, "started"]))
+          .reduce((sum, value) => sum + value, 0);
+        metrics.readRequests = delta(["reads", "requests"]);
+        metrics.readsComputed = delta(["reads", "computed"]);
+        metrics.readsShared = delta(["reads", "shared"]);
+        metrics.readsCached = delta(["reads", "cached"]);
+        metrics.readsFailed = delta(["reads", "failed"]);
+        metrics.cacheHitRate =
+          metrics.readRequests > 0
+            ? round((metrics.readsShared + metrics.readsCached) / metrics.readRequests, 3)
+            : null;
+        metrics.interactiveWaitMs = delta(["processes", "interactive", "waited_ms"]);
+        metrics.longestInteractiveWaitMs = activityAfter.processes.interactive.longest_wait_ms;
+      }
       if (latencies.length === 0) problems.push("no Git read finished while the terminal printed");
     },
   });

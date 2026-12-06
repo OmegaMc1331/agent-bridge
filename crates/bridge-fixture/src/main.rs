@@ -10,6 +10,9 @@ use std::time::Duration;
 static INTERRUPTED: AtomicBool = AtomicBool::new(false);
 
 fn main() -> ExitCode {
+    if invoked_as_git() {
+        return counted_git();
+    }
     let args: Vec<String> = std::env::args().skip(1).collect();
     let Some((command, rest)) = args.split_first() else {
         eprintln!("usage: bridge-fixture <command> [args]");
@@ -424,5 +427,59 @@ fn parse<T: std::str::FromStr>(value: Option<&String>, default: T) -> io::Result
             .parse()
             .map_err(|_| io::Error::other(format!("invalid number {text}"))),
         None => Ok(default),
+    }
+}
+
+fn invoked_as_git() -> bool {
+    std::env::current_exe()
+        .ok()
+        .and_then(|path| {
+            path.file_stem()
+                .map(|stem| stem.eq_ignore_ascii_case("git"))
+        })
+        .unwrap_or(false)
+}
+
+// Copied as `git` ahead of the real one on PATH, the fixture records the Git
+// subcommand of each process a daemon starts, then runs the real Git with the
+// same arguments, standard streams and exit code. Measurements use it to count
+// Git processes the same way for any version of the daemon.
+fn counted_git() -> ExitCode {
+    let args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
+    let Some(real) = std::env::var_os("AGENT_BRIDGE_REAL_GIT") else {
+        eprintln!("AGENT_BRIDGE_REAL_GIT names the Git to run");
+        return ExitCode::from(2);
+    };
+    if let Some(log) = std::env::var_os("AGENT_BRIDGE_GIT_COUNT") {
+        let mut words = args.iter().map(|arg| arg.to_string_lossy());
+        let mut subcommand = String::from("?");
+        while let Some(word) = words.next() {
+            if word == "-C" || word == "-c" {
+                words.next();
+            } else if !word.starts_with('-') {
+                subcommand = word.into_owned();
+                break;
+            }
+        }
+        let line = format!("{subcommand}\n");
+        let written = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(log)
+            .and_then(|mut file| file.write_all(line.as_bytes()));
+        if let Err(error) = written {
+            eprintln!("could not record the Git process: {error}");
+        }
+    }
+    match Command::new(real).args(&args).status() {
+        Ok(status) => ExitCode::from(
+            status
+                .code()
+                .map_or(1, |code| u8::try_from(code & 0xff).unwrap_or(1)),
+        ),
+        Err(error) => {
+            eprintln!("could not run Git: {error}");
+            ExitCode::from(1)
+        }
     }
 }

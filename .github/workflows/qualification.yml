@@ -16,7 +16,7 @@ on:
         description: Runs of the whole end-to-end suite per browser
         default: "2"
       measurement_pairs:
-        description: Interleaved v0.2.3 and candidate measurement pairs
+        description: Interleaved v0.3.0 and candidate measurement pairs
         default: "5"
       stub_runs:
         description: SIGINT trials per shell for the installer test stub
@@ -359,7 +359,7 @@ jobs:
           [ "$failed" -eq 0 ]
 
   performance:
-    name: v0.2.3 against the candidate (${{ matrix.os }})
+    name: v0.3.0 against the candidate (${{ matrix.os }})
     needs: web
     strategy:
       fail-fast: false
@@ -372,6 +372,7 @@ jobs:
         shell: bash
     env:
       PAIRS: ${{ inputs.measurement_pairs || '5' }}
+      BASELINE: v0.3.0
     steps:
       - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
@@ -385,20 +386,22 @@ jobs:
           path: web/dist
       - name: Build the candidate
         run: cargo build --release --locked -p agent-bridge -p bridge-fixture
-      - name: Download v0.2.3
+      - name: Download the baseline release
         run: |
           set -euo pipefail
           target="$(rustc -vV | sed -n 's/^host: //p')"
-          archive=$(bash scripts/fetch-release.sh v0.2.3 "$target" baseline)
+          archive=$(bash scripts/fetch-release.sh "$BASELINE" "$target" baseline)
           case "$archive" in
           *.zip) 7z x -y -obaseline "$archive" > /dev/null ;;
           *) tar -xzf "$archive" -C baseline ;;
           esac
           suffix=""
           if [ "${{ runner.os }}" = "Windows" ]; then suffix=".exe"; fi
-          echo "BEFORE_BIN=$PWD/baseline/agent-bridge-v0.2.3-$target/agent-bridge$suffix" >> "$GITHUB_ENV"
+          echo "BEFORE_BIN=$PWD/baseline/agent-bridge-$BASELINE-$target/agent-bridge$suffix" >> "$GITHUB_ENV"
           echo "AFTER_BIN=$PWD/target/release/agent-bridge$suffix" >> "$GITHUB_ENV"
-          "$PWD/baseline/agent-bridge-v0.2.3-$target/agent-bridge$suffix" --version
+          echo "FIXTURE_BIN=$PWD/target/release/bridge-fixture$suffix" >> "$GITHUB_ENV"
+          echo "EXE_SUFFIX=$suffix" >> "$GITHUB_ENV"
+          "$PWD/baseline/agent-bridge-$BASELINE-$target/agent-bridge$suffix" --version
       - name: Interleaved measurements
         run: |
           set -euo pipefail
@@ -428,6 +431,42 @@ jobs:
             --before "$(ls measurements/git-before-*.json | paste -sd, -)" \
             --after "$(ls measurements/git-after-*.json | paste -sd, -)" \
             --out "measurements/git-comparison-${{ matrix.os }}.json"
+      - name: S-11, 100,000 lines while three clients read Git, interleaved
+        run: |
+          set -uo pipefail
+          for pair in $(seq "$PAIRS"); do
+            if [ $((pair % 2)) -eq 1 ]; then order="before after"; else order="after before"; fi
+            for build in $order; do
+              if [ "$build" = before ]; then bin="$BEFORE_BIN"; else bin="$AFTER_BIN"; fi
+              AGENT_BRIDGE_BIN="$bin" node scripts/runtime-qualification.mjs --scenarios S-11 --loads 100000 \
+                --kinds ascii --cycles 0 --out "measurements/s11-$build-$pair.json" > "measurements/s11-$build-$pair.log" 2>&1
+              echo "S11 build=$build pair=$pair exit=$?" | tee -a measurements/s11-exits.txt
+              grep -E "^(PASS|FAIL) S-11" "measurements/s11-$build-$pair.log" || true
+            done
+          done
+      - name: S-11 with every Git process counted
+        run: |
+          set -uo pipefail
+          real_git="$(command -v git)"
+          if [ "${{ runner.os }}" = "Windows" ]; then real_git="$(cygpath -w "$real_git")"; fi
+          counted="$RUNNER_TEMP/counted-git"
+          if [ "${{ runner.os }}" = "Windows" ]; then counted="$(cygpath -u "$RUNNER_TEMP")/counted-git"; fi
+          mkdir -p "$counted"
+          cp "$FIXTURE_BIN" "$counted/git$EXE_SUFFIX"
+          for pair in 1 2 3; do
+            for build in before after; do
+              if [ "$build" = before ]; then bin="$BEFORE_BIN"; else bin="$AFTER_BIN"; fi
+              log="$RUNNER_TEMP/git-$build-$pair.log"
+              rm -f "$log"
+              if [ "${{ runner.os }}" = "Windows" ]; then log_arg="$(cygpath -w "$log")"; else log_arg="$log"; fi
+              PATH="$counted:$PATH" AGENT_BRIDGE_REAL_GIT="$real_git" AGENT_BRIDGE_GIT_COUNT="$log_arg" \
+                AGENT_BRIDGE_BIN="$bin" node scripts/runtime-qualification.mjs --scenarios S-11 --loads 100000 \
+                --kinds ascii --cycles 0 --out "measurements/s11-counted-$build-$pair.json" \
+                > "measurements/s11-counted-$build-$pair.log" 2>&1
+              echo "S11-COUNTED build=$build pair=$pair exit=$?" | tee -a measurements/s11-exits.txt
+              grep -E "^(PASS|FAIL) S-11" "measurements/s11-counted-$build-$pair.log" || true
+            done
+          done
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
