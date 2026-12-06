@@ -4,6 +4,38 @@ All notable changes to Agent Bridge are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-06
+
+Git Integration. Give each agent its own Git working tree and branch, see what every working tree changed, and keep sessions, branches and folders consistent, without Agent Bridge ever committing, merging, pushing or deleting your work. Git 2.36 or later is needed for working trees; Agent Bridge uses the Git already installed and never downloads it. The database moves to schema 3 at the first start, after a backup; updating from v0.2.x keeps all data. See [docs/git-integration.md](docs/git-integration.md), [docs/migration-v0.3.0.md](docs/migration-v0.3.0.md) and the [audit](docs/v0.3.0-audit.md).
+
+### Added
+
+- **Working trees.** Create a working tree from a new branch, an existing branch or a commit (`git worktree add`), import one that already exists, switch its branch, locate it again after it moved, forget it, or remove one Agent Bridge created. Each working tree is *imported* (Agent Bridge never deletes it) or *managed* (created by Agent Bridge). New working trees go next to the repository in `<repository>.worktrees/<branch>`, or in a folder chosen in **Settings → Git**. Destinations inside `.git`, another working tree, a system folder or Agent Bridge's own folders, or a folder that is not empty, are refused. See [docs/worktrees.md](docs/worktrees.md).
+- **Safe removal.** A managed working tree is removed with `git worktree remove`, never `--force`, and only when no session runs in it and it has no staged, unstaged, untracked or ignored files, conflicts, unreachable commits, initialised submodules or operation in progress. The dialog lists every blocker, **Check again** re-reads them, and the request carries the path and `HEAD` you confirmed. The branch and its commits are always kept.
+- **Sessions in working trees.** A session starts in the working tree you choose and records it; the sidebar groups a project's sessions under their working tree, with its branch, and a stopped session can be restarted in another working tree. A working tree with a running session cannot be removed or switched.
+- **Git panel** (`Ctrl+Alt+G`): the changes of the chosen working tree (staged, unstaged, untracked, conflicts, with line counts), unified and side-by-side diffs, branches and tags with the working tree each branch is checked out in, branch creation, history with paging that does not drift, commit details, and comparisons of two references from their common ancestor or directly. Thirteen Git commands in the command palette. See [docs/git-integration.md](docs/git-integration.md).
+- **Keeping up with agents.** A session that writes files and goes quiet refreshes its working tree's status; Git's own files (`HEAD`, the index, references, the working tree list, merge and rebase markers) are watched for the working trees in use; the panel also refreshes every 30 seconds while visible, when the window comes back to the foreground and on demand. Events are coalesced, and a failing read backs off.
+- **Operations, locks and recovery.** Creating, removing and switching are recorded operations with their own id (a repeated request with the same `operation_id` is not run twice), run under a repository lock and a working tree lock, and announced on the event stream. After a crash, an interrupted creation or removal is recognised from what Git reports; nothing is deleted, pruned, repaired or forced. See [docs/git-operations.md](docs/git-operations.md).
+- REST routes for working trees, status, diffs, history, branches, commits, comparisons and operations, and the events `repository_updated`, `worktree_created`, `worktree_updated`, `worktree_removed`, `git_status_changed`, `git_operation_started`, `git_operation_finished` and `git_operation_failed`. `GET /api/v1/status` and `agent-bridge status` say whether Git supports working trees.
+- `scripts/git-qualification.mjs`: paths with spaces, accents, CJK and decomposed Unicode, long paths, letter case, junctions and symbolic links, and timings on a 20,000-file repository, run on the five targets by the Runtime qualification workflow with the Git crate and daemon tests. Runtime scenario S-11 reads Git while a terminal prints heavily.
+- `scripts/real-agents.mjs --worktrees --isolated` runs each real agent in its own working tree with a configuration folder of its own.
+
+### Changed
+
+- The database moves to schema 3 (repositories, working trees, Git operations, and the repository and working tree of projects and sessions), after a copy named `agent-bridge.db.schema-2.<time>.backup`. At every start, projects are linked to their repository and home working tree, and sessions to the working tree they ran in; nothing on disk changes.
+- Git reads run with optional locks off, so they never rewrite the index of a repository an agent is using, without the environment variables that redirect Git, and with external diff, `textconv` and `core.fsmonitor` disabled. See [docs/security.md](docs/security.md#git).
+- The Runtime qualification workflow compares performance with v0.2.3, and the installer tests update from v0.2.3 and v0.2.2, check the migration at the first start, and check that v0.2.3 refuses an upgraded database without changing it.
+
+### Known limitations
+
+- Agent Bridge does not watch every file of a working tree. A change made outside Agent Bridge by a program that prints nothing in one of its sessions appears within 30 seconds while the page is visible, when the window comes back to the foreground, or on Refresh.
+- Git runs the repository's hooks (`post-checkout`) when a working tree is created or switched, as it would in a terminal.
+- On Windows, removing a working tree whose folder another program keeps open deletes its files and its Git registration but not the folder; the operation reports `removal_incomplete` and the working tree can be forgotten once the folder is deleted.
+- On exFAT, FAT32 and some network drives, Git refuses repositories as owned by someone else until they are added to `safe.directory`; Agent Bridge reports them as unsafe and never changes that setting.
+- Agent Bridge does not commit, stage, merge, rebase, fetch, pull, push, stash or delete branches; use Git or your agent for those.
+- Real agents (Codex, Claude Code, OpenCode) were run in working trees on Windows only, at their first-run screen; Gemini CLI was not installed on the test machine.
+- The limitations of v0.2.3 remain, among them lines missing from the scrollback after resizing during heavy output on Windows (ConPTY).
+
 ## [0.2.3] - 2026-12-05
 
 Runtime Reliability. Session activity now stays consistent between the API and the event stream, terminals no longer overload the processor when the browser draws WebGL in software, and the runtime can report its own progress. The database is unchanged; updating from v0.2.1 or v0.2.2 keeps all data. See [docs/runtime-qualification.md](docs/runtime-qualification.md) and the [audit](docs/v0.2.3-audit.md).
@@ -142,7 +174,8 @@ First release.
 - Documentation: architecture, agent profiles, session lifecycle, terminal protocol and REST API, security, platform support, testing and performance.
 - Test suites: Rust unit and integration tests, web unit tests, Playwright end-to-end tests in Chromium and Firefox, terminal fidelity checks against recordings of real programs, a real-agent check and performance measurements.
 
-[Unreleased]: https://github.com/OmegaMc1331/agent-bridge/compare/v0.2.3...HEAD
+[Unreleased]: https://github.com/OmegaMc1331/agent-bridge/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/OmegaMc1331/agent-bridge/releases/tag/v0.3.0
 [0.2.3]: https://github.com/OmegaMc1331/agent-bridge/releases/tag/v0.2.3
 [0.2.2]: https://github.com/OmegaMc1331/agent-bridge/releases/tag/v0.2.2
 [0.2.1]: https://github.com/OmegaMc1331/agent-bridge/releases/tag/v0.2.1
