@@ -253,7 +253,11 @@ function SessionTable({ rows }: { rows: SupervisionRow[] }) {
               <td className="max-w-56 px-3 py-1.5">
                 <span className="flex items-center gap-1.5">
                   {row.unread ? (
-                    <span className="size-1.5 shrink-0 rounded-full bg-info" aria-label="Unread output" />
+                    <span
+                      className="size-1.5 shrink-0 rounded-full bg-info"
+                      role="img"
+                      aria-label="Unread output"
+                    />
                   ) : null}
                   <span className="truncate font-medium text-ink">{row.name}</span>
                 </span>
@@ -470,7 +474,7 @@ function Detail({ row }: { row: SupervisionRow }) {
         <div className="min-w-0">
           <h2 className="truncate text-sm font-semibold text-ink">{row.name}</h2>
           <p className="text-[11px] text-ink-faint">
-            {row.execution ? `${row.execution.profile_name} · ${row.execution.program}` : "Never started"}
+            {row.execution ? `${row.execution.profile_name} · ${row.execution.program}` : "No run recorded"}
           </p>
         </div>
         <IconButton label="Close the details" onClick={() => select(null)}>
@@ -503,7 +507,9 @@ function Detail({ row }: { row: SupervisionRow }) {
         <dt className="text-ink-faint">Resources</dt>
         <dd className="text-ink-muted">
           {READING_LABELS[row.resources.reading]}
-          {row.resources.processes !== null ? ` · ${row.resources.processes} processes` : ""}
+          {row.resources.processes !== null
+            ? ` · ${row.resources.processes} ${row.resources.processes === 1 ? "process" : "processes"}`
+            : ""}
         </dd>
       </dl>
       {row.resources.reason ? (
