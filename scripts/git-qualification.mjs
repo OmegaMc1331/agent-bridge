@@ -373,7 +373,8 @@ function fastImport(path) {
     );
     stream.push(`data ${Buffer.byteLength(message)}`, message);
     if (from) stream.push(`from :${from}`);
-    stream.push(...changes, "");
+    for (const line of changes) stream.push(line);
+    stream.push("");
   };
   const file = (index) => `src/part-${index % 100}/file-${index}.txt`;
   const inline = (path, text) => [`M 100644 inline ${path}`, `data ${Buffer.byteLength(text)}`, text];
@@ -553,6 +554,9 @@ async function readOnlyParent() {
     if (tracked.worktrees.length !== 1) problems.push("the failure left a tracked working tree");
     const branches = git(project.path, ["branch", "--list", "feature/locked"]).trim();
     metrics.branchLeft = branches.length > 0;
+    if (metrics.branchLeft) problems.push("the failed creation left the branch feature/locked");
+    if (created.refused?.code !== "unsafe_destination")
+      problems.push("the folder was not refused before Git ran");
   } finally {
     chmodSync(locked, 0o755);
   }

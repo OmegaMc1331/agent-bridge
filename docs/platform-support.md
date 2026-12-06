@@ -62,7 +62,7 @@ The Git qualification ([testing.md](testing.md#git-integration)) ran on the five
 | Folder names in decomposed Unicode (NFD) | Kept as written | Kept as written | Either form finds the folder |
 | A destination longer than the usual limit | 305 characters: Git fails (`could not create leading directories`) and nothing is left behind; Git's `core.longpaths` and Windows long path support are not turned on by Agent Bridge | 1,105 characters: works | 1,123 characters: refused before Git runs (`unsafe_destination`), nothing created |
 | A repository reached through a link | Junction: works; paths are shown resolved | Symbolic link: works, paths resolved | Symbolic link: works, paths resolved (`/private/var/…`) |
-| A destination in a folder you cannot write to | Not tested (ACLs) | Fails cleanly, nothing left behind | Fails cleanly, nothing left behind |
+| A destination in a folder you cannot write to | Not checked in advance (ACLs) and not tested | Refused before Git runs (`unsafe_destination`), nothing created | Refused before Git runs (`unsafe_destination`), nothing created |
 
 Timings on a repository of 20,000 files and 5,300 commits with 700 changed files (medians of five, release build, hosted runners):
 

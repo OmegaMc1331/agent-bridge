@@ -35,6 +35,8 @@ pub enum DestinationError {
     ExistingWorktree(PathBuf),
     #[error("{0} cannot be read: {1}")]
     Unreadable(PathBuf, String),
+    #[error("you cannot create folders in {0}")]
+    NotWritable(PathBuf),
 }
 
 pub fn same_directory(left: &Path, right: &Path) -> bool {
@@ -126,7 +128,25 @@ pub fn check_destination(
     if is_system_directory(&resolved, protected.home_dir.as_deref()) {
         return Err(DestinationError::SystemDirectory(resolved));
     }
+    if let Some(existing) = resolved.ancestors().find(|ancestor| ancestor.is_dir())
+        && !writable(existing)
+    {
+        return Err(DestinationError::NotWritable(existing.to_path_buf()));
+    }
     Ok(resolved)
+}
+
+#[cfg(unix)]
+fn writable(path: &Path) -> bool {
+    use std::os::unix::ffi::OsStrExt;
+    std::ffi::CString::new(path.as_os_str().as_bytes()).map_or(true, |path| unsafe {
+        libc::access(path.as_ptr(), libc::W_OK | libc::X_OK) == 0
+    })
+}
+
+#[cfg(not(unix))]
+fn writable(_: &Path) -> bool {
+    true
 }
 
 fn resolve_existing_prefix(path: &Path) -> Result<PathBuf, DestinationError> {
@@ -336,6 +356,25 @@ mod tests {
             check_destination(&filesystem_root, &none),
             Err(DestinationError::SystemDirectory(_) | DestinationError::NotEmpty(_))
         ));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn folders_the_user_cannot_write_to_are_refused() {
+        use std::os::unix::fs::PermissionsExt;
+        if unsafe { libc::geteuid() } == 0 {
+            return;
+        }
+        let temp = tempfile::tempdir().unwrap();
+        let root = dunce::canonicalize(temp.path()).unwrap();
+        let locked = root.join("locked");
+        std::fs::create_dir(&locked).unwrap();
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o555)).unwrap();
+        let none = protected(Path::new("/nowhere"));
+        let refused = check_destination(&locked.join("a").join("tree"), &none);
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert_eq!(refused, Err(DestinationError::NotWritable(locked.clone())));
+        assert!(check_destination(&locked.join("tree"), &none).is_ok());
     }
 
     #[cfg(unix)]

@@ -38,6 +38,7 @@ A destination is refused when it:
 - is not absolute, contains `.` or `..`, or characters a path cannot hold;
 - exists and is not an empty folder, or is a file;
 - is inside a `.git` folder, is already a working tree of the repository, or is inside Agent Bridge's data or install folder;
+- is in a folder you cannot create folders in (Linux and macOS; on Windows, where permissions are ACLs, Git reports it when it tries);
 - is a system folder (`/`, `/etc`, `/usr`, `C:\Windows`, `C:\Program Files`, your home folder itself, …).
 
 Creating a working tree runs the repository's `post-checkout` hook, as `git worktree add` does in a terminal.
