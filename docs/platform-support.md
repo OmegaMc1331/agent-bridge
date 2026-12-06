@@ -8,11 +8,11 @@ Agent Bridge is one native binary per platform. It needs a modern browser and, f
 |---|---|---|
 | Windows 10 1809+ / 11, x64 | `x86_64-pc-windows-msvc` | Every suite on a developer machine (Windows 11, build 26200): Rust, web unit, end-to-end in Edge and Firefox, fidelity, real agents, performance. In CI (`windows-latest`): Rust tests, clippy, end-to-end in Chromium and Firefox, release build with a start-up test. |
 | Linux, x64 | `x86_64-unknown-linux-gnu` | In CI (`ubuntu-latest`): Rust tests, clippy, formatting, minimum Rust version, end-to-end in Chromium and Firefox, terminal fidelity, release build with a start-up test in a stripped environment. The published binary is built on Ubuntu 22.04 and needs glibc 2.35 or newer. |
-| Linux, arm64 | `aarch64-unknown-linux-gnu` | Built and start-up tested natively on arm64 runners: Ubuntu 22.04 by the release workflow, Ubuntu 24.04 in CI. The runtime qualification and the performance comparison run natively on `ubuntu-24.04-arm`. The Rust and end-to-end suites do not run on arm64. |
+| Linux, arm64 | `aarch64-unknown-linux-gnu` | Built and start-up tested natively on arm64 runners: Ubuntu 22.04 by the release workflow, Ubuntu 24.04 in CI. The runtime qualification and the performance comparison run natively on `ubuntu-24.04-arm`. The Rust and end-to-end suites do not run on arm64, except the Git crate's tests, the daemon's working tree tests and the Git qualification, which run natively there. |
 | macOS 11+, Apple silicon | `aarch64-apple-darwin` | In CI (`macos-latest`): Rust tests, clippy, end-to-end in Chromium and Firefox, release build with a start-up test in a stripped environment. |
-| macOS 11+, Intel | `x86_64-apple-darwin` | Cross-compiled on Apple silicon by the release workflow, then run natively on an Intel Mac runner (`macos-15-intel`, checked to be an x86-64 processor without Rosetta): start-up test and installer tests before publication, public command after it. CI also builds it natively on that runner and runs the installer tests; the runtime qualification and the performance comparison run there natively. The Rust and end-to-end suites do not run on Intel. |
+| macOS 11+, Intel | `x86_64-apple-darwin` | Cross-compiled on Apple silicon by the release workflow, then run natively on an Intel Mac runner (`macos-15-intel`, checked to be an x86-64 processor without Rosetta): start-up test and installer tests before publication, public command after it. CI also builds it natively on that runner and runs the installer tests; the runtime qualification and the performance comparison run there natively. The Rust and end-to-end suites do not run on Intel, except the Git crate's tests, the daemon's working tree tests and the Git qualification, which run natively there. |
 
-The runtime qualification ([runtime-qualification.md](runtime-qualification.md)) runs the terminal scenarios S-01 to S-10 and the performance comparison natively on all five targets, and the browser reload scenarios on Windows, Linux x64 and macOS Apple silicon.
+The runtime qualification ([runtime-qualification.md](runtime-qualification.md)) runs the terminal scenarios S-01 to S-11, the Git tests and the Git qualification, and the performance comparison (with and without an agent using Git) natively on all five targets, and the browser reload scenarios on Windows, Linux x64 and macOS Apple silicon.
 
 A start-up test runs the binary's `--version`, `start`, `status`, a request for the health endpoint and the interface, and `stop`. It prints the binary's shared libraries, which are only system libraries. On Linux and macOS it runs with `PATH=/usr/bin:/bin` and an otherwise empty environment, where neither Rust nor Node.js is available. It also runs `agent-bridge` without a command. On Windows and macOS (in CI, or with `AGENT_BRIDGE_SMOKE_BROWSER=1`) the system opens the runner's default browser, and the test waits until that browser has loaded the interface and signed in with the one-time link. On Linux, where CI has no desktop, a stand-in `xdg-open` records what it was asked to open and the test checks that it received a sign-in link; with no opener on `PATH`, it checks that the link is printed instead.
 
@@ -22,11 +22,11 @@ The one-command installers ([installation](installation.md)) choose the archive 
 
 | Platform | Installer | How it is tested |
 |---|---|---|
-| Windows x64 | `install.ps1` | Run on a developer machine (Windows 11, Windows PowerShell 5.1) and in CI on `windows-latest` with Windows PowerShell 5.1 and PowerShell 7, against stand-in releases and the real v0.2.1, v0.2.2 and candidate binaries, including `Ctrl+C` and forced termination at each step. `install.sh` also runs there under Git Bash, with Linux simulated. |
+| Windows x64 | `install.ps1` | Run on a developer machine (Windows 11, Windows PowerShell 5.1) and in CI on `windows-latest` with Windows PowerShell 5.1 and PowerShell 7, against stand-in releases and the real v0.2.2, v0.2.3 and candidate binaries, including `Ctrl+C` and forced termination at each step. `install.sh` also runs there under Git Bash, with Linux simulated. |
 | Linux x64 | `install.sh` | In CI on `ubuntu-latest` with dash, bash, ksh, BusyBox `sh` and zsh in `sh` mode, including signals at each step and a full small file system; before publication on `ubuntu-22.04` with the archives being released; after publication with the public command. |
 | Linux arm64 | `install.sh` | In CI on `ubuntu-24.04-arm`, before publication on `ubuntu-22.04-arm` with the archives being released, after publication with the public command on `ubuntu-24.04-arm`. |
 | macOS, Apple silicon | `install.sh` | In CI on `macos-latest` with `/bin/sh`, bash, dash, ksh and zsh in `sh` mode, and with `/bin/sh` running under Rosetta (which must still choose the Apple silicon archive); before and after publication as above. |
-| macOS, Intel | `install.sh` | In CI and before publication on `macos-15-intel`, natively, with the Intel candidate and the real v0.2.1 and v0.2.2 Intel binaries; after publication with the public command. |
+| macOS, Intel | `install.sh` | In CI and before publication on `macos-15-intel`, natively, with the Intel candidate and the real v0.2.2 and v0.2.3 Intel binaries; after publication with the public command. |
 
 Every installer suite (`tests/installers/*.test.mjs`) runs on each of these; see [testing](testing.md#installers).
 
@@ -51,7 +51,33 @@ Shortcuts use `Ctrl` on Windows and Linux and `Cmd` on macOS. A browser can keep
 
 ## Git
 
-`git` on `PATH`, preferably 2.35.2 or newer, which refuses repositories owned by other users. Without Git, Agent Bridge still starts and runs sessions in existing folders it already knows, and the interface explains that importing and cloning need Git.
+`git` on `PATH`, 2.36 or newer for working trees and the Git panel (2.35.2 or newer refuses repositories owned by other users). Agent Bridge uses the Git it finds and never downloads, bundles or updates one. With an older Git, projects, branches shown in the sidebar and sessions work as in v0.2.x, the Git features say which version they need, and `agent-bridge status` says so too. Without Git, Agent Bridge still starts and runs sessions in existing folders it already knows, and the interface explains that importing and cloning need Git.
+
+The Git qualification ([testing.md](testing.md#git-integration)) ran on the five targets with the Git each runner provides: 2.56.1 on Linux x64 and ARM64, Windows and macOS Apple silicon, 2.55.0 on macOS Intel. What differs between them:
+
+| | Windows | Linux | macOS |
+|---|---|---|---|
+| Letter case of paths | Insensitive: the same folder spelled differently is recognised as already tracked | Sensitive: another spelling is another folder | Insensitive (APFS default), as Windows |
+| Branches differing only in case (`Feature/Case` next to `feature/case`) | Refused by Git (`branch_exists`) | Both exist | Refused by Git (`branch_exists`) |
+| Folder names in decomposed Unicode (NFD) | Kept as written | Kept as written | Either form finds the folder |
+| A destination longer than the usual limit | 305 characters: Git fails (`could not create leading directories`) and nothing is left behind; Git's `core.longpaths` and Windows long path support are not turned on by Agent Bridge | 1,105 characters: works | 1,123 characters: refused before Git runs (`unsafe_destination`), nothing created |
+| A repository reached through a link | Junction: works; paths are shown resolved | Symbolic link: works, paths resolved | Symbolic link: works, paths resolved (`/private/var/…`) |
+| A destination in a folder you cannot write to | Not tested (ACLs) | Fails cleanly, nothing left behind | Fails cleanly, nothing left behind |
+
+Timings on a repository of 20,000 files and 5,300 commits with 700 changed files (medians of five, release build, hosted runners):
+
+| Operation | Linux x64 | Linux ARM64 | Windows | macOS Apple silicon | macOS Intel |
+|---|---|---|---|---|---|
+| Status | 92 ms | 105 ms | 248 ms | 111 ms | 122 ms |
+| Diff of one file | 6 ms | 5 ms | 33 ms | 12 ms | 20 ms |
+| History, first page of 100 | 81 ms | 98 ms | 138 ms | 91 ms | 119 ms |
+| History, 100 commits from 4,000 deep | 96 ms | 109 ms | 183 ms | 115 ms | 142 ms |
+| Branches | 4 ms | 3 ms | 50 ms | 13 ms | 20 ms |
+| Compare from the common ancestor | 15 ms | 11 ms | 141 ms | 39 ms | 56 ms |
+| Create a working tree (checks out 20,000 files) | 0.8 s | 0.4 s | 10.5 s | 4.0 s | 5.6 s |
+| Remove a working tree | 0.9 s | 0.5 s | 5.0 s | 1.5 s | 4.4 s |
+
+On Windows, removing a working tree whose folder another program has open as its current folder deletes the files and the registration but not the folder; see [worktrees.md](worktrees.md#removing-a-managed-working-tree).
 
 ## Windows
 

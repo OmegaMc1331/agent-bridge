@@ -13,7 +13,7 @@ Every test in this repository runs real code against real processes: real pseudo
 | Installers | 40 Node tests run against `install.sh` with several shells and against `install.ps1` with Windows PowerShell 5.1 and PowerShell 7 | `node --test tests/installers/installers.test.mjs`, CI on Windows, Linux and macOS, and the release workflow before publishing |
 | Real agents | Codex, Claude Code, OpenCode, Gemini CLI | `node scripts/real-agents.mjs`, on demand |
 | Runtime qualification | terminal scenarios S-01 to S-11 from 1,000 to 1,000,000 lines (S-11 reads Git during heavy output), session cycles, repeated activity, reload and resize tests | `node scripts/runtime-qualification.mjs` and the Runtime qualification workflow, on demand ([details](runtime-qualification.md)) |
-| Git qualification | paths with spaces, accents, CJK and decomposed Unicode, long paths, letter case, links and junctions, timings on a 20,000-file, 5,300-commit repository | `node scripts/git-qualification.mjs` and the Git job of the Runtime qualification workflow on the five targets ([details](#git-integration)) |
+| Git qualification | paths with spaces, accents, CJK and decomposed Unicode, long paths, letter case, links and junctions, read-only folders, timings on a 20,000-file, 5,300-commit repository | `node scripts/git-qualification.mjs` and the Git job of the Runtime qualification workflow on the five targets ([details](#git-integration)) |
 | Performance | latency, throughput, memory, CPU, reconnection, snapshots, slow clients, clean-up | `node scripts/measure.mjs`, on demand, and against the previous release in the Runtime qualification workflow |
 | Workspace performance | tab switches, layout changes, group cycles, reload, frontend memory, scrollback cost | `node scripts/workspace-measure.mjs`, on demand |
 
@@ -131,8 +131,11 @@ Git is tested against the real `git` of each runner, in temporary repositories, 
 | Q-03 | Letter case: importing the same folder spelled differently is refused as already tracked on case-insensitive file systems; a branch differing only in case is created or refused as Git decides, and a refusal changes no reference. |
 | Q-04 | A repository reached through a junction (Windows) or a symbolic link: creation, a session in the working tree, removal, nothing lost in the main working tree. |
 | Q-05 | A repository of 20,000 files and 5,000 commits plus 300 on a branch, with 500 modified and 200 untracked files: listing working trees, status, one diff, the first history page and one 4,000 commits deep, branches, a comparison, commit details, creating and removing a working tree, timed, with the results checked against what was written. |
+| Q-06 | A new working tree inside a folder the user cannot write to (Linux and macOS): the creation fails, and no folder, Git registration or tracked working tree is left behind. |
 
-Locally on Windows 11 (debug build, 5,000 files and 1,250 commits) all five passed with Git 2.55; results for the five targets are in [the v0.3.0 audit](v0.3.0-audit.md).
+On macOS, the workflow runs the daemon's working tree tests and the Git qualification a second time with only the system folders on `PATH`, so with the Git that comes with Apple's command line tools (`/usr/bin/git`) rather than the runner's Homebrew Git.
+
+Locally on Windows 11 (debug build, 5,000 files and 1,250 commits) Q-01 to Q-05 passed with Git 2.55. Results for the five targets are in [platform-support.md](platform-support.md#git) and the [v0.3.0 audit](v0.3.0-audit.md).
 
 ## Terminal fidelity
 
@@ -321,6 +324,8 @@ Two scripts measure release builds with a temporary data directory, using the te
 - **restoration**: a client attached after a fifth of a 100,000-line burst, time until it shows the end, five times;
 - **churn**: 50 cycles of create, attach, stop and delete, with memory before and after and any processes left behind;
 - **shutdown**: `agent-bridge stop` with 10 running sessions.
+
+With `--git-load`, `scripts/git-load.mjs` runs beside the measurements as an agent working in the sessions' repository would: it adds 2,000 files, then every 250 ms edits one, runs `git status`, and every fourth step commits. When the daemon has a Git API, it also follows Git events and reads the working tree status as the Git panel does (on each event, at start and every 30 seconds). The summary of what it did is recorded as `gitLoad`.
 
 `scripts/workspace-measure.mjs` drives the interface in a real browser (Edge, with xterm.js's DOM renderer):
 
