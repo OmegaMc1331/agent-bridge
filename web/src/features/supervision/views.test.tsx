@@ -293,6 +293,18 @@ describe("notifications", () => {
     expect(notify).toHaveBeenCalledWith("Builder exited: Exited with code 3", "error");
     expect(useSupervision.getState().unread).toBe(1);
   });
+
+  it("announces a notification that a list read brought before its own message", () => {
+    const notify = vi.spyOn(useApp.getState(), "notify");
+    vi.spyOn(document, "hasFocus").mockReturnValue(true);
+    // The center was open: a reload after another change already listed it.
+    useSupervision.setState({ notifications: [notification("n-10")], unread: 1 });
+    notificationArrived(notification("n-10"));
+    notificationArrived(notification("n-10"));
+    expect(notify).toHaveBeenCalledOnce();
+    expect(useSupervision.getState().notifications).toHaveLength(1);
+    expect(useSupervision.getState().unread).toBe(1);
+  });
 });
 
 describe("supervision settings", () => {

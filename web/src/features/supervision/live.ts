@@ -9,12 +9,23 @@ export function startSupervision(): void {
   void useSupervision.getState().loadNotifications();
 }
 
+// Ids this tab has announced. A list read while the center is open can bring a
+// notification before its own message arrives, so being in the list does not
+// mean it was announced.
+const announced = new Set<string>();
+const ANNOUNCED_KEPT = 500;
+
 // Every tab receives each notification once from the daemon. A toast shows it
 // in a tab that is in view; a desktop notification, from one tab only, when
 // none is.
 export function notificationArrived(notification: AppNotification): void {
-  if (!useSupervision.getState().notificationCreated(notification)) return;
-  if (notification.read_at !== null) return;
+  useSupervision.getState().notificationCreated(notification);
+  if (announced.has(notification.id) || notification.read_at !== null) return;
+  announced.add(notification.id);
+  if (announced.size > ANNOUNCED_KEPT) {
+    const oldest = announced.values().next().value;
+    if (oldest !== undefined) announced.delete(oldest);
+  }
   const inView = document.visibilityState === "visible" && document.hasFocus();
   const shown = showDesktop(notification, {
     enabled: useApp.getState().preferences.supervision.desktop_notifications,
