@@ -240,6 +240,15 @@ test(
     ok(downgraded);
     assert.match(downgraded.output, /database upgrades only go forward/);
     assert.equal((await cli(box, binary, ["--version"])).stdout.trim(), `agent-bridge ${previous.version}`);
+    const upgraded = persistent(box)["agent-bridge.db"];
+    const refusedStart = await cli(box, binary, ["start", "--port", String(await freePort())]);
+    assert.notEqual(refusedStart.code, 0, refusedStart.output);
+    assert.match(refusedStart.output, /schema version 3/);
+    assert.equal(
+      persistent(box)["agent-bridge.db"],
+      upgraded,
+      "the older version left the upgraded database alone",
+    );
 
     ok(await installWith(box));
     const data = persistent(box);
