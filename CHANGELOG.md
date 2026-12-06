@@ -36,6 +36,7 @@ Git Integration. Give each agent its own Git working tree and branch, see what e
 - Git runs the repository's hooks (`post-checkout`) when a working tree is created or switched, as it would in a terminal.
 - On Windows, removing a working tree whose folder another program keeps open deletes its files and its Git registration but not the folder; the operation reports `removal_incomplete` and the working tree can be forgotten once the folder is deleted.
 - On exFAT, FAT32 and some network drives, Git refuses repositories as owned by someone else until they are added to `safe.directory`; Agent Bridge reports them as unsafe and never changes that setting.
+- On Windows, where a folder's permissions are not checked in advance, creating a working tree with a new branch in a folder you cannot write to fails after Git created the branch; the branch stays, and Agent Bridge does not delete it.
 - Agent Bridge does not commit, stage, merge, rebase, fetch, pull, push, stash or delete branches; use Git or your agent for those.
 - Real agents (Codex, Claude Code, OpenCode) were run in working trees on Windows only, at their first-run screen; Gemini CLI was not installed on the test machine.
 - The limitations of v0.2.3 remain, among them lines missing from the scrollback after resizing during heavy output on Windows (ConPTY).
