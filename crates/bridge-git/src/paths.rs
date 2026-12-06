@@ -144,7 +144,32 @@ fn writable(path: &Path) -> bool {
     })
 }
 
-#[cfg(not(unix))]
+// Windows grants folder access through ACLs, inherited and possibly denied by
+// group, which no single query answers the way the file system will. Creating
+// the first folder Git would create, then removing it, asks the file system
+// itself, before Git creates a branch for a working tree it cannot write.
+#[cfg(windows)]
+fn writable(path: &Path) -> bool {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static PROBES: AtomicU64 = AtomicU64::new(0);
+    let probe = path.join(format!(
+        ".agent-bridge-write-check-{}-{}",
+        std::process::id(),
+        PROBES.fetch_add(1, Ordering::Relaxed)
+    ));
+    match std::fs::create_dir(&probe) {
+        Ok(()) => {
+            let _ = std::fs::remove_dir(&probe);
+            true
+        }
+        Err(error) => !matches!(
+            error.kind(),
+            std::io::ErrorKind::PermissionDenied | std::io::ErrorKind::ReadOnlyFilesystem
+        ),
+    }
+}
+
+#[cfg(not(any(unix, windows)))]
 fn writable(_: &Path) -> bool {
     true
 }
@@ -375,6 +400,34 @@ mod tests {
         std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755)).unwrap();
         assert_eq!(refused, Err(DestinationError::NotWritable(locked.clone())));
         assert!(check_destination(&locked.join("tree"), &none).is_ok());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn folders_the_user_cannot_write_to_are_refused() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = dunce::canonicalize(temp.path()).unwrap();
+        let locked = root.join("locked");
+        std::fs::create_dir(&locked).unwrap();
+        let icacls = |args: &[&str]| {
+            let status = std::process::Command::new("icacls")
+                .arg(&locked)
+                .args(args)
+                .stdout(std::process::Stdio::null())
+                .status()
+                .unwrap();
+            assert!(status.success(), "icacls {args:?}");
+        };
+        // Everyone (S-1-1-0) may not add files or folders in it.
+        icacls(&["/deny", "*S-1-1-0:(WD,AD)"]);
+        let none = protected(Path::new("C:\nowhere"));
+        let refused = check_destination(&locked.join("a").join("tree"), &none);
+        let inside = std::fs::read_dir(&locked).map(|entries| entries.count());
+        icacls(&["/remove:d", "*S-1-1-0"]);
+        assert_eq!(refused, Err(DestinationError::NotWritable(locked.clone())));
+        assert_eq!(inside.unwrap(), 0, "the check leaves nothing behind");
+        assert!(check_destination(&locked.join("tree"), &none).is_ok());
+        assert_eq!(std::fs::read_dir(&locked).unwrap().count(), 0);
     }
 
     #[cfg(unix)]

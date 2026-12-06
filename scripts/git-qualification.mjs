@@ -32,6 +32,7 @@ const { values: options } = parseArgs({
     ahead: { type: "string", default: "300" },
     repeats: { type: "string", default: "5" },
     profile: { type: "string", default: "release" },
+    only: { type: "string" },
     out: { type: "string" },
   },
 });
@@ -525,15 +526,24 @@ async function largeRepository() {
 async function readOnlyParent() {
   const id = "Q-06";
   const name = "a destination inside a folder the user cannot write to";
-  if (windows)
-    return { id, name, problems: [], metrics: {}, skipped: "folder permissions are ACLs on Windows" };
   const problems = [];
   const project = await harness.api("POST", "/api/v1/projects", {
     path: repository(join(harness.home, "permissions")),
   });
   const locked = join(harness.home, "locked-parent");
   mkdirSync(locked);
-  chmodSync(locked, 0o555);
+  // On Windows, Everyone (S-1-1-0) may not add files or folders in it.
+  const lock = (on) =>
+    windows
+      ? execFileSync(
+          "icacls",
+          [locked, ...(on ? ["/deny", "*S-1-1-0:(WD,AD)"] : ["/remove:d", "*S-1-1-0"])],
+          {
+            stdio: "ignore",
+          },
+        )
+      : chmodSync(locked, on ? 0o555 : 0o755);
+  lock(true);
   const destination = join(locked, "tree");
   const metrics = {};
   try {
@@ -558,7 +568,7 @@ async function readOnlyParent() {
     if (created.refused?.code !== "unsafe_destination")
       problems.push("the folder was not refused before Git ran");
   } finally {
-    chmodSync(locked, 0o755);
+    lock(false);
   }
   return { id, name, problems, metrics };
 }
@@ -764,7 +774,8 @@ async function main() {
   if (!status.git.worktrees) throw new Error(`Git ${status.git.version} does not support working trees`);
   await writerProfile();
   const results = [];
-  for (const scenario of SCENARIOS) {
+  const only = options.only?.split(",").map((name) => name.trim());
+  for (const scenario of SCENARIOS.filter((item) => !only || only.includes(item.name))) {
     let result;
     try {
       result = await scenario();
