@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { execFileSync, spawnSync } from "node:child_process";
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   readFileSync,
@@ -453,10 +454,7 @@ async function largeRepository() {
   const deep = await timed(
     `history, page at ${skip}`,
     () =>
-      harness.api(
-        "GET",
-        `/api/v1/worktrees/${home.id}/history?start=${first.start}&skip=${skip}&limit=100`,
-      ),
+      harness.api("GET", `/api/v1/worktrees/${home.id}/history?start=${first.start}&skip=${skip}&limit=100`),
     timings,
   );
   if (first.commits.length !== 100 || deep.commits.length === 0) problems.push("history pages are short");
@@ -509,7 +507,52 @@ async function largeRepository() {
   };
 }
 
-const SCENARIOS = [pathsWithSpacesAndUnicode, longPath, letterCase, linkedFolders, largeRepository];
+async function readOnlyParent() {
+  const id = "Q-06";
+  const name = "a destination inside a folder the user cannot write to";
+  if (windows)
+    return { id, name, problems: [], metrics: {}, skipped: "folder permissions are ACLs on Windows" };
+  const problems = [];
+  const project = await harness.api("POST", "/api/v1/projects", {
+    path: repository(join(harness.home, "permissions")),
+  });
+  const locked = join(harness.home, "locked-parent");
+  mkdirSync(locked);
+  chmodSync(locked, 0o555);
+  const destination = join(locked, "tree");
+  const metrics = {};
+  try {
+    const created = await createWorktree(project, {
+      mode: "new_branch",
+      branch: "feature/locked",
+      path: destination,
+    });
+    metrics.outcome = created.refused?.code ?? created.operation?.state;
+    metrics.code = created.operation?.error_code ?? null;
+    if (created.operation?.state === "succeeded")
+      problems.push("a working tree was created in a read-only folder");
+    if (existsSync(destination)) problems.push("a folder was left in the read-only folder");
+    if (git(project.path, ["worktree", "list", "--porcelain"]).includes("locked-parent")) {
+      problems.push("Git lists a working tree after the failure");
+    }
+    const tracked = await harness.api("GET", `/api/v1/projects/${project.id}/worktrees`);
+    if (tracked.worktrees.length !== 1) problems.push("the failure left a tracked working tree");
+    const branches = git(project.path, ["branch", "--list", "feature/locked"]).trim();
+    metrics.branchLeft = branches.length > 0;
+  } finally {
+    chmodSync(locked, 0o755);
+  }
+  return { id, name, problems, metrics };
+}
+
+const SCENARIOS = [
+  pathsWithSpacesAndUnicode,
+  longPath,
+  letterCase,
+  linkedFolders,
+  largeRepository,
+  readOnlyParent,
+];
 
 async function main() {
   const port = await freePort();
@@ -536,7 +579,8 @@ async function main() {
       .filter(([, value]) => typeof value !== "object")
       .map(([key, value]) => `${key}=${value}`)
       .join(" ");
-    console.log(`${result.ok ? "PASS" : "FAIL"} ${result.id} ${result.name} | ${shown}`);
+    const verdict = result.skipped ? "SKIP" : result.ok ? "PASS" : "FAIL";
+    console.log(`${verdict} ${result.id} ${result.name} | ${result.skipped ?? shown}`);
     for (const problem of result.problems) console.log(`     ${problem}`);
     for (const [label, timing] of Object.entries(result.metrics.timings ?? {})) {
       console.log(`     ${label}: ${timing.p50Ms} ms (max ${timing.maxMs} ms)`);
@@ -558,7 +602,7 @@ try {
   const report = await main();
   failed = report.results.some((result) => !result.ok);
   console.log(
-    `\n${report.results.filter((result) => result.ok).length} of ${report.results.length} Git scenarios passed on ${report.machine.os} (${report.machine.arch}) with ${report.git}`,
+    `\n${report.results.filter((result) => result.ok && !result.skipped).length} of ${report.results.filter((result) => !result.skipped).length} Git scenarios passed on ${report.machine.os} (${report.machine.arch}) with ${report.git}`,
   );
   if (options.out) writeFileSync(options.out, `${JSON.stringify(report, null, 2)}\n`);
 } finally {

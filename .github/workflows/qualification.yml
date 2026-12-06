@@ -211,6 +211,17 @@ jobs:
         run: cargo build --release --locked -p agent-bridge -p bridge-fixture
       - name: Paths, links, letter case and a large repository
         run: node scripts/git-qualification.mjs --out "git-qualification-${{ matrix.os }}.json"
+      - name: The same with the Git that comes with macOS
+        if: runner.os == 'macOS' && !cancelled()
+        run: |
+          set -euo pipefail
+          node="$(command -v node)"
+          cargo="$(command -v cargo)"
+          export PATH="/usr/bin:/bin:/usr/sbin:/sbin:$(dirname "$cargo")"
+          command -v git
+          git --version
+          "$cargo" test --locked -p bridge-daemon --test daemon worktrees
+          "$node" scripts/git-qualification.mjs --out "git-qualification-${{ matrix.os }}-system-git.json"
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
