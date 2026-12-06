@@ -1,0 +1,173 @@
+{
+  "machine": {
+    "os": "Windows_NT 10.0.26100",
+    "platform": "win32",
+    "arch": "x64",
+    "cpu": "AMD EPYC 7763 64-Core Processor",
+    "cores": 4,
+    "memoryGiB": 16,
+    "node": "v24.22.3",
+    "commit": "2cdc00e"
+  },
+  "version": "0.4.0",
+  "git": "git version 2.56.1.windows.1",
+  "results": [
+    {
+      "id": "Q-01",
+      "name": "paths with spaces, accents, CJK and decomposed Unicode",
+      "problems": [],
+      "metrics": {
+        "normalizedOnDisk": false
+      },
+      "ok": true
+    },
+    {
+      "id": "Q-02",
+      "name": "a destination longer than the platform's usual limit",
+      "problems": [],
+      "metrics": {
+        "length": 305,
+        "outcome": "git_failed",
+        "message": "git failed: could not create leading directories of 'C:/Users/runneradmin/AppData/Local/Temp/agent-bridge-git-ox8vLU/long-paths/a-rather-long-folder-name/a-rather-long-folder-name/a-rather-long-folder",
+        "folderLeft": false
+      },
+      "ok": true
+    },
+    {
+      "id": "Q-03",
+      "name": "letter case of paths and branches",
+      "problems": [],
+      "metrics": {
+        "caseInsensitive": true,
+        "importStatus": 409,
+        "importCode": "worktree_tracked",
+        "otherCaseBranch": "branch_exists",
+        "branchesListedByGit": "refs/heads/feature/case"
+      },
+      "ok": true
+    },
+    {
+      "id": "Q-04",
+      "name": "a repository reached through a link",
+      "problems": [],
+      "metrics": {
+        "kind": "junction",
+        "projectPath": "C:\\Users\\runneradmin\\AppData\\Local\\Temp\\agent-bridge-git-ox8vLU\\real-parent\\linked-repo",
+        "worktreePath": "C:\\Users\\runneradmin\\AppData\\Local\\Temp\\agent-bridge-git-ox8vLU\\real-parent\\linked-repo.worktrees\\feature-linked"
+      },
+      "ok": true
+    },
+    {
+      "id": "Q-05",
+      "name": "a repository of 50000 files and 10300 commits",
+      "problems": [],
+      "metrics": {
+        "files": 50000,
+        "commits": 10000,
+        "ahead": 300,
+        "prepareMs": 31368.5,
+        "timings": {
+          "list working trees": {
+            "p50Ms": 69.3,
+            "maxMs": 71.2
+          },
+          "status": {
+            "p50Ms": 261.3,
+            "maxMs": 1276.2
+          },
+          "diff of one file": {
+            "p50Ms": 1.1,
+            "maxMs": 36.3
+          },
+          "history, first page": {
+            "p50Ms": 1.3,
+            "maxMs": 63.6
+          },
+          "history, page at 9000": {
+            "p50Ms": 24.7,
+            "maxMs": 92.2
+          },
+          "branches": {
+            "p50Ms": 1.2,
+            "maxMs": 1.4
+          },
+          "compare from the common ancestor": {
+            "p50Ms": 138.7,
+            "maxMs": 149.7
+          },
+          "commit details": {
+            "p50Ms": 78,
+            "maxMs": 80.8
+          },
+          "create a working tree": {
+            "p50Ms": 24576.2,
+            "maxMs": 24576.2
+          },
+          "remove a working tree": {
+            "p50Ms": 11740.1,
+            "maxMs": 11740.1
+          }
+        }
+      },
+      "ok": true
+    },
+    {
+      "id": "Q-06",
+      "name": "a destination inside a folder the user cannot write to",
+      "problems": [],
+      "metrics": {
+        "deniedHere": false
+      },
+      "skipped": "this account can create folders there despite its permissions",
+      "ok": true
+    },
+    {
+      "id": "Q-07",
+      "name": "1001 branches, 21 working trees and 10 sessions in one repository",
+      "problems": [],
+      "metrics": {
+        "files": 1001,
+        "branches": 1001,
+        "worktrees": 21,
+        "sessions": 10,
+        "allStatusesMs": 2087.3,
+        "gitProcessesPeak": 6,
+        "daemonRssMiB": 27,
+        "timings": {
+          "create a working tree": {
+            "p50Ms": 972.3,
+            "maxMs": 1089.6
+          },
+          "list working trees": {
+            "p50Ms": 85.1,
+            "maxMs": 88.3
+          },
+          "branches": {
+            "p50Ms": 3.6,
+            "maxMs": 278.6
+          },
+          "outside commit announced": {
+            "p50Ms": 1496.9,
+            "maxMs": 2048.8
+          }
+        }
+      },
+      "ok": true
+    },
+    {
+      "id": "Q-08",
+      "name": "SHA-256, sparse checkout, extensions.worktreeConfig, partial clone and Git LFS repositories",
+      "problems": [],
+      "metrics": {
+        "sha256": "ok",
+        "sparse": "ok",
+        "worktreeConfig": "ok",
+        "partialClone": "ok",
+        "partialOldCommit": 502,
+        "lfsVersion": "git-lfs/3.8.1",
+        "lfs": "ok"
+      },
+      "ok": true
+    }
+  ]
+}

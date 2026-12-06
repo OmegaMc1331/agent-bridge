@@ -1,0 +1,88 @@
+{
+  "machine": {
+    "os": "Linux 7.0.0-1018-aws",
+    "platform": "linux",
+    "arch": "x64",
+    "cpu": "Intel(R) Xeon(R) 6975P-C",
+    "cores": 4,
+    "memoryGiB": 15.3,
+    "node": "v24.22.3",
+    "commit": "2cdc00e"
+  },
+  "version": "0.3.0",
+  "parameters": {
+    "scenarios": [
+      "S-11"
+    ],
+    "loads": [
+      100000
+    ],
+    "kinds": [
+      "ascii"
+    ],
+    "profile": "release",
+    "cycles": 0
+  },
+  "results": [
+    {
+      "id": "S-11",
+      "name": "100000 lines without Git reads",
+      "ok": true,
+      "problems": [],
+      "metrics": {
+        "kind": "ascii",
+        "lines": 100000,
+        "ms": 131.9,
+        "bytes": 6000038,
+        "linesPerSecond": 758150,
+        "mibPerSecond": 43.4,
+        "resyncs": 0,
+        "snapshots": 1,
+        "retained": 5028,
+        "firstRetained": 94973,
+        "truncated": true,
+        "rssBeforeMiB": 16.4,
+        "rssPeakMiB": 20.9,
+        "rssAfterMiB": 20.8
+      }
+    },
+    {
+      "id": "S-11",
+      "name": "100000 lines while three clients read Git",
+      "ok": true,
+      "problems": [],
+      "metrics": {
+        "kind": "ascii",
+        "lines": 100000,
+        "gitReads": 38,
+        "gitReadP95Ms": 36.5,
+        "gitReadP50Ms": 14.7,
+        "ms": 222.6,
+        "bytes": 6000038,
+        "linesPerSecond": 449236,
+        "mibPerSecond": 25.7,
+        "resyncs": 0,
+        "snapshots": 1,
+        "retained": 5028,
+        "firstRetained": 94973,
+        "truncated": true,
+        "rssBeforeMiB": 20.8,
+        "rssPeakMiB": 26.3,
+        "rssAfterMiB": 24.4,
+        "withoutGitMs": 131.9
+      }
+    }
+  ],
+  "resources": {
+    "handlesCold": 22,
+    "handlesBefore": 20,
+    "handlesAfter": 24,
+    "rssBeforeMiB": 16.2,
+    "rssAfterMiB": 24.4,
+    "rssLifetimePeakMiB": 25.9,
+    "leftoverAgents": 0,
+    "handlesSettled": null,
+    "ok": true,
+    "problems": []
+  }
+}

@@ -1,0 +1,104 @@
+{
+  "machine": {
+    "os": "Linux 7.0.0-1020-azure",
+    "platform": "linux",
+    "arch": "arm64",
+    "cpu": "unknown",
+    "cores": 4,
+    "memoryGiB": 15.6,
+    "node": "v24.22.3",
+    "commit": "2cdc00e"
+  },
+  "version": "0.3.0",
+  "parameters": {
+    "scenarios": [
+      "S-11"
+    ],
+    "loads": [
+      100000
+    ],
+    "kinds": [
+      "ascii"
+    ],
+    "profile": "release",
+    "cycles": 0
+  },
+  "results": [
+    {
+      "id": "S-11",
+      "name": "100000 lines without Git reads",
+      "ok": true,
+      "problems": [],
+      "metrics": {
+        "kind": "ascii",
+        "lines": 100000,
+        "ms": 161,
+        "bytes": 6000038,
+        "linesPerSecond": 621118,
+        "mibPerSecond": 35.5,
+        "resyncs": 0,
+        "snapshots": 1,
+        "retained": 5028,
+        "firstRetained": 94973,
+        "truncated": true,
+        "rssBeforeMiB": 14.9,
+        "rssPeakMiB": 20.1,
+        "rssAfterMiB": 17.1
+      }
+    },
+    {
+      "id": "S-11",
+      "name": "100000 lines while three clients read Git",
+      "ok": true,
+      "problems": [],
+      "metrics": {
+        "kind": "ascii",
+        "lines": 100000,
+        "gitReads": 28,
+        "gitReadP95Ms": 52.9,
+        "gitReadP50Ms": 20.6,
+        "gitProcessesCounted": 80,
+        "gitProcessesPerRead": 2.857,
+        "gitSubcommands": {
+          "?": 0,
+          "init": 0,
+          "add": 0,
+          "commit": 0,
+          "rev-parse": 16,
+          "symbolic-ref": 0,
+          "config": 0,
+          "worktree": 6,
+          "status": 15,
+          "diff": 21,
+          "log": 8,
+          "for-each-ref": 14
+        },
+        "ms": 238.8,
+        "bytes": 6000038,
+        "linesPerSecond": 418760,
+        "mibPerSecond": 24,
+        "resyncs": 0,
+        "snapshots": 1,
+        "retained": 5028,
+        "firstRetained": 94973,
+        "truncated": true,
+        "rssBeforeMiB": 17.1,
+        "rssPeakMiB": 24,
+        "rssAfterMiB": 24,
+        "withoutGitMs": 161
+      }
+    }
+  ],
+  "resources": {
+    "handlesCold": 22,
+    "handlesBefore": 20,
+    "handlesAfter": 24,
+    "rssBeforeMiB": 14.9,
+    "rssAfterMiB": 24.1,
+    "rssLifetimePeakMiB": 24.1,
+    "leftoverAgents": 0,
+    "handlesSettled": null,
+    "ok": true,
+    "problems": []
+  }
+}
