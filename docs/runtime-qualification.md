@@ -206,7 +206,7 @@ Every cell marked yes runs natively on that target. All runs are on GitHub's hos
 ## Limitations
 
 - Real agents are not part of this workflow; paid model calls are not repeated to test a terminal. For v0.3.0 they were run separately, in working trees on Windows ([results](measurements/real-agents-v0.3.0-windows-x64.json)).
-- On the hosted Windows runner, S-11's burst takes 4.9 to 9.6 times as long with Git reads (1.8 to 2.4 times on the other targets); see [audit F-10](v0.3.0-audit.md#f-10-git-reads-competing-with-a-terminal-on-windows).
+- On the hosted Windows runner, S-11's burst takes 4.9 to 9.6 times as long with Git reads (1.8 to 3.2 times on the other targets); see [audit F-10](v0.3.0-audit.md#f-10-git-reads-competing-with-a-terminal-on-windows).
 - Hosted runners have no GPU. The WebGL renderer is exercised by Firefox on macOS, not on Windows.
 - An intermittent fault rarer than the number of repetitions can still exist.
 - After the heavy scenarios, the daemon's resident memory does not return to its starting level. On Linux it rose in steps of about 1.5 MiB during session cycles, then levelled off: 67.7 MiB on x86_64 and 63.2 MiB on ARM64 over the last 14 of 40 rounds, with the handle count flat (run 47547698957). It fell during the cycles on Windows and macOS Apple silicon. The cause of the steps was not determined.
