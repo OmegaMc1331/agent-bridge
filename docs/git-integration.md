@@ -116,5 +116,5 @@ See [security](security.md#git) for how Git is run: arguments only, no shell, `-
 
 Two Git behaviours to know:
 
-- `git worktree add` and `git switch` run the repository's `post-checkout` hook, as they do in a terminal. Agent Bridge does not change `core.hooksPath`.
+- `git worktree add` and `git checkout` run the repository's `post-checkout` hook, as they do in a terminal. Agent Bridge does not change `core.hooksPath`.
 - Git refuses repositories owned by another user unless they are listed in `safe.directory`; on exFAT, FAT32 and many network drives, files have no owner and every repository is refused. Agent Bridge reports `unsafe_repository` and never changes `safe.directory` for you.

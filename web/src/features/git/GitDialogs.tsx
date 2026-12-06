@@ -753,7 +753,7 @@ export function SwitchBranchDialog({
           )}
         </FieldShell>
         <p className="text-xs text-ink-faint">
-          Uses <Code>git switch</Code> without forcing. Nothing is stashed, merged or rebased.
+          Uses <Code>git checkout</Code> without forcing. Nothing is stashed, merged or rebased.
         </p>
         {blocked ? <Callout tone="warn">{blocked}</Callout> : null}
         {error ? <Callout tone="error">{error.message}</Callout> : null}

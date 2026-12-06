@@ -10,7 +10,7 @@ Only these commands change anything, each started by an explicit action:
 | --- | --- |
 | Create a working tree | `git worktree add [-b <branch>] [--detach] <folder> <commit>` |
 | Remove a managed working tree | `git worktree remove <folder>` (never `--force`) |
-| Switch a working tree's branch | `git switch <branch>` |
+| Switch a working tree's branch | `git checkout --no-overwrite-ignore <branch> --` |
 | Create a branch | `git branch <name> <commit>` |
 | Clone a repository (since v0.2.0) | `git clone` |
 

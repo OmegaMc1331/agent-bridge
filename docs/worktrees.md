@@ -52,7 +52,7 @@ See [Sessions in working trees](git-integration.md#sessions-in-working-trees). T
 
 ## Switching the branch
 
-**Switch branch…** checks out another local branch in a working tree (`git switch`). It is refused while a session runs in that working tree (`active_sessions`), while it has uncommitted changes (`dirty_worktree`), and during a merge, rebase or similar operation (`operation_in_progress`). Only branches no other working tree has checked out are offered. A session's working directory does not change when the branch does.
+**Switch branch…** checks out another local branch in a working tree (`git checkout`, refusing to overwrite ignored files). It is refused while a session runs in that working tree (`active_sessions`), while it has uncommitted changes (`dirty_worktree`), and during a merge, rebase or similar operation (`operation_in_progress`). Only branches no other working tree has checked out are offered. A session's working directory does not change when the branch does.
 
 ## When a folder goes missing
 
