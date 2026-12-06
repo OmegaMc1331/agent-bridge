@@ -164,13 +164,13 @@ jobs:
         with:
           name: candidate-${{ matrix.os }}
           path: candidate
-      - name: Download v0.2.2 and v0.2.1 to update from
+      - name: Download v0.2.3 and v0.2.2 to update from
         run: |
           archive="$(cd candidate && ls agent-bridge-v*)"
           archive="${archive%.zip}"
           archive="${archive%.tar.gz}"
-          bash scripts/fetch-release.sh v0.2.2 "${archive#agent-bridge-v*-}" previous
-          bash scripts/fetch-release.sh v0.2.1 "${archive#agent-bridge-v*-}" older
+          bash scripts/fetch-release.sh v0.2.3 "${archive#agent-bridge-v*-}" previous
+          bash scripts/fetch-release.sh v0.2.2 "${archive#agent-bridge-v*-}" older
       - name: Install the shells to test with
         if: runner.os != 'Windows'
         run: |

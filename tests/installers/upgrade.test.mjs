@@ -155,6 +155,26 @@ async function view(box) {
   };
 }
 
+async function linkedToWorktrees(box, seeded) {
+  let sessions = [];
+  for (let i = 0; i < 100; i++) {
+    sessions = (await api(box, "GET", "/api/v1/sessions")).body;
+    if (sessions.every((session) => session.worktree_id)) {
+      break;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  const listed = await api(box, "GET", `/api/v1/projects/${seeded.projects[0].id}/worktrees`);
+  assert.equal(listed.status, 200, JSON.stringify(listed.body));
+  const home = listed.body.worktrees.find((worktree) => worktree.home);
+  assert.ok(home, "the project folder is its home working tree");
+  assert.equal(home.origin, "imported");
+  for (const session of sessions) {
+    assert.equal(session.worktree_id, home.id, "the session is linked to the project's working tree");
+    assert.equal(session.repository_id, listed.body.repository.id);
+  }
+}
+
 async function upgradeFrom(t, source) {
   const box = prepare(t);
   if (older) {
@@ -180,6 +200,11 @@ async function upgradeFrom(t, source) {
   assert.deepEqual(persistent(box), before, "the installer did not touch the data directory");
   await started(box, candidate.version);
   assert.deepEqual(await view(box), seeded, "projects, profiles, sessions, layouts and preferences are kept");
+  await linkedToWorktrees(box, seeded);
+  assert.ok(
+    Object.keys(files(box.data)).some((name) => /agent-bridge\.db\.schema-2\.\d+\.backup$/.test(name)),
+    "the database was copied before its schema was upgraded",
+  );
   await stopped(box);
   return { box, seeded };
 }
