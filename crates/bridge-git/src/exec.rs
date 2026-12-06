@@ -2,14 +2,18 @@ use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::Arc;
-use std::time::Duration;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, Instant};
 
+use serde::Serialize;
 use tokio::io::{AsyncRead, AsyncReadExt};
-use tokio::sync::Semaphore;
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 use crate::GitError;
 
 const MAX_PROCESSES: usize = 8;
+const MAX_READS: usize = 6;
+const MAX_BACKGROUND_READS: usize = 3;
 const STDERR_LIMIT: usize = 64 * 1024;
 #[cfg(unix)]
 const NICENESS: libc::c_int = 10;
@@ -49,7 +53,117 @@ const REDIRECTING_PREFIXES: &[&str] = &["GIT_CONFIG_KEY_", "GIT_CONFIG_VALUE_", 
 #[derive(Debug, Clone)]
 pub struct Git {
     program: PathBuf,
+    pool: Arc<Pool>,
+    priority: Priority,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Priority {
+    Background,
+    Interactive,
+    Mutation,
+}
+
+#[derive(Debug)]
+struct Pool {
     slots: Arc<Semaphore>,
+    reads: Arc<Semaphore>,
+    background: Arc<Semaphore>,
+    counters: [ClassCounters; 3],
+}
+
+#[derive(Debug, Default)]
+struct ClassCounters {
+    started: AtomicU64,
+    waited_us: AtomicU64,
+    longest_wait_us: AtomicU64,
+    refused: AtomicU64,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+pub struct ClassStats {
+    pub started: u64,
+    pub waited_ms: u64,
+    pub longest_wait_ms: u64,
+    pub refused: u64,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+pub struct ProcessStats {
+    pub running: usize,
+    pub background: ClassStats,
+    pub interactive: ClassStats,
+    pub mutation: ClassStats,
+}
+
+impl ProcessStats {
+    pub fn started(&self) -> u64 {
+        self.background.started + self.interactive.started + self.mutation.started
+    }
+}
+
+impl Pool {
+    fn new() -> Self {
+        Self {
+            slots: Arc::new(Semaphore::new(MAX_PROCESSES)),
+            reads: Arc::new(Semaphore::new(MAX_READS)),
+            background: Arc::new(Semaphore::new(MAX_BACKGROUND_READS)),
+            counters: Default::default(),
+        }
+    }
+
+    fn counters(&self, priority: Priority) -> &ClassCounters {
+        &self.counters[priority as usize]
+    }
+
+    // Permits are always taken in the order background, reads, slots, so two
+    // callers never wait on each other's permits in opposite orders.
+    async fn admit(&self, priority: Priority) -> Result<Vec<OwnedSemaphorePermit>, GitError> {
+        let closed = |error: tokio::sync::AcquireError| GitError::Io(error.to_string());
+        let mut permits = Vec::with_capacity(3);
+        if priority == Priority::Background {
+            permits.push(
+                Arc::clone(&self.background)
+                    .acquire_owned()
+                    .await
+                    .map_err(closed)?,
+            );
+        }
+        if priority != Priority::Mutation {
+            permits.push(
+                Arc::clone(&self.reads)
+                    .acquire_owned()
+                    .await
+                    .map_err(closed)?,
+            );
+        }
+        permits.push(
+            Arc::clone(&self.slots)
+                .acquire_owned()
+                .await
+                .map_err(closed)?,
+        );
+        Ok(permits)
+    }
+
+    fn stats(&self) -> ProcessStats {
+        let class = |priority| {
+            let counters = self.counters(priority);
+            ClassStats {
+                started: counters.started.load(Ordering::Relaxed),
+                waited_ms: counters.waited_us.load(Ordering::Relaxed) / 1000,
+                longest_wait_ms: counters.longest_wait_us.load(Ordering::Relaxed) / 1000,
+                refused: counters.refused.load(Ordering::Relaxed),
+            }
+        };
+        ProcessStats {
+            running: MAX_PROCESSES - self.slots.available_permits(),
+            background: class(Priority::Background),
+            interactive: class(Priority::Interactive),
+            mutation: class(Priority::Mutation),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -112,7 +226,8 @@ impl Git {
         bridge_pty::resolve_program("git", &cwd, search.as_deref())
             .map(|program| Self {
                 program: program.path,
-                slots: Arc::new(Semaphore::new(MAX_PROCESSES)),
+                pool: Arc::new(Pool::new()),
+                priority: Priority::Interactive,
             })
             .map_err(|_| GitError::NotInstalled)
     }
@@ -122,7 +237,23 @@ impl Git {
     }
 
     pub fn running(&self) -> usize {
-        MAX_PROCESSES - self.slots.available_permits()
+        MAX_PROCESSES - self.pool.slots.available_permits()
+    }
+
+    pub fn stats(&self) -> ProcessStats {
+        self.pool.stats()
+    }
+
+    pub fn with_priority(&self, priority: Priority) -> Self {
+        Self {
+            program: self.program.clone(),
+            pool: Arc::clone(&self.pool),
+            priority,
+        }
+    }
+
+    pub fn priority(&self) -> Priority {
+        self.priority
     }
 
     pub(crate) async fn run(
@@ -132,13 +263,28 @@ impl Git {
         limits: Limits,
     ) -> Result<Output, GitError> {
         let deadline = tokio::time::Instant::now() + limits.timeout;
-        let _slot = tokio::time::timeout_at(deadline, Arc::clone(&self.slots).acquire_owned())
-            .await
-            .map_err(|_| GitError::Busy)?
-            .map_err(|error| GitError::Io(error.to_string()))?;
+        let priority = if limits.access == Access::Write {
+            Priority::Mutation
+        } else {
+            self.priority
+        };
+        let counters = self.pool.counters(priority);
+        let asked = Instant::now();
+        let admitted = tokio::time::timeout_at(deadline, self.pool.admit(priority)).await;
+        let waited = u64::try_from(asked.elapsed().as_micros()).unwrap_or(u64::MAX);
+        counters.waited_us.fetch_add(waited, Ordering::Relaxed);
+        counters
+            .longest_wait_us
+            .fetch_max(waited, Ordering::Relaxed);
+        let Ok(admitted) = admitted else {
+            counters.refused.fetch_add(1, Ordering::Relaxed);
+            return Err(GitError::Busy);
+        };
+        let _permits = admitted?;
         let mut command = self.command(cwd, limits.access);
         command.args(args);
         let mut child = spawn(&mut command)?;
+        counters.started.fetch_add(1, Ordering::Relaxed);
         let stdout = child
             .stdout
             .take()
@@ -272,6 +418,42 @@ async fn read_capped(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn automatic_reads_cannot_take_the_slots_interactive_work_needs() {
+        let pool = Pool::new();
+        let soon = Duration::from_millis(50);
+        let mut held = Vec::new();
+        for _ in 0..MAX_BACKGROUND_READS {
+            held.push(pool.admit(Priority::Background).await.unwrap());
+        }
+        assert!(
+            tokio::time::timeout(soon, pool.admit(Priority::Background))
+                .await
+                .is_err(),
+            "a fourth automatic read waits"
+        );
+        for _ in MAX_BACKGROUND_READS..MAX_READS {
+            held.push(pool.admit(Priority::Interactive).await.unwrap());
+        }
+        assert!(
+            tokio::time::timeout(soon, pool.admit(Priority::Interactive))
+                .await
+                .is_err(),
+            "reads never take the last slots"
+        );
+        for _ in MAX_READS..MAX_PROCESSES {
+            held.push(
+                tokio::time::timeout(soon, pool.admit(Priority::Mutation))
+                    .await
+                    .expect("a change is admitted while reads fill their share")
+                    .unwrap(),
+            );
+        }
+        assert_eq!(pool.stats().running, MAX_PROCESSES);
+        held.clear();
+        assert_eq!(pool.stats().running, 0);
+    }
 
     #[test]
     fn variables_that_point_git_elsewhere_are_dropped() {

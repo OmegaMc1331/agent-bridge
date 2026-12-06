@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 pub use diff::{FileChange, FileContent, Patch, PatchLimits, read_worktree_file};
-pub use exec::Git;
+pub use exec::{ClassStats, Git, Priority, ProcessStats};
 pub use history::{Commit, HistoryPage, MAX_PAGE};
 pub use paths::{DestinationError, Protected, check_destination, is_within, same_directory};
 pub use refs::{RefKind, Reference, ReferenceList, validate_branch_name, validate_revision};
