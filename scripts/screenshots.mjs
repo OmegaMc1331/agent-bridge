@@ -18,6 +18,7 @@ import { parseArgs } from "node:util";
 const { values: options } = parseArgs({
   options: {
     out: { type: "string", default: "docs/images" },
+    projects: { type: "string" },
     channel: { type: "string" },
   },
 });
@@ -82,6 +83,11 @@ const port = await freePort();
 const home = realpathSync.native(
   mkdtempSync(join(os.tmpdir(), "agent-bridge-shots-")),
 );
+const demo = options.projects
+  ? realpathSync.native(
+      mkdtempSync(join(resolve(options.projects), "projects-")),
+    )
+  : home;
 const env = { ...process.env, AGENT_BRIDGE_HOME: join(home, "data") };
 delete env.AGENT_BRIDGE_PORT;
 const run = (...args) =>
@@ -107,7 +113,7 @@ function git(cwd, args) {
 }
 
 function repository(name, commits) {
-  const path = join(home, name);
+  const path = join(demo, name);
   mkdirSync(path, { recursive: true });
   git(path, ["init", "--quiet"]);
   for (const [file, message] of commits) {
@@ -295,7 +301,7 @@ try {
   await typeHidden(
     token,
     notes.id,
-    "draft the v0.2.0 notes" + String.fromCharCode(13),
+    "draft the v0.3.0 notes" + String.fromCharCode(13),
   );
   await page
     .getByTestId("tab")
@@ -333,14 +339,149 @@ try {
   await shoot(page, "keyboard-shortcuts");
   await page.keyboard.press("Escape");
 
+  const worktree = async (branch) => {
+    let operation = await api(
+      token,
+      "POST",
+      `/api/v1/projects/${projects.api.id}/worktrees`,
+      { mode: "new_branch", branch },
+    );
+    while (operation.state === "running") {
+      await sleep(200);
+      operation = await api(
+        token,
+        "GET",
+        `/api/v1/git/operations/${operation.id}`,
+      );
+    }
+    if (operation.state !== "succeeded")
+      throw new Error(`creating ${branch} failed: ${operation.error}`);
+    return api(token, "GET", `/api/v1/worktrees/${operation.worktree_id}`);
+  };
+  const limits = await worktree("feature/rate-limits");
+  await worktree("feature/audit-log");
+  writeFileSync(
+    join(limits.path, "limits.rs"),
+    "Limit request bodies to 1 MiB\nAllow 100 requests per minute and token\n",
+  );
+  git(limits.path, ["commit", "--quiet", "-am", "Count requests per token"]);
+  writeFileSync(
+    join(limits.path, "server.rs"),
+    "Add the HTTP server\nAnswer 429 with Retry-After\n",
+  );
+  writeFileSync(
+    join(limits.path, "retry.rs"),
+    "Compute Retry-After from the oldest request in the window\n",
+  );
+  const limitsSession = await api(token, "POST", "/api/v1/sessions", {
+    project_id: projects.api.id,
+    worktree_id: limits.id,
+    profile_id: "shell",
+    name: "Rate limits",
+    cols: 100,
+    rows: 30,
+  });
+  const current = await api(token, "GET", "/api/v1/workspace");
+  await api(token, "PUT", "/api/v1/workspace", {
+    ...current,
+    layout: {
+      root: group("group-1", [limitsSession.id, shellSession.id]),
+      focused_group: "group-1",
+      maximized_group: null,
+    },
+    selected_project: projects.api.id,
+  });
+  await page.reload();
+  const shown = page.getByTestId("terminal").first();
+  await shown.waitFor();
+  await page.waitForFunction(
+    () =>
+      document
+        .querySelector('[data-testid="terminal"]')
+        ?.getAttribute("data-phase") === "live",
+    undefined,
+    { timeout: 30_000 },
+  );
+  await sleep(windows ? 2500 : 800);
+  await shown.click();
+  await page.keyboard.type("git status --short --branch");
+  await page.keyboard.press("Enter");
+  await sleep(900);
+
+  await page.getByRole("button", { name: /Show the Git panel/ }).click();
+  const panel = page.getByTestId("git-panel");
+  await panel
+    .getByLabel("Working tree shown in the Git panel")
+    .selectOption(`w:${limits.id}`);
+  await panel
+    .getByTestId("git-panel-context")
+    .filter({ hasText: "feature/rate-limits" })
+    .waitFor();
+  const tab = async (name) => {
+    await panel.getByRole("tab", { name }).click();
+    await panel
+      .getByRole("tab", { name, selected: true })
+      .waitFor({ timeout: 10_000 });
+  };
+  await tab("Changes");
+  await panel
+    .getByTestId("changes-view")
+    .getByRole("region", { name: "Unstaged" })
+    .getByRole("button", { name: /server\.rs/ })
+    .click();
+  await panel
+    .getByTestId("diff-viewer")
+    .filter({ hasText: "Retry-After" })
+    .waitFor();
+  await shoot(page, "git-changes");
+  await panel
+    .getByTestId("diff-detail")
+    .getByRole("button", { name: "Back" })
+    .click();
+
+  await tab("History");
+  await panel
+    .getByRole("list", { name: "Commits" })
+    .getByRole("button", { name: /Count requests per token/ })
+    .click();
+  await panel
+    .getByTestId("commit-detail")
+    .getByRole("list", { name: "Changed files" })
+    .waitFor();
+  await shoot(page, "git-history");
+  await panel
+    .getByTestId("commit-detail")
+    .getByRole("button", { name: "Back" })
+    .click();
+
+  await tab("Branches");
+  const compare = panel.getByRole("form", { name: "Compare branches" });
+  await compare.getByLabel("Base reference").fill("main");
+  await compare.getByLabel("Compared reference").fill("feature/rate-limits");
+  await compare.getByRole("button", { name: /Compare$/ }).click();
+  await panel
+    .getByTestId("compare-summary")
+    .filter({ hasText: "ahead" })
+    .waitFor();
+  await shoot(page, "git-compare");
+  await panel
+    .getByTestId("compare-detail")
+    .getByRole("button", { name: "Back" })
+    .click();
+
+  await tab("Worktrees");
+  await panel.getByTestId("worktrees-view").waitFor();
+  await shoot(page, "git-worktrees");
+
   await context.close();
 } finally {
   await browser?.close();
   run("stop", "--yes");
-  rmSync(home, {
-    recursive: true,
-    force: true,
-    maxRetries: 5,
-    retryDelay: 500,
-  });
+  for (const folder of new Set([home, demo]))
+    rmSync(folder, {
+      recursive: true,
+      force: true,
+      maxRetries: 5,
+      retryDelay: 500,
+    });
 }
