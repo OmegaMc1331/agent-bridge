@@ -2,7 +2,10 @@ import { useEffect } from "react";
 
 import { EventStream } from "../api/events";
 import { useApp } from "../stores/app";
+import { handleGitEvent, refreshVisible } from "../stores/git";
 import { workspaceAnnounced } from "./useWorkspaceSync";
+
+const FOCUS_THROTTLE = 5000;
 
 export function useEventStream(enabled: boolean): void {
   useEffect(() => {
@@ -13,7 +16,16 @@ export function useEventStream(enabled: boolean): void {
         .getState()
         .loadAll()
         .catch((error: unknown) => useApp.getState().report(error, "Could not refresh the workspace."));
+      refreshVisible();
     };
+    let lastFocus = 0;
+    const onFocus = () => {
+      if (document.visibilityState !== "visible" || Date.now() - lastFocus < FOCUS_THROTTLE) return;
+      lastFocus = Date.now();
+      refreshVisible();
+    };
+    window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onFocus);
     const stream = new EventStream({
       onOpen: () => {
         const app = useApp.getState();
@@ -52,6 +64,16 @@ export function useEventStream(enabled: boolean): void {
           case "resync":
             resync();
             break;
+          case "repository_updated":
+          case "worktree_created":
+          case "worktree_updated":
+          case "worktree_removed":
+          case "git_status_changed":
+          case "git_operation_started":
+          case "git_operation_finished":
+          case "git_operation_failed":
+            handleGitEvent(event);
+            break;
           case "shutdown":
             app.setPhase({ kind: "stopped" });
             break;
@@ -67,6 +89,10 @@ export function useEventStream(enabled: boolean): void {
       },
     });
     stream.start();
-    return () => stream.stop();
+    return () => {
+      stream.stop();
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onFocus);
+    };
   }, [enabled]);
 }

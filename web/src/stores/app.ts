@@ -14,7 +14,12 @@ import type {
   TerminalPreferences,
   Workspace,
 } from "../api/types";
-import { DEFAULT_PREFERENCES, DEFAULT_TERMINAL_PREFERENCES, DEFAULT_WORKSPACE } from "../api/types";
+import {
+  DEFAULT_GIT_PREFERENCES,
+  DEFAULT_PREFERENCES,
+  DEFAULT_TERMINAL_PREFERENCES,
+  DEFAULT_WORKSPACE,
+} from "../api/types";
 import {
   LayoutLimit,
   type Side,
@@ -102,9 +107,19 @@ function merged(preferences: Preferences, patch: PreferencesPatch): Preferences 
       ...changes,
     ].filter((entry): entry is [string, string] => entry[1] !== null),
   );
+  const git =
+    patch.git === null
+      ? DEFAULT_GIT_PREFERENCES
+      : {
+          worktree_root:
+            patch.git?.worktree_root === null
+              ? DEFAULT_GIT_PREFERENCES.worktree_root
+              : (patch.git?.worktree_root ?? preferences.git.worktree_root),
+        };
   return {
     terminal,
     shortcuts,
+    git,
     confirm_before_stop:
       patch.confirm_before_stop === null
         ? DEFAULT_PREFERENCES.confirm_before_stop

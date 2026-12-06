@@ -13,6 +13,8 @@ function session(id: string): Session {
     name: id,
     launch_configuration: { profile_id: "codex", profile_name: "Codex", command: "codex", args: [], env: {} },
     cwd: "/work",
+    repository_id: null,
+    worktree_id: null,
     status: "running",
     error: null,
     started_at: 1,

@@ -1,20 +1,33 @@
 import type {
   AgentProfile,
   Availability,
+  BranchList,
+  CommitDetails,
+  CompareMode,
+  Comparison,
+  CreateWorktreeInput,
   DaemonStatus,
   DirectoryListing,
   ExportFormat,
   ExportScope,
+  FileDiff,
+  GitOperation,
+  History,
   Layout,
   Preferences,
   PreferencesPatch,
   Preset,
   ProfileInput,
   Project,
+  RemovalCheck,
   SavedLayout,
   Session,
   TerminalExport,
   Workspace,
+  Worktree,
+  WorktreeList,
+  WorktreePlan,
+  WorktreeStatus,
 } from "./types";
 
 export class ApiError extends Error {
@@ -127,6 +140,15 @@ async function exportSession(
 
 const id = encodeURIComponent;
 
+export function query(values: Record<string, string | number | boolean | undefined>): string {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(values)) {
+    if (value !== undefined) params.set(key, String(value));
+  }
+  const text = params.toString();
+  return text ? `?${text}` : "";
+}
+
 export const api = {
   status: () => request<DaemonStatus>("GET", "/status"),
   exchange: (code: string) => request<{ token: string }>("POST", "/auth/exchange", { code }),
@@ -165,6 +187,7 @@ export const api = {
     create: (input: {
       project_id: string;
       profile_id: string;
+      worktree_id?: string;
       name?: string;
       cols?: number;
       rows?: number;
@@ -177,10 +200,14 @@ export const api = {
     stop: (sessionId: string) => request<Session>("POST", `/sessions/${id(sessionId)}/stop`),
     seen: (sessionId: string) => request<null>("POST", `/sessions/${id(sessionId)}/seen`),
     export: exportSession,
-    restart: (sessionId: string, size?: { cols: number; rows: number }) =>
+    restart: (sessionId: string, size?: { cols: number; rows: number }, worktreeId?: string) =>
       request<Session>(
         "POST",
-        `/sessions/${id(sessionId)}/restart${size ? `?cols=${size.cols}&rows=${size.rows}` : ""}`,
+        `/sessions/${id(sessionId)}/restart${query({
+          cols: size?.cols,
+          rows: size?.rows,
+          worktree_id: worktreeId,
+        })}`,
       ),
   },
 
@@ -200,6 +227,75 @@ export const api = {
     update: (layoutId: string, change: { name?: string; layout?: Layout }) =>
       request<SavedLayout>("PATCH", `/layouts/${id(layoutId)}`, change),
     remove: (layoutId: string) => request<null>("DELETE", `/layouts/${id(layoutId)}`),
+  },
+
+  git: {
+    worktrees: (projectId: string) => request<WorktreeList>("GET", `/projects/${id(projectId)}/worktrees`),
+    worktree: (worktreeId: string) => request<Worktree>("GET", `/worktrees/${id(worktreeId)}`),
+    plan: (projectId: string, input: CreateWorktreeInput) =>
+      request<WorktreePlan>("POST", `/projects/${id(projectId)}/worktrees/plan`, input),
+    create: (projectId: string, input: CreateWorktreeInput) =>
+      request<GitOperation>("POST", `/projects/${id(projectId)}/worktrees`, input),
+    import: (projectId: string, path: string) =>
+      request<Worktree>("POST", `/projects/${id(projectId)}/worktrees/import`, { path }),
+    removal: (worktreeId: string) => request<RemovalCheck>("GET", `/worktrees/${id(worktreeId)}/removal`),
+    remove: (worktreeId: string, input: { operation_id?: string; path: string; head: string | null }) =>
+      request<GitOperation>("POST", `/worktrees/${id(worktreeId)}/remove`, input),
+    forget: (worktreeId: string) => request<null>("POST", `/worktrees/${id(worktreeId)}/forget`),
+    switchBranch: (worktreeId: string, branch: string, operationId?: string) =>
+      request<GitOperation>("POST", `/worktrees/${id(worktreeId)}/switch-branch`, {
+        branch,
+        operation_id: operationId,
+      }),
+    relocate: (worktreeId: string, path: string) =>
+      request<Worktree>("POST", `/worktrees/${id(worktreeId)}/relocate`, { path }),
+    status: (worktreeId: string, refresh = false) =>
+      request<WorktreeStatus>("GET", `/worktrees/${id(worktreeId)}/status${refresh ? "?refresh=true" : ""}`),
+    diff: (
+      worktreeId: string,
+      change: { path: string; original?: string | null; staged?: boolean; untracked?: boolean },
+    ) =>
+      request<FileDiff>(
+        "GET",
+        `/worktrees/${id(worktreeId)}/diff${query({
+          path: change.path,
+          original: change.original ?? undefined,
+          staged: change.staged || undefined,
+          untracked: change.untracked || undefined,
+        })}`,
+      ),
+    history: (worktreeId: string, page: { start?: string; skip?: number; limit?: number } = {}) =>
+      request<History>(
+        "GET",
+        `/worktrees/${id(worktreeId)}/history${query({ start: page.start, skip: page.skip, limit: page.limit })}`,
+      ),
+    branches: (repositoryId: string) =>
+      request<BranchList>("GET", `/repositories/${id(repositoryId)}/branches`),
+    createBranch: (repositoryId: string, name: string, start: string) =>
+      request<unknown>("POST", `/repositories/${id(repositoryId)}/branches`, { name, start }),
+    commit: (repositoryId: string, revision: string, options: { path?: string; patch?: boolean } = {}) =>
+      request<CommitDetails>(
+        "GET",
+        `/repositories/${id(repositoryId)}/commits/${id(revision)}${query({
+          path: options.path,
+          patch: options.patch || undefined,
+        })}`,
+      ),
+    compare: (
+      repositoryId: string,
+      input: { base: string; head: string; mode: CompareMode; path?: string; patch?: boolean },
+    ) =>
+      request<Comparison>(
+        "GET",
+        `/repositories/${id(repositoryId)}/compare${query({
+          base: input.base,
+          head: input.head,
+          mode: input.mode,
+          path: input.path,
+          patch: input.patch || undefined,
+        })}`,
+      ),
+    operation: (operationId: string) => request<GitOperation>("GET", `/git/operations/${id(operationId)}`),
   },
 
   directories: (path?: string) =>
