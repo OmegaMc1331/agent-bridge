@@ -46,6 +46,9 @@ export interface SupervisionState {
   metricsRefreshed: number;
   filters: EventFilters;
   events: SupervisionEvent[];
+  // Whether the timeline was read from the daemon; live events only extend a
+  // timeline that was.
+  eventsLoaded: boolean;
   before: number | null;
   more: boolean;
   loadingEvents: boolean;
@@ -204,6 +207,7 @@ type Data = Pick<
   | "metricsRefreshed"
   | "filters"
   | "events"
+  | "eventsLoaded"
   | "before"
   | "more"
   | "loadingEvents"
@@ -227,6 +231,7 @@ const INITIAL: Data = {
   metricsRefreshed: 0,
   filters: NO_FILTERS,
   events: [],
+  eventsLoaded: false,
   before: null,
   more: false,
   loadingEvents: false,
@@ -245,7 +250,7 @@ export const useSupervision = create<SupervisionState>((set, get) => ({
   setView: (view) => {
     set({ view });
     if (view === "supervision") void get().loadOverview();
-    if (view === "activity" && !get().events.length) void get().loadEvents();
+    if (view === "activity" && !get().eventsLoaded) void get().loadEvents();
   },
 
   select: (selected) => set({ selected }),
@@ -287,7 +292,13 @@ export const useSupervision = create<SupervisionState>((set, get) => ({
     try {
       const page = await api.supervision.events(get().filters);
       if (request !== eventsRequest) return;
-      set({ events: page.events, before: page.before, more: page.more, loadingEvents: false });
+      set({
+        events: page.events,
+        eventsLoaded: true,
+        before: page.before,
+        more: page.more,
+        loadingEvents: false,
+      });
     } catch (error) {
       if (request === eventsRequest) set({ loadingEvents: false, eventsError: message(error) });
     }
@@ -315,7 +326,7 @@ export const useSupervision = create<SupervisionState>((set, get) => ({
   // After a reconnection, reads what was recorded since the newest event shown.
   catchUp: async () => {
     const newest = get().events[0]?.sequence;
-    if (newest === undefined) {
+    if (!get().eventsLoaded || newest === undefined) {
       if (get().view === "activity") await get().loadEvents();
       return;
     }
@@ -333,7 +344,7 @@ export const useSupervision = create<SupervisionState>((set, get) => ({
   },
 
   receive: (event) => {
-    if (!matches(event, get().filters)) return;
+    if (!get().eventsLoaded || !matches(event, get().filters)) return;
     set((state) => ({ events: mergeEvents(state.events, [event]) }));
   },
 

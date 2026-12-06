@@ -53,15 +53,37 @@ describe("the timeline", () => {
   });
 
   it("appends a live event only when it matches the filters", () => {
-    useSupervision.setState({ filters: { ...NO_FILTERS, categories: ["git"] } });
+    useSupervision.setState({ eventsLoaded: true, filters: { ...NO_FILTERS, categories: ["git"] } });
     useSupervision.getState().receive(supervisionEvent(1));
     expect(useSupervision.getState().events).toHaveLength(0);
     useSupervision.getState().receive(supervisionEvent(2, { category: "git", kind: "git_status_changed" }));
     expect(useSupervision.getState().events.map((event) => event.sequence)).toEqual([2]);
   });
 
+  it("reads the whole timeline when the view first opens, even after live events", async () => {
+    useSupervision.getState().receive(supervisionEvent(7));
+    expect(useSupervision.getState().events).toEqual([]);
+    const read = vi.spyOn(api.supervision, "events").mockResolvedValue({
+      events: [supervisionEvent(7), supervisionEvent(6), supervisionEvent(5)],
+      before: 5,
+      after: 7,
+      more: false,
+      latest: 7,
+    });
+    useSupervision.getState().setView("activity");
+    await vi.waitFor(() => expect(useSupervision.getState().eventsLoaded).toBe(true));
+    expect(read).toHaveBeenCalledOnce();
+    expect(useSupervision.getState().events.map((event) => event.sequence)).toEqual([7, 6, 5]);
+    useSupervision.getState().receive(supervisionEvent(8));
+    expect(useSupervision.getState().events.map((event) => event.sequence)).toEqual([8, 7, 6, 5]);
+    vi.spyOn(api.supervision, "overview").mockRejectedValue(new Error("not needed"));
+    useSupervision.getState().setView("supervision");
+    useSupervision.getState().setView("activity");
+    expect(read).toHaveBeenCalledOnce();
+  });
+
   it("reads what was missed after a reconnection without duplicates", async () => {
-    useSupervision.setState({ events: [supervisionEvent(10), supervisionEvent(9)] });
+    useSupervision.setState({ eventsLoaded: true, events: [supervisionEvent(10), supervisionEvent(9)] });
     const read = vi
       .spyOn(api.supervision, "events")
       .mockResolvedValueOnce({

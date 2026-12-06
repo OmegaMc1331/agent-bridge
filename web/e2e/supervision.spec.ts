@@ -482,6 +482,14 @@ test("steps 1-26: supervision of three agents across browser and daemon restarts
 
   await test.step("18. the timeline holds what happened while it was closed", async () => {
     await palette(page, "Show activity");
+    // Before any filter: the page opened after these events, and live events
+    // that arrived since must not stand in for the timeline.
+    await expect(
+      page.getByTestId("activity-event").filter({ hasText: "Stopped by the user" }).first(),
+    ).toBeVisible();
+    await expect(
+      page.getByTestId("activity-event").filter({ hasText: names.main }).filter({ hasText: "Started" }),
+    ).toBeVisible();
     await page.getByRole("combobox", { name: "Session" }).selectOption(sessions.spin.id);
     await expect(
       page.getByTestId("activity-event").filter({ hasText: "Stopped by the user" }).first(),
