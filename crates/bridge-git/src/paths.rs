@@ -420,11 +420,33 @@ mod tests {
         };
         // Everyone (S-1-1-0) may not add files or folders in it.
         icacls(&["/deny", "*S-1-1-0:(WD,AD)"]);
-        let none = protected(Path::new("C:\nowhere"));
+        // What the file system answers this account: an administrator
+        // without UAC, as on hosted runners, may be let through anyway.
+        let direct = std::fs::create_dir(locked.join("direct"));
+        if direct.is_ok() {
+            let _ = std::fs::remove_dir(locked.join("direct"));
+        }
+        let none = protected(Path::new("C:\\nowhere"));
         let refused = check_destination(&locked.join("a").join("tree"), &none);
         let inside = std::fs::read_dir(&locked).map(|entries| entries.count());
         icacls(&["/remove:d", "*S-1-1-0"]);
-        assert_eq!(refused, Err(DestinationError::NotWritable(locked.clone())));
+        match &direct {
+            Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => {
+                assert_eq!(refused, Err(DestinationError::NotWritable(locked.clone())));
+            }
+            Ok(()) => {
+                // The folder is writable for this account, so Git could
+                // create the working tree: the check must not refuse it.
+                eprintln!(
+                    "this account is not stopped by the deny entry; checking only that the check agrees"
+                );
+                assert!(refused.is_ok(), "{refused:?}");
+            }
+            Err(error) => panic!(
+                "creating a folder where Everyone is denied failed with {:?} ({error}), which the check counts as writable",
+                error.kind()
+            ),
+        }
         assert_eq!(inside.unwrap(), 0, "the check leaves nothing behind");
         assert!(check_destination(&locked.join("tree"), &none).is_ok());
         assert_eq!(std::fs::read_dir(&locked).unwrap().count(), 0);
