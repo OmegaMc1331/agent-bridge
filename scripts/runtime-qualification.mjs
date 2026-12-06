@@ -1333,9 +1333,18 @@ async function warmUp() {
     clients.push(main);
     await begin(main, "ascii");
     await main.waitFor("ascii DONE 1000", budget(1000));
-    await api("GET", "/api/v1/supervision");
-    await api("GET", `/api/v1/supervision/sessions/${session.id}/metrics?range=5m`);
-    await api("GET", "/api/v1/supervision/events?limit=50");
+    // Releases before 0.4.0, measured for comparison, have no supervision.
+    const supervised = await api("GET", "/api/v1/supervision").then(
+      () => true,
+      (error) => {
+        if (String(error.message).includes("-> 404")) return false;
+        throw error;
+      },
+    );
+    if (supervised) {
+      await api("GET", `/api/v1/supervision/sessions/${session.id}/metrics?range=5m`);
+      await api("GET", "/api/v1/supervision/events?limit=50");
+    }
     const listed = await api("GET", `/api/v1/projects/${project.id}/worktrees`);
     await api("GET", `/api/v1/worktrees/${listed.worktrees[0].id}/status?refresh=true`);
     main.close();
