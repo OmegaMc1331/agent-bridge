@@ -1278,3 +1278,63 @@ async fn sup17_retention_removes_the_oldest_records_and_nothing_else() {
     );
     assert_eq!(database.list_projects().await.unwrap().len(), 1);
 }
+
+// A transaction that reads before it writes must not fail when another
+// connection commits in between: in WAL mode SQLite answers "database is
+// locked" at once instead of waiting, unless the transaction took the write
+// lock when it began. The supervision journal writes often, so the workspace,
+// the order of projects and sessions, and the first profiles all meet it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn reads_then_writes_do_not_fail_while_events_are_written() {
+    use bridge_core::supervision::{
+        Category, EventKind, EventPayload, EventSource, Severity, SupervisionEvent,
+    };
+    let (database, _dir) = open().await;
+    let mut first = project("/work/one");
+    database.insert_project(&mut first).await.unwrap();
+    let mut second = project("/work/two");
+    database.insert_project(&mut second).await.unwrap();
+    let event = || SupervisionEvent {
+        id: Uuid::new_v4(),
+        sequence: 0,
+        occurred_at: bridge_core::model::now_ms(),
+        kind: EventKind::TerminalUnread,
+        category: Category::Terminal,
+        source: EventSource::Terminal,
+        severity: Severity::Info,
+        project_id: None,
+        repository_id: None,
+        worktree_id: None,
+        session_id: None,
+        execution_id: None,
+        subject: None,
+        summary: "New output not yet viewed".into(),
+        payload: EventPayload::None,
+    };
+    let journal = {
+        let database = database.clone();
+        tokio::spawn(async move {
+            for _ in 0..300 {
+                let mut batch: Vec<SupervisionEvent> = (0..8).map(|_| event()).collect();
+                database.insert_events(&mut batch).await.unwrap();
+            }
+        })
+    };
+    let mut workspace = database.load_workspace().await.unwrap();
+    for round in 0..300 {
+        match database.save_workspace(&workspace).await {
+            Ok(WorkspaceSave::Saved(revision)) => workspace.revision = revision,
+            Ok(WorkspaceSave::Stale(revision)) => panic!("round {round}: stale at {revision}"),
+            Err(error) => panic!("round {round}: saving the workspace failed: {error}"),
+        }
+        let order = if round % 2 == 0 {
+            [second.id, first.id]
+        } else {
+            [first.id, second.id]
+        };
+        if let Err(error) = database.reorder_projects(&order).await {
+            panic!("round {round}: reordering projects failed: {error}");
+        }
+    }
+    journal.await.unwrap();
+}

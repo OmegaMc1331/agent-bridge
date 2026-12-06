@@ -106,6 +106,15 @@ impl Database {
         })
     }
 
+    /// Starts a transaction that holds the write lock from its first
+    /// statement. A deferred transaction that reads first fails at once with
+    /// "database is locked" when another connection commits before it writes
+    /// (WAL mode does not wait in that case); this one waits for the busy
+    /// timeout instead, like a single statement.
+    pub(crate) async fn write(&self) -> Result<Transaction<'static, Sqlite>, StorageError> {
+        Ok(self.pool.begin_with("BEGIN IMMEDIATE").await?)
+    }
+
     pub async fn close(&self) {
         self.pool.close().await;
     }
@@ -145,7 +154,7 @@ impl Database {
             );
         }
         for (version, name, sql) in MIGRATIONS.iter().filter(|migration| migration.0 > current) {
-            let mut transaction = self.pool.begin().await?;
+            let mut transaction = self.write().await?;
             sqlx::raw_sql(*sql).execute(&mut *transaction).await?;
             if *version == 2 {
                 convert_workspace(&mut transaction).await?;
@@ -255,7 +264,7 @@ impl Database {
         &self,
         order: &[ProjectId],
     ) -> Result<Vec<Project>, StorageError> {
-        let mut transaction = self.pool.begin().await?;
+        let mut transaction = self.write().await?;
         let current: Vec<String> =
             sqlx::query_scalar("SELECT id FROM projects ORDER BY position, created_at, name")
                 .fetch_all(&mut *transaction)
@@ -281,7 +290,7 @@ impl Database {
     }
 
     pub async fn seed_profiles(&self, profiles: &[AgentProfile]) -> Result<bool, StorageError> {
-        let mut transaction = self.pool.begin().await?;
+        let mut transaction = self.write().await?;
         let seeded: Option<String> = sqlx::query_scalar("SELECT value FROM metadata WHERE key = ?")
             .bind(PROFILES_SEEDED)
             .fetch_optional(&mut *transaction)
@@ -321,14 +330,14 @@ impl Database {
     }
 
     pub async fn insert_profile(&self, profile: &AgentProfile) -> Result<(), StorageError> {
-        let mut transaction = self.pool.begin().await?;
+        let mut transaction = self.write().await?;
         write_profile(&mut transaction, profile, false).await?;
         transaction.commit().await?;
         Ok(())
     }
 
     pub async fn update_profile(&self, profile: &AgentProfile) -> Result<bool, StorageError> {
-        let mut transaction = self.pool.begin().await?;
+        let mut transaction = self.write().await?;
         let updated = write_profile(&mut transaction, profile, true).await?;
         transaction.commit().await?;
         Ok(updated)
@@ -375,7 +384,7 @@ impl Database {
         project: ProjectId,
         order: &[SessionId],
     ) -> Result<Vec<Session>, StorageError> {
-        let mut transaction = self.pool.begin().await?;
+        let mut transaction = self.write().await?;
         let current: Vec<String> = sqlx::query_scalar(
             "SELECT id FROM sessions WHERE project_id = ? ORDER BY position, created_at",
         )
@@ -559,7 +568,7 @@ impl Database {
         workspace: &Workspace,
     ) -> Result<WorkspaceSave, StorageError> {
         let base = i64::try_from(workspace.revision).unwrap_or(i64::MAX);
-        let mut transaction = self.pool.begin().await?;
+        let mut transaction = self.write().await?;
         let current: Option<i64> =
             sqlx::query_scalar("SELECT revision FROM workspace_state WHERE id = 1")
                 .fetch_optional(&mut *transaction)

@@ -188,7 +188,7 @@ impl Database {
     }
 
     pub async fn insert_events(&self, events: &mut [SupervisionEvent]) -> Result<(), StorageError> {
-        let mut transaction = self.pool.begin().await?;
+        let mut transaction = self.write().await?;
         for event in events.iter_mut() {
             event.sequence = sqlx::query_scalar(
                 "INSERT INTO supervision_events (id, occurred_at, kind, category, source, severity,
@@ -505,7 +505,7 @@ impl Database {
     }
 
     pub async fn seed_rules(&self, rules: &[NotificationRule]) -> Result<bool, StorageError> {
-        let mut transaction = self.pool.begin().await?;
+        let mut transaction = self.write().await?;
         let seeded: Option<String> = sqlx::query_scalar("SELECT value FROM metadata WHERE key = ?")
             .bind(RULES_SEEDED)
             .fetch_optional(&mut *transaction)
