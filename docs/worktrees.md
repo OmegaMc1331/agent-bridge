@@ -78,7 +78,7 @@ Agent Bridge never deletes, prunes or repairs anything on its own to make its re
 | `active_sessions` | A session runs in it. Stop it first. |
 | `staged_changes`, `unstaged_changes`, `untracked_files`, `ignored_files`, `conflicts` | It has files that would be lost, including ignored ones such as build output or `.env`. |
 | `unreachable_commits` | Its `HEAD` has commits no branch or tag contains (a detached HEAD after committing). |
-| `submodules` | It has initialised submodules. |
+| `submodules` | It declares submodules (a `.gitmodules` file), or Git reports a submodule in it. |
 | `operation_in_progress` | A merge, rebase, cherry-pick, revert or bisect is in progress. |
 | `missing`, `unlisted`, `status_unavailable`, `locked` | Its state cannot be checked, or Git has it locked. |
 

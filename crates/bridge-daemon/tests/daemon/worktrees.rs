@@ -704,6 +704,32 @@ fn g08_a_folder_held_open_by_another_program_is_reported_and_kept() {
 }
 
 #[test]
+fn g08_working_trees_that_declare_submodules_are_not_removed() {
+    let daemon = Daemon::start();
+    let token = daemon.browser_token();
+    let main = git_repository(daemon.home.path(), "repo");
+    let project = project_at(&daemon, &token, &main);
+    let target = daemon.home.path().join("modules");
+    let linked = new_worktree(&daemon, &token, &project, "feature/modules", &target);
+    commit_file(
+        &target,
+        ".gitmodules",
+        "[submodule \"lib\"]\n\tpath = lib\n\turl = ../lib\n",
+        "declare a submodule",
+    );
+    let check = removal(&daemon, &token, &linked);
+    let codes: Vec<&str> = check["blockers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|blocker| blocker["code"].as_str())
+        .collect();
+    assert_eq!(check["allowed"], false, "{check}");
+    assert_eq!(codes, ["submodules"], "{check}");
+    assert!(target.join(".gitmodules").exists());
+}
+
+#[test]
 fn g08_g09_g22_removal_keeps_user_files_branches_and_history() {
     let daemon = Daemon::start();
     let token = daemon.browser_token();
