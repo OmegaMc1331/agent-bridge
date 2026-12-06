@@ -1,10 +1,10 @@
 #!/usr/bin/env node
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { connect } from "node:net";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { parseArgs } from "node:util";
 
 import { resizeKeepingHistory } from "../web/src/features/terminals/sink.ts";
@@ -541,6 +541,19 @@ async function start(kind, count, opened) {
   return session;
 }
 
+function fixtureRunning(pid) {
+  if (!pid || !alive(pid)) return false;
+  const listed =
+    process.platform === "win32"
+      ? spawnSync("tasklist", ["/FI", `PID eq ${pid}`, "/FO", "CSV", "/NH"], { encoding: "utf8" })
+      : spawnSync("ps", ["-o", "comm=", "-p", String(pid)], { encoding: "utf8" });
+  if (listed.error) return true;
+  const name = basename(harness.fixture)
+    .replace(/\.exe$/i, "")
+    .toLowerCase();
+  return listed.stdout.toLowerCase().includes(name);
+}
+
 async function finish(opened, clients, problems) {
   for (const client of clients) if (!client.socket.closed) client.drop();
   for (const session of opened) {
@@ -549,7 +562,7 @@ async function finish(opened, clients, problems) {
   }
   await sleep(300);
   for (const session of opened) {
-    if (session.process_id && alive(session.process_id)) {
+    if (fixtureRunning(session.process_id)) {
       problems.push(`the agent of ${session.name} (pid ${session.process_id}) is still running after stop`);
     }
   }
@@ -1161,7 +1174,7 @@ async function main() {
     rssBeforeMiB: mib(baseline.rss),
     rssAfterMiB: mib(end.rss),
     rssLifetimePeakMiB: mib(end.peak),
-    leftoverAgents: agentPids.filter((pid) => pid && alive(pid)).length,
+    leftoverAgents: agentPids.filter(fixtureRunning).length,
   };
   const resourceProblems = [];
   if (resources.leftoverAgents > 0)
