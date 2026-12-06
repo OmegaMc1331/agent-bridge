@@ -27,6 +27,7 @@ const { values: options } = parseArgs({
     settle: { type: "string", default: "8" },
     worktrees: { type: "boolean", default: false },
     isolated: { type: "boolean", default: false },
+    supervision: { type: "boolean", default: false },
     out: { type: "string" },
   },
 });
@@ -544,6 +545,72 @@ const samePath = (left, right) => {
     : clean(left) === clean(right);
 };
 
+// What supervision reports for a running agent, read the way the supervision
+// view reads it, until its resources are measured.
+async function supervisedRow(sessionId) {
+  const deadline = now() + 15_000;
+  let row = null;
+  let method = null;
+  while (now() < deadline) {
+    const overview = await api("GET", "/api/v1/supervision");
+    method = overview.sampling.method;
+    row =
+      overview.sessions.find((item) => item.session_id === sessionId) ?? null;
+    if (
+      row &&
+      ["measured", "partial", "unavailable", "disabled"].includes(
+        row.resources.reading,
+      )
+    )
+      break;
+    await sleep(1000);
+  }
+  if (!row) return null;
+  return {
+    status: row.status,
+    activity: row.activity,
+    agentState: row.agent_state,
+    unread: row.unread,
+    run: row.execution?.number ?? null,
+    method,
+    reading: row.resources.reading,
+    cpuPercent: row.resources.cpu_percent,
+    memoryMiB:
+      row.resources.memory_bytes === null
+        ? null
+        : mib(row.resources.memory_bytes),
+    processes: row.resources.processes,
+  };
+}
+
+async function supervisedEnd(sessionId) {
+  const runs = await api(
+    "GET",
+    `/api/v1/supervision/sessions/${sessionId}/executions`,
+  );
+  const page = await api(
+    "GET",
+    `/api/v1/supervision/events?session_id=${sessionId}&limit=500`,
+  );
+  const kinds = {};
+  for (const event of page.events)
+    kinds[event.kind] = (kinds[event.kind] ?? 0) + 1;
+  return {
+    runs: runs.map((run) => ({
+      number: run.number,
+      state: run.state,
+      stopReason: run.stop_reason,
+      exitCode: run.exit_code,
+      exitSignal: run.exit_signal,
+      seconds:
+        run.ended_at === null
+          ? null
+          : Math.round((run.ended_at - run.started_at) / 100) / 10,
+    })),
+    eventKinds: kinds,
+  };
+}
+
 async function exercise(chosen, project, token) {
   const result = {
     agent: chosen.id,
@@ -618,6 +685,8 @@ async function exercise(chosen, project, token) {
     };
   }
 
+  if (options.supervision)
+    result.supervision = { whileRunning: await supervisedRow(session.id) };
   const table = processTable();
   const tree = descendants(session.process_id, table);
   result.processTree = 1 + tree.length;
@@ -686,6 +755,8 @@ async function exercise(chosen, project, token) {
     alive,
   ).length;
   live.close();
+  if (options.supervision)
+    Object.assign(result.supervision, await supervisedEnd(session.id));
   await api("DELETE", `/api/v1/sessions/${session.id}`);
   let worktreeHealthy = true;
   if (worktree) {
@@ -733,8 +804,20 @@ async function exercise(chosen, project, token) {
       join(home, "agent-config", chosen.id),
     );
   }
+  const supervised = result.supervision;
+  const supervisionHealthy =
+    !supervised ||
+    (supervised.whileRunning?.status === "running" &&
+      supervised.whileRunning.agentState === "unknown" &&
+      ["measured", "partial"].includes(supervised.whileRunning.reading) &&
+      supervised.runs.length === 1 &&
+      supervised.runs[0].state === "exited" &&
+      supervised.runs[0].stopReason === "user_stop" &&
+      (supervised.eventKinds.session_started ?? 0) === 1 &&
+      (supervised.eventKinds.session_exited ?? 0) === 1);
   const healthy =
     worktreeHealthy &&
+    supervisionHealthy &&
     result.runningAfterChecks &&
     result.sameProcess &&
     bytes > 0 &&
@@ -780,6 +863,7 @@ async function main() {
     git: status.git.version,
     worktrees: options.worktrees,
     isolated: options.isolated,
+    supervision: options.supervision,
     daemonIdleMiB: idle,
     results,
   };
