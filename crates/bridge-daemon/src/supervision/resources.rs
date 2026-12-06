@@ -536,4 +536,40 @@ mod tests {
         assert_eq!(run.coarse.len(), 1);
         assert_eq!(run.coarse[0].cpu_percent, Some(20.0));
     }
+
+    #[test]
+    fn histories_stay_bounded_and_keep_the_newest_points() {
+        let mut run = RunUsage::default();
+        // Ten hours of samples every two seconds.
+        for step in 0..18_000_i64 {
+            let sample = Sample {
+                at: step * 2_000,
+                cpu_percent: Some(1.0),
+                memory_bytes: Some(1),
+                processes: 1,
+                reading: Reading::Measured,
+            };
+            push(&mut run.fine, sample, FINE_POINTS);
+            aggregate(&mut run, sample);
+        }
+        assert_eq!(run.fine.len(), FINE_POINTS);
+        assert_eq!(
+            run.fine.back().map(|sample| sample.at),
+            Some(17_999 * 2_000)
+        );
+        assert_eq!(run.coarse.len(), COARSE_POINTS);
+        let newest = run.coarse.back().map(|point| point.at).unwrap_or_default();
+        // The bucket holding the last sample is still open.
+        let last: i64 = 17_999 * 2_000;
+        assert_eq!(
+            newest,
+            last - last.rem_euclid(COARSE_BUCKET_MS) - COARSE_BUCKET_MS
+        );
+        assert!(
+            run.coarse
+                .iter()
+                .zip(run.coarse.iter().skip(1))
+                .all(|(a, b)| b.at - a.at == COARSE_BUCKET_MS)
+        );
+    }
 }
