@@ -15,6 +15,8 @@ use crate::error::ApiError;
 const MAX_ENTRIES: usize = 256;
 const MAX_WEIGHT: usize = 32 << 20;
 const IDLE_ENTRY: Duration = Duration::from_secs(300);
+const MAX_PENDING: usize = 64;
+const MAX_PENDING_PER_PLACE: usize = 16;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum ReadKey {
@@ -48,6 +50,21 @@ impl ReadKey {
             _ => None,
         }
     }
+
+    fn place(&self) -> Place {
+        match self {
+            Self::Status(id) | Self::Diff { worktree: id, .. } => Place::Worktree(*id),
+            Self::History { repository: id, .. } | Self::References(id) | Self::Shallow(id) => {
+                Place::Repository(*id)
+            }
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Place {
+    Worktree(WorktreeId),
+    Repository(RepositoryId),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -74,10 +91,12 @@ struct Stored {
     weight: usize,
 }
 
+// The slot keeps the sender, not a receiver, so the computation can see when
+// every client waiting for it has gone.
 struct Flight {
     started: Instant,
     epoch: u64,
-    outcome: watch::Receiver<Option<Outcome>>,
+    outcome: Arc<watch::Sender<Option<Outcome>>>,
 }
 
 #[derive(Default)]
@@ -96,6 +115,8 @@ struct Counters {
     cached: AtomicU64,
     failed: AtomicU64,
     evicted: AtomicU64,
+    refused: AtomicU64,
+    cancelled: AtomicU64,
 }
 
 #[derive(Debug, Clone, Copy, Default, Serialize)]
@@ -106,6 +127,9 @@ pub struct ReadStats {
     pub cached: u64,
     pub failed: u64,
     pub evicted: u64,
+    pub refused: u64,
+    pub cancelled: u64,
+    pub pending: usize,
     pub entries: usize,
     pub weight_bytes: usize,
 }
@@ -120,6 +144,7 @@ enum Next {
     Done(Stored),
     Join(watch::Receiver<Option<Outcome>>),
     WaitThenRetry(watch::Receiver<Option<Outcome>>),
+    Busy,
 }
 
 impl Reads {
@@ -147,12 +172,25 @@ impl Reads {
                     let _ = outcome.wait_for(Option::is_some).await;
                     continue;
                 }
+                Next::Busy => {
+                    self.counters.refused.fetch_add(1, Ordering::Relaxed);
+                    return Err(ApiError::too_many(
+                        "git_reads_busy",
+                        "too many different Git reads are waiting; try again shortly",
+                        1,
+                    ));
+                }
             };
             let result = match outcome.wait_for(Option::is_some).await {
                 Ok(outcome) => outcome.clone(),
                 Err(_) => None,
             };
+            // A read is dropped when its last waiting client leaves; a client
+            // that joined at that moment starts it again.
             let Some(result) = result else {
+                if compute.is_some() {
+                    continue;
+                }
                 return Err(ApiError::internal(
                     "a shared Git read stopped before it finished",
                 ));
@@ -193,20 +231,32 @@ impl Reads {
             };
             if joinable {
                 self.counters.shared.fetch_add(1, Ordering::Relaxed);
-                return Next::Join(flight.outcome.clone());
+                return Next::Join(flight.outcome.subscribe());
             }
-            return Next::WaitThenRetry(flight.outcome.clone());
+            return Next::WaitThenRetry(flight.outcome.subscribe());
         }
+        let place = key.place();
+        let (pending, here) = slots
+            .iter()
+            .filter(|(_, slot)| slot.running.is_some())
+            .fold((0, 0), |(all, here), (other, _)| {
+                (all + 1, here + usize::from(other.place() == place))
+            });
+        if pending >= MAX_PENDING || here >= MAX_PENDING_PER_PLACE {
+            return Next::Busy;
+        }
+        let slot = slots.entry(key.clone()).or_default();
         let Some(compute) = compute.take() else {
             unreachable!("a read starts at most one computation, and then only joins it");
         };
         let (sender, outcome) = watch::channel(None);
+        let sender = Arc::new(sender);
         let started = Instant::now();
         let epoch = slot.epoch;
         slot.running = Some(Flight {
             started,
             epoch,
-            outcome: outcome.clone(),
+            outcome: Arc::clone(&sender),
         });
         self.counters.computed.fetch_add(1, Ordering::Relaxed);
         let slots_handle = Arc::clone(&self.slots);
@@ -215,7 +265,25 @@ impl Reads {
         // The computation runs on its own task, so a client that disconnects
         // does not cancel a read other clients are waiting for.
         tokio::spawn(async move {
-            let result = compute().await.map(|value| {
+            let computed = tokio::select! {
+                computed = compute() => Some(computed),
+                () = sender.closed() => None,
+            };
+            let Some(computed) = computed else {
+                counters.cancelled.fetch_add(1, Ordering::Relaxed);
+                let mut slots = slots_handle.lock();
+                if let Some(slot) = slots.get_mut(&owned_key)
+                    && slot
+                        .running
+                        .as_ref()
+                        .is_some_and(|flight| flight.started == started)
+                {
+                    slot.running = None;
+                }
+                trim(&mut slots, &counters);
+                return;
+            };
+            let result = computed.map(|value| {
                 let weight = weigh(&value);
                 Stored {
                     value: Arc::new(value),
@@ -283,6 +351,9 @@ impl Reads {
             cached: counters.cached.load(Ordering::Relaxed),
             failed: counters.failed.load(Ordering::Relaxed),
             evicted: counters.evicted.load(Ordering::Relaxed),
+            refused: counters.refused.load(Ordering::Relaxed),
+            cancelled: counters.cancelled.load(Ordering::Relaxed),
+            pending: slots.values().filter(|slot| slot.running.is_some()).count(),
             entries: slots.values().filter(|slot| slot.value.is_some()).count(),
             weight_bytes: slots
                 .values()
@@ -557,5 +628,144 @@ mod tests {
         let stats = reads.stats();
         assert!(stats.weight_bytes <= MAX_WEIGHT, "{stats:?}");
         assert!(stats.evicted >= 8, "{stats:?}");
+    }
+
+    fn diff(worktree: Uuid, path: usize) -> ReadKey {
+        ReadKey::Diff {
+            worktree,
+            staged: false,
+            paths: vec![format!("file-{path}")],
+        }
+    }
+
+    fn start(
+        reads: &Arc<Reads>,
+        runs: &Arc<AtomicUsize>,
+        key: ReadKey,
+    ) -> tokio::task::JoinHandle<Result<u32, ApiError>> {
+        let reads = Arc::clone(reads);
+        let compute = counted(runs, Duration::from_secs(30), 1);
+        tokio::spawn(async move {
+            reads
+                .read(key, Freshness::Recent(Duration::from_secs(1)), one, compute)
+                .await
+                .map(|shared| *shared.value)
+        })
+    }
+
+    #[tokio::test]
+    async fn f02_distinct_pending_reads_are_bounded_per_place_and_in_all() {
+        let reads = Arc::new(Reads::default());
+        let runs = Arc::new(AtomicUsize::new(0));
+        let tree = Uuid::new_v4();
+        let mut waiting: Vec<_> = (0..MAX_PENDING_PER_PLACE)
+            .map(|path| start(&reads, &runs, diff(tree, path)))
+            .collect();
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        let refused = start(&reads, &runs, diff(tree, MAX_PENDING_PER_PLACE))
+            .await
+            .unwrap()
+            .expect_err("a seventeenth different read of one working tree waits for none");
+        assert_eq!(refused.code(), "git_reads_busy");
+        let response = axum::response::IntoResponse::into_response(refused);
+        assert_eq!(response.status(), axum::http::StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(response.headers()["retry-after"], "1");
+        waiting.push(start(&reads, &runs, diff(tree, 0)));
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        assert_eq!(
+            reads.stats().shared,
+            1,
+            "joining a pending read is still allowed"
+        );
+
+        for index in MAX_PENDING_PER_PLACE..MAX_PENDING {
+            waiting.push(start(&reads, &runs, ReadKey::Status(Uuid::new_v4())));
+            if index % 8 == 0 {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        let stats = reads.stats();
+        assert_eq!(stats.pending, MAX_PENDING);
+        let refused = start(&reads, &runs, ReadKey::Status(Uuid::new_v4()))
+            .await
+            .unwrap()
+            .expect_err("no more than 64 different reads wait in all");
+        assert_eq!(refused.code(), "git_reads_busy");
+        assert_eq!(reads.stats().refused, 2);
+        assert_eq!(runs.load(Ordering::SeqCst), MAX_PENDING);
+
+        for task in &waiting {
+            task.abort();
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        let stats = reads.stats();
+        assert_eq!(
+            stats.pending, 0,
+            "reads nobody waits for any more are dropped"
+        );
+        assert_eq!(stats.cancelled, MAX_PENDING as u64);
+    }
+
+    #[tokio::test]
+    async fn f02_a_read_every_client_left_stops_and_frees_its_place() {
+        struct Dropped(Arc<AtomicUsize>);
+        impl Drop for Dropped {
+            fn drop(&mut self) {
+                self.0.fetch_add(1, Ordering::SeqCst);
+            }
+        }
+        let reads = Arc::new(Reads::default());
+        let dropped = Arc::new(AtomicUsize::new(0));
+        let key = ReadKey::Status(Uuid::new_v4());
+        let clients: Vec<_> = (0..3)
+            .map(|_| {
+                let reads = Arc::clone(&reads);
+                let key = key.clone();
+                let guard = Dropped(Arc::clone(&dropped));
+                tokio::spawn(async move {
+                    reads
+                        .read(
+                            key,
+                            Freshness::Recent(Duration::from_secs(1)),
+                            one,
+                            move || {
+                                Box::pin(async move {
+                                    let _guard = guard;
+                                    std::future::pending::<Result<u32, ApiError>>().await
+                                })
+                            },
+                        )
+                        .await
+                        .map(|shared| *shared.value)
+                })
+            })
+            .collect();
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        assert_eq!(reads.stats().pending, 1);
+        clients[0].abort();
+        clients[1].abort();
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        assert_eq!(reads.stats().pending, 1, "one client still waits");
+        clients[2].abort();
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        let stats = reads.stats();
+        assert_eq!((stats.pending, stats.cancelled), (0, 1));
+        assert!(
+            dropped.load(Ordering::SeqCst) >= 1,
+            "the computation was dropped"
+        );
+
+        let runs = Arc::new(AtomicUsize::new(0));
+        let again = reads
+            .read(
+                key,
+                Freshness::Recent(Duration::from_secs(1)),
+                one,
+                counted(&runs, Duration::from_millis(1), 9),
+            )
+            .await
+            .expect("the same read runs again later");
+        assert_eq!(*again.value, 9);
     }
 }
