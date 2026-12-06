@@ -318,6 +318,13 @@ impl Sessions {
             .is_some_and(|runtime| !runtime.is_exited())
     }
 
+    pub fn last_output(&self, id: SessionId) -> Option<i64> {
+        self.supervisor
+            .get(id)
+            .filter(|runtime| !runtime.is_exited())
+            .map(|runtime| runtime.last_output_ms())
+    }
+
     pub async fn handle_exit(&self, exit: RuntimeExit) {
         let id = exit.session_id;
         let _guard = self.guard(id).await;

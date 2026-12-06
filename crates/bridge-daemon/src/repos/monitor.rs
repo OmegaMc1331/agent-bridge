@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 
-use bridge_core::model::{ProjectId, RepositoryId, Worktree, WorktreeId};
+use bridge_core::model::{ProjectId, RepositoryId, Session, Worktree, WorktreeId, now_ms};
 use tokio::sync::watch;
 
 use super::announce;
@@ -12,6 +12,8 @@ use crate::views::Event;
 
 const TICK: Duration = Duration::from_secs(2);
 const WATCH_FOR: Duration = Duration::from_secs(60);
+const QUIET_MS: i64 = 1_000;
+const ACTIVITY_EVERY: Duration = Duration::from_secs(10);
 const WORKTREE_FILES: &[&str] = &[
     "HEAD",
     "index",
@@ -42,6 +44,15 @@ pub struct Watch {
     requested: Instant,
     fingerprint: Option<Vec<Stamp>>,
     exists: Option<bool>,
+    activity: i64,
+    signalled: Instant,
+}
+
+fn runs_in(session: &Session, id: WorktreeId, path: &Path) -> bool {
+    session.worktree_id.map_or_else(
+        || Path::new(&session.cwd).starts_with(path),
+        |worktree| worktree == id,
+    )
 }
 
 fn stamp(path: &Path) -> Stamp {
@@ -92,6 +103,8 @@ impl super::Repos {
             requested: Instant::now(),
             fingerprint: None,
             exists: None,
+            activity: now_ms(),
+            signalled: Instant::now(),
         };
         let (exists, fingerprint) = worktree_fingerprint(&watch);
         watch.exists = Some(exists);
@@ -144,6 +157,8 @@ pub async fn run_monitor(app: Arc<App>, mut shutdown: watch::Receiver<bool>) {
                         requested: watch.requested,
                         fingerprint: None,
                         exists: None,
+                        activity: watch.activity,
+                        signalled: watch.signalled,
                     },
                 )
             })
@@ -176,22 +191,26 @@ pub async fn run_monitor(app: Arc<App>, mut shutdown: watch::Receiver<bool>) {
         let Ok((samples, repository_samples)) = sampled else {
             continue;
         };
-        let expired: Vec<&Sample> = samples.iter().filter(|sample| sample.expired).collect();
+        let sessions = app.database.list_sessions().await.unwrap_or_default();
         let mut keep: HashSet<WorktreeId> = HashSet::new();
-        if !expired.is_empty()
-            && let Ok(sessions) = app.database.list_sessions().await
-        {
-            for sample in &expired {
-                let pinned = sessions.iter().any(|session| {
-                    app.sessions.is_active(session.id)
-                        && (session.worktree_id == Some(sample.id)
-                            || Path::new(&session.cwd).starts_with(&sample.path))
-                });
-                if pinned {
-                    keep.insert(sample.id);
+        let mut activity: HashMap<WorktreeId, i64> = HashMap::new();
+        for sample in &samples {
+            let mut pinned = false;
+            for session in sessions
+                .iter()
+                .filter(|session| runs_in(session, sample.id, &sample.path))
+            {
+                if let Some(last) = app.sessions.last_output(session.id) {
+                    pinned = true;
+                    let latest = activity.entry(sample.id).or_insert(last);
+                    *latest = (*latest).max(last);
                 }
             }
+            if pinned {
+                keep.insert(sample.id);
+            }
         }
+        let now = now_ms();
         let mut events = Vec::new();
         {
             let mut watched = app.repos.watched.lock();
@@ -210,11 +229,19 @@ pub async fn run_monitor(app: Arc<App>, mut shutdown: watch::Receiver<bool>) {
                         repository_id: sample.repository_id,
                     });
                 }
-                if watch
+                let mut changed = watch
                     .fingerprint
                     .as_ref()
-                    .is_some_and(|previous| *previous != sample.fingerprint)
+                    .is_some_and(|previous| *previous != sample.fingerprint);
+                if let Some(&latest) = activity.get(&sample.id)
+                    && latest > watch.activity
+                    && (now - latest >= QUIET_MS || watch.signalled.elapsed() >= ACTIVITY_EVERY)
                 {
+                    watch.activity = latest;
+                    watch.signalled = Instant::now();
+                    changed = true;
+                }
+                if changed {
                     events.push(Event::GitStatusChanged {
                         worktree_id: sample.id,
                         project_id: sample.project_id,

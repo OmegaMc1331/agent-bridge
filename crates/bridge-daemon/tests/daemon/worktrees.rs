@@ -603,6 +603,55 @@ fn g07_external_changes_are_announced_without_a_restart() {
 }
 
 #[test]
+fn g07_files_written_by_a_session_invalidate_the_status() {
+    let daemon = Daemon::start();
+    let token = daemon.browser_token();
+    fixture_profile(&daemon, &token, "writer", &["write-cwd", "notes.txt"]);
+    let main = git_repository(daemon.home.path(), "repo");
+    let project = project_at(&daemon, &token, &main);
+    let linked = new_worktree(
+        &daemon,
+        &token,
+        &project,
+        "feature/notes",
+        &daemon.home.path().join("notes"),
+    );
+    let cached = |daemon: &Daemon| {
+        let (status, view) = daemon.call(
+            "GET",
+            &format!(
+                "/api/v1/worktrees/{}/status",
+                linked["id"].as_str().unwrap()
+            ),
+            Some(&token),
+            None,
+        );
+        assert_eq!(status, 200, "{view}");
+        view
+    };
+    assert!(cached(&daemon)["entries"].as_array().unwrap().is_empty());
+    let mut socket = connect(&daemon, "/ws/v1/events", &token, None).expect("events");
+    let mut events = Terminal::default();
+
+    let (status, session) = session_in(&daemon, &token, &project, &linked, "writer");
+    assert_eq!(status, 201, "{session}");
+    events.wait_until(
+        &mut socket,
+        "a status change after the session wrote",
+        |events| {
+            events.messages.iter().any(|message| {
+                message["type"] == "git_status_changed" && message["worktree_id"] == linked["id"]
+            })
+        },
+    );
+    let after = cached(&daemon);
+    assert_eq!(after["entries"][0]["path"], "notes.txt", "{after}");
+    assert_eq!(after["entries"][0]["kind"], "untracked");
+    assert!(!main.join("notes.txt").exists());
+    close_gracefully(&mut socket);
+}
+
+#[test]
 fn g08_g09_g22_removal_keeps_user_files_branches_and_history() {
     let daemon = Daemon::start();
     let token = daemon.browser_token();

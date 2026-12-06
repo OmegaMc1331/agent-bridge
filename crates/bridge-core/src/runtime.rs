@@ -297,6 +297,10 @@ impl SessionRuntime {
         matches!(*self.status.borrow(), RuntimeStatus::Exited(_))
     }
 
+    pub fn last_output_ms(&self) -> i64 {
+        self.last_output.load(Ordering::Relaxed)
+    }
+
     pub fn subscribe_output(&self) -> watch::Receiver<u64> {
         self.output.subscribe()
     }

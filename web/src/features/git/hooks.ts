@@ -5,6 +5,7 @@ import { type Failure, type Loadable, failureOf, retain, useGit } from "../../st
 import type { BranchList, WorktreeList, WorktreeStatus } from "../../api/types";
 
 const STATUS_PERIOD = 30_000;
+const STATUS_FRESH_FOR = 10_000;
 const STATUS_PERIOD_MAX = 300_000;
 
 function idle<T>(): Loadable<T> {
@@ -36,6 +37,12 @@ export function useWorktreeStatus(worktreeId: string | null | undefined): Loadab
   useEffect(() => {
     if (worktreeId && needed) void useGit.getState().loadStatus(worktreeId);
   }, [worktreeId, needed]);
+  useEffect(() => {
+    if (!worktreeId) return;
+    const shown = useGit.getState().statuses[worktreeId];
+    if (shown?.data && !shown.loading && Date.now() - shown.at > STATUS_FRESH_FOR)
+      void useGit.getState().loadStatus(worktreeId);
+  }, [worktreeId]);
   useEffect(() => {
     if (!worktreeId || !visible) return;
     let delay = failing ? STATUS_PERIOD * 2 : STATUS_PERIOD;
