@@ -1,5 +1,6 @@
 import type {
   AgentProfile,
+  AppNotification,
   Availability,
   BranchList,
   CommitDetails,
@@ -8,20 +9,28 @@ import type {
   CreateWorktreeInput,
   DaemonStatus,
   DirectoryListing,
+  EventFilters,
+  EventPage,
+  Execution,
   ExportFormat,
   ExportScope,
   FileDiff,
   GitOperation,
   History,
   Layout,
+  NotificationPage,
+  NotificationRule,
   Preferences,
   PreferencesPatch,
   Preset,
   ProfileInput,
   Project,
   RemovalCheck,
+  RuleInput,
   SavedLayout,
   Session,
+  SessionMetrics,
+  SupervisionOverview,
   TerminalExport,
   Workspace,
   Worktree,
@@ -149,6 +158,27 @@ export function query(values: Record<string, string | number | boolean | undefin
   return text ? `?${text}` : "";
 }
 
+function eventParams(filters: EventFilters, extra: Record<string, string | number | undefined> = {}) {
+  return query({
+    category: filters.categories.length ? filters.categories.join(",") : undefined,
+    severity: filters.severities.length ? filters.severities.join(",") : undefined,
+    session_id: filters.sessionId ?? undefined,
+    project_id: filters.projectId ?? undefined,
+    q: filters.text.trim() || undefined,
+    ...extra,
+  });
+}
+
+async function exportEvents(filters: EventFilters, format: "json" | "csv"): Promise<Blob> {
+  const { text } = await call(
+    "GET",
+    `/supervision/events/export${eventParams(filters, { format })}`,
+    undefined,
+    format === "csv" ? "text/csv" : "application/json",
+  );
+  return new Blob([text], { type: format === "csv" ? "text/csv;charset=utf-8" : "application/json" });
+}
+
 export const api = {
   status: () => request<DaemonStatus>("GET", "/status"),
   exchange: (code: string) => request<{ token: string }>("POST", "/auth/exchange", { code }),
@@ -216,6 +246,32 @@ export const api = {
     put: (workspace: Workspace) => request<Workspace>("PUT", "/workspace", workspace),
   },
 
+  supervision: {
+    overview: () => request<SupervisionOverview>("GET", "/supervision"),
+    metrics: (sessionId: string, range: "5m" | "1h") =>
+      request<SessionMetrics>("GET", `/supervision/sessions/${id(sessionId)}/metrics${query({ range })}`),
+    executions: (sessionId: string) =>
+      request<Execution[]>("GET", `/supervision/sessions/${id(sessionId)}/executions?limit=50`),
+    events: (filters: EventFilters, cursor: { before?: number; after?: number } = {}, limit = 100) =>
+      request<EventPage>("GET", `/supervision/events${eventParams(filters, { ...cursor, limit })}`),
+    exportEvents,
+  },
+  notifications: {
+    list: (before?: number, limit = 50) =>
+      request<NotificationPage>("GET", `/notifications${query({ before, limit })}`),
+    read: (notificationId: string, read = true) =>
+      request<AppNotification>("POST", `/notifications/${id(notificationId)}/read${query({ read })}`),
+    readAll: () => request<{ count: number }>("POST", "/notifications/read"),
+    remove: (notificationId: string) => request<null>("DELETE", `/notifications/${id(notificationId)}`),
+  },
+  rules: {
+    list: () => request<NotificationRule[]>("GET", "/notification-rules"),
+    create: (rule: RuleInput) => request<NotificationRule>("POST", "/notification-rules", rule),
+    update: (ruleId: string, rule: RuleInput) =>
+      request<NotificationRule>("PUT", `/notification-rules/${id(ruleId)}`, rule),
+    remove: (ruleId: string) => request<null>("DELETE", `/notification-rules/${id(ruleId)}`),
+    reset: () => request<NotificationRule[]>("POST", "/notification-rules/reset"),
+  },
   preferences: {
     get: () => request<Preferences>("GET", "/preferences"),
     patch: (patch: PreferencesPatch) => request<Preferences>("PATCH", "/preferences", patch),

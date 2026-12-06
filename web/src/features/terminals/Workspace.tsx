@@ -1,6 +1,8 @@
 import {
+  Activity,
   Bookmark,
   Columns2,
+  Gauge,
   Command as CommandIcon,
   GitBranch,
   Grid2x2,
@@ -22,6 +24,8 @@ import { usePageVisible } from "../../hooks/usePageVisible";
 import { useApp } from "../../stores/app";
 import { openDialog } from "../../stores/dialogs";
 import { useGit } from "../../stores/git";
+import { type View, useSupervision } from "../../stores/supervision";
+import { NotificationButton } from "../supervision/NotificationCenter";
 import { openPanelFor } from "../git/target";
 import { holdResizes } from "./resizeGate";
 import {
@@ -50,7 +54,44 @@ const PRESETS: { preset: Preset; label: string; icon: typeof SquareTerminal }[] 
   { preset: "quad", label: "Quad", icon: Grid2x2 },
 ];
 
+const VIEWS: { view: View; label: string; icon: typeof SquareTerminal }[] = [
+  { view: "terminals", label: "Terminals", icon: SquareTerminal },
+  { view: "supervision", label: "Supervision", icon: Gauge },
+  { view: "activity", label: "Activity", icon: Activity },
+];
+
+function ViewSwitch() {
+  const view = useSupervision((state) => state.view);
+  const setView = useSupervision((state) => state.setView);
+  return (
+    <div
+      role="radiogroup"
+      aria-label="View"
+      className="flex rounded-md border border-line-strong bg-canvas p-0.5"
+    >
+      {VIEWS.map(({ view: value, label, icon: Icon }) => (
+        <button
+          key={value}
+          type="button"
+          role="radio"
+          aria-checked={view === value}
+          aria-label={label}
+          title={label}
+          onClick={() => setView(value)}
+          className={`flex h-6.5 items-center gap-1.5 rounded px-2 text-xs transition-colors ${
+            view === value ? "bg-hover text-ink" : "text-ink-faint hover:text-ink"
+          }`}
+        >
+          <Icon size={13} />
+          <span className="hidden lg:inline">{label}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
 export function Toolbar() {
+  const view = useSupervision((state) => state.view);
   const shape = useApp((state) => shapeOf(state.workspace.layout));
   const changeLayout = useApp((state) => state.changeLayout);
   const groupIndex = useApp((state) => {
@@ -74,8 +115,13 @@ export function Toolbar() {
 
   return (
     <header className="flex h-12 shrink-0 items-center gap-3 border-b border-line px-3">
+      <ViewSwitch />
       <div className="flex min-w-0 flex-1 items-center gap-2 text-sm">
-        {session ? (
+        {view === "supervision" ? (
+          <span className="font-medium text-ink">Supervision</span>
+        ) : view === "activity" ? (
+          <span className="font-medium text-ink">Activity</span>
+        ) : session ? (
           <>
             <span className="truncate text-ink-faint">{project?.name ?? "Unknown project"}</span>
             <span className="text-ink-faint">/</span>
@@ -86,32 +132,37 @@ export function Toolbar() {
           <span className="text-ink-faint">Group {groupIndex + 1} is empty</span>
         )}
       </div>
-      <div
-        role="radiogroup"
-        aria-label="Layout"
-        className="flex rounded-md border border-line-strong bg-canvas p-0.5"
-      >
-        {PRESETS.map(({ preset, label, icon: Icon }) => (
-          <button
-            key={preset}
-            type="button"
-            role="radio"
-            aria-checked={shape === preset}
-            title={`${label} layout`}
-            aria-label={`${label} layout`}
-            onClick={() => changeLayout((layout) => applyPreset(layout, preset))}
-            className={`flex h-6.5 items-center gap-1.5 rounded px-2 text-xs transition-colors ${
-              shape === preset ? "bg-hover text-ink" : "text-ink-faint hover:text-ink"
-            }`}
-          >
-            <Icon size={13} />
-            <span className="hidden md:inline">{label}</span>
-          </button>
-        ))}
-      </div>
-      <IconButton label="Saved layouts" onClick={() => openDialog({ kind: "layouts" })}>
-        <Bookmark size={14} />
-      </IconButton>
+      {view === "terminals" ? (
+        <div
+          role="radiogroup"
+          aria-label="Layout"
+          className="flex rounded-md border border-line-strong bg-canvas p-0.5"
+        >
+          {PRESETS.map(({ preset, label, icon: Icon }) => (
+            <button
+              key={preset}
+              type="button"
+              role="radio"
+              aria-checked={shape === preset}
+              title={`${label} layout`}
+              aria-label={`${label} layout`}
+              onClick={() => changeLayout((layout) => applyPreset(layout, preset))}
+              className={`flex h-6.5 items-center gap-1.5 rounded px-2 text-xs transition-colors ${
+                shape === preset ? "bg-hover text-ink" : "text-ink-faint hover:text-ink"
+              }`}
+            >
+              <Icon size={13} />
+              <span className="hidden md:inline">{label}</span>
+            </button>
+          ))}
+        </div>
+      ) : null}
+      {view === "terminals" ? (
+        <IconButton label="Saved layouts" onClick={() => openDialog({ kind: "layouts" })}>
+          <Bookmark size={14} />
+        </IconButton>
+      ) : null}
+      <NotificationButton />
       {worktrees ? (
         <IconButton
           label={`${gitOpen ? "Hide" : "Show"} the Git panel${gitHint ? ` (${gitHint})` : ""}`}
@@ -139,10 +190,10 @@ export function Toolbar() {
   );
 }
 
-export function Workspace() {
+export function Workspace({ shown = true }: { shown?: boolean }) {
   const layout = useApp((state) => state.workspace.layout);
   const terminal = useApp((state) => state.preferences.terminal);
-  const pageVisible = usePageVisible();
+  const pageVisible = usePageVisible() && shown;
   const open = useMemo(() => openSessions(layout).join(" "), [layout]);
 
   useEffect(() => {

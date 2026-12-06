@@ -2,7 +2,7 @@ import { create } from "zustand";
 
 import type { AgentProfile, CreateMode, Preset, Project, Session, Worktree } from "../api/types";
 
-export type SettingsTab = "terminal" | "shortcuts" | "agents" | "git" | "about";
+export type SettingsTab = "terminal" | "shortcuts" | "agents" | "git" | "supervision" | "about";
 
 export type DialogRequest =
   | { kind: "import-project" }

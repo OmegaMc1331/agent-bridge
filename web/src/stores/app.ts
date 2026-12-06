@@ -11,12 +11,14 @@ import type {
   Project,
   SavedLayout,
   Session,
+  SupervisionPreferences,
   TerminalPreferences,
   Workspace,
 } from "../api/types";
 import {
   DEFAULT_GIT_PREFERENCES,
   DEFAULT_PREFERENCES,
+  DEFAULT_SUPERVISION_PREFERENCES,
   DEFAULT_TERMINAL_PREFERENCES,
   DEFAULT_WORKSPACE,
 } from "../api/types";
@@ -116,15 +118,33 @@ function merged(preferences: Preferences, patch: PreferencesPatch): Preferences 
               ? DEFAULT_GIT_PREFERENCES.worktree_root
               : (patch.git?.worktree_root ?? preferences.git.worktree_root),
         };
+  const supervision = {
+    ...(patch.supervision === null
+      ? DEFAULT_SUPERVISION_PREFERENCES
+      : (preferences.supervision ?? DEFAULT_SUPERVISION_PREFERENCES)),
+  };
+  for (const [key, value] of Object.entries(patch.supervision ?? {})) {
+    const name = key as keyof SupervisionPreferences;
+    Object.assign(supervision, { [name]: value ?? DEFAULT_SUPERVISION_PREFERENCES[name] });
+  }
   return {
     terminal,
     shortcuts,
     git,
+    supervision,
     confirm_before_stop:
       patch.confirm_before_stop === null
         ? DEFAULT_PREFERENCES.confirm_before_stop
         : (patch.confirm_before_stop ?? preferences.confirm_before_stop),
   };
+}
+
+const openListeners = new Set<(sessionId: string) => void>();
+
+// Lets other views follow a session being opened from anywhere.
+export function onSessionOpened(listener: (sessionId: string) => void): () => void {
+  openListeners.add(listener);
+  return () => openListeners.delete(listener);
 }
 
 export const useApp = create<AppState>((set, get) => ({
@@ -238,6 +258,7 @@ export const useApp = create<AppState>((set, get) => ({
 
   openSession: (id, groupId) => {
     const session = get().sessions[id];
+    for (const listener of openListeners) listener(id);
     try {
       get().changeWorkspace((workspace) => ({
         ...workspace,

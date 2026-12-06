@@ -163,11 +163,19 @@ export interface GitPreferences {
   worktree_root: string;
 }
 
+export interface SupervisionPreferences {
+  silence_seconds: number;
+  resource_sampling: boolean;
+  desktop_notifications: boolean;
+  retention_days: number;
+}
+
 export interface Preferences {
   terminal: TerminalPreferences;
   confirm_before_stop: boolean;
   shortcuts: Record<string, string>;
   git: GitPreferences;
+  supervision: SupervisionPreferences;
 }
 
 export type PreferencesPatch = {
@@ -175,6 +183,17 @@ export type PreferencesPatch = {
   confirm_before_stop?: boolean | null;
   shortcuts?: Record<string, string | null> | null;
   git?: { worktree_root?: string | null } | null;
+  supervision?: { [K in keyof SupervisionPreferences]?: SupervisionPreferences[K] | null } | null;
+};
+
+export const SILENCE_CHOICES = [30, 60, 300, 600, 1800] as const;
+export const RETENTION_CHOICES = [7, 14, 30, 90] as const;
+
+export const DEFAULT_SUPERVISION_PREFERENCES: SupervisionPreferences = {
+  silence_seconds: 300,
+  resource_sampling: true,
+  desktop_notifications: false,
+  retention_days: 30,
 };
 
 export const SCROLLBACK_CHOICES = [2000, 5000, 10000, 25000] as const;
@@ -197,6 +216,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   confirm_before_stop: true,
   shortcuts: {},
   git: DEFAULT_GIT_PREFERENCES,
+  supervision: DEFAULT_SUPERVISION_PREFERENCES,
 };
 
 export const DEFAULT_WORKSPACE: Workspace = {
@@ -264,6 +284,10 @@ export type ServerEvent =
   | ({ type: "git_operation_started" } & OperationEvent)
   | ({ type: "git_operation_finished" } & OperationEvent)
   | ({ type: "git_operation_failed"; code: string } & OperationEvent)
+  | { type: "supervision_event"; event: SupervisionEvent }
+  | { type: "notification_created"; notification: AppNotification }
+  | { type: "notifications_changed"; unread: number }
+  | { type: "notification_rules_changed" }
   | { type: "shutdown" }
   | { type: "resync" }
   | { type: "pong" };
@@ -535,3 +559,232 @@ export interface Comparison {
   truncated: boolean;
   patch: Patch | null;
 }
+
+export type Severity = "info" | "warning" | "error";
+export type EventCategory = "process" | "terminal" | "resources" | "git" | "supervision";
+export type EventKind =
+  | "session_started"
+  | "session_stopping"
+  | "session_exited"
+  | "session_failed"
+  | "session_interrupted"
+  | "session_restarted"
+  | "terminal_unread"
+  | "terminal_idle"
+  | "terminal_resumed"
+  | "cpu_threshold_exceeded"
+  | "cpu_threshold_recovered"
+  | "memory_threshold_exceeded"
+  | "memory_threshold_recovered"
+  | "git_status_changed"
+  | "git_head_changed"
+  | "git_branch_changed"
+  | "worktree_created"
+  | "worktree_removed"
+  | "worktree_missing"
+  | "git_operation_failed"
+  | "events_dropped";
+
+export const EVENT_CATEGORIES: EventCategory[] = ["process", "terminal", "resources", "git", "supervision"];
+export const SEVERITIES: Severity[] = ["info", "warning", "error"];
+
+export interface SupervisionEvent {
+  id: string;
+  sequence: number;
+  occurred_at: number;
+  kind: EventKind;
+  category: EventCategory;
+  source: string;
+  severity: Severity;
+  project_id: string | null;
+  repository_id: string | null;
+  worktree_id: string | null;
+  session_id: string | null;
+  execution_id: string | null;
+  subject: string | null;
+  summary: string;
+  payload: { type: string } & Record<string, unknown>;
+}
+
+export type ExecutionState = "running" | "exited" | "failed" | "interrupted";
+export type StopReason =
+  "user_stop" | "restart" | "daemon_shutdown" | "process_exit" | "launch_failed" | "daemon_lost";
+
+export interface Execution {
+  id: string;
+  session_id: string;
+  number: number;
+  session_name: string;
+  project_id: string | null;
+  repository_id: string | null;
+  worktree_id: string | null;
+  worktree_path: string | null;
+  branch: string | null;
+  profile_id: string | null;
+  profile_name: string;
+  program: string;
+  process_id: number | null;
+  state: ExecutionState;
+  stop_reason: StopReason | null;
+  exit_code: number | null;
+  exit_signal: string | null;
+  error: string | null;
+  started_at: number;
+  ended_at: number | null;
+}
+
+export type TerminalActivity = "active" | "quiet" | "idle" | "ended";
+export type Reading = "measured" | "warming" | "partial" | "unavailable" | "disabled";
+
+export interface ResourceView {
+  reading: Reading;
+  cpu_percent: number | null;
+  memory_bytes: number | null;
+  processes: number | null;
+  sampled_at: number | null;
+  reason: string | null;
+}
+
+export interface SupervisionRow {
+  session_id: string;
+  name: string;
+  project_id: string;
+  repository_id: string | null;
+  worktree_id: string | null;
+  worktree_missing: boolean;
+  status: SessionStatus;
+  execution: Execution | null;
+  activity: TerminalActivity;
+  last_output_at: number | null;
+  since_output_ms: number | null;
+  last_input_at: number | null;
+  since_input_ms: number | null;
+  running_for_ms: number | null;
+  unread: boolean;
+  resources: ResourceView;
+  agent_state: "unknown";
+}
+
+export interface JournalStats {
+  capacity: number;
+  pending: number;
+  offered: number;
+  persisted: number;
+  dropped: number;
+  lost: number;
+  notifications: number;
+  deduplicated: number;
+  trimmed: number;
+}
+
+export interface SupervisionOverview {
+  sessions: SupervisionRow[];
+  counts: {
+    sessions: number;
+    running: number;
+    active: number;
+    quiet: number;
+    idle: number;
+    stopped: number;
+    failed: number;
+    unread: number;
+  };
+  unread_notifications: number;
+  silence_seconds: number;
+  sampling: { enabled: boolean; interval_ms: number; method: string };
+  journal: JournalStats;
+  checked_at: number;
+}
+
+export interface MetricSample {
+  at: number;
+  cpu_percent: number | null;
+  memory_bytes: number | null;
+  processes: number;
+  reading: Reading;
+}
+
+export interface SessionMetrics {
+  session_id: string;
+  execution_id: string | null;
+  range: "5m" | "1h";
+  enabled: boolean;
+  latest: MetricSample | null;
+  reason: string | null;
+  points: MetricSample[];
+  interval_ms: number;
+}
+
+export interface EventPage {
+  events: SupervisionEvent[];
+  before: number | null;
+  after: number | null;
+  more: boolean;
+  latest: number | null;
+}
+
+export interface EventFilters {
+  categories: EventCategory[];
+  severities: Severity[];
+  sessionId: string | null;
+  projectId: string | null;
+  text: string;
+}
+
+export interface AppNotification {
+  id: string;
+  event_id: string | null;
+  event_sequence: number | null;
+  rule_id: string | null;
+  kind: EventKind;
+  severity: Severity;
+  title: string;
+  body: string;
+  project_id: string | null;
+  worktree_id: string | null;
+  session_id: string | null;
+  execution_id: string | null;
+  desktop: boolean;
+  created_at: number;
+  read_at: number | null;
+}
+
+export interface NotificationPage {
+  notifications: AppNotification[];
+  unread: number;
+  before: number | null;
+  more: boolean;
+}
+
+export type RuleTrigger =
+  | { type: "process_failed" }
+  | { type: "process_stopped" }
+  | { type: "unread_output" }
+  | { type: "silence" }
+  | { type: "activity_resumed" }
+  | { type: "cpu_above"; percent: number; seconds: number }
+  | { type: "memory_above"; mib: number; seconds: number }
+  | { type: "git_changed" }
+  | { type: "git_operation_failed" }
+  | { type: "worktree_missing" };
+
+export type ScopeKind = "all" | "project" | "worktree" | "profile" | "session";
+
+export interface NotificationRule {
+  id: string;
+  name: string;
+  trigger: RuleTrigger;
+  scope: { kind: ScopeKind; id?: string | null };
+  center: boolean;
+  desktop: boolean;
+  enabled: boolean;
+  cooldown_seconds: number;
+  builtin: boolean;
+  created_at: number;
+  updated_at: number;
+}
+
+export type RuleInput = Pick<
+  NotificationRule,
+  "name" | "trigger" | "scope" | "center" | "desktop" | "enabled" | "cooldown_seconds"
+>;

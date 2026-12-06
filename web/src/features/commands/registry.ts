@@ -25,12 +25,16 @@ import { focusWorktreePicker } from "../git/GitPanel";
 import { commandTarget, openPanelFor } from "../git/target";
 import { focusSidebarSearch } from "../projects/Sidebar";
 import { type GitTab, useGit } from "../../stores/git";
+import { useSupervision } from "../../stores/supervision";
+import { downloadEvents } from "../supervision/ActivityView";
+import { RUNS_ID, SESSION_FILTER_ID } from "../supervision/SupervisionView";
 import { sessionActions } from "../sessions/actions";
 import { registry as terminals } from "../terminals/registry";
 import { useTerminalSearch } from "../terminals/search";
 import { canonical } from "./keys";
 
-export type Category = "General" | "Session" | "Tab" | "Group" | "Layout" | "Terminal" | "Git";
+export type Category =
+  "General" | "Session" | "Tab" | "Group" | "Layout" | "Terminal" | "Git" | "Supervision";
 
 export interface Command {
   id: string;
@@ -136,6 +140,126 @@ function showGit(tab: GitTab): () => void {
     const target = commandTarget();
     openPanelFor({ tab, projectId: target.project?.id ?? null, worktreeId: target.worktree?.id ?? null });
   };
+}
+
+// The session a supervision command is about: the one selected in the
+// supervision view, otherwise the one shown in the focused group.
+function supervisedSession(): string | null {
+  const supervision = useSupervision.getState();
+  if (supervision.view === "supervision" && supervision.selected) return supervision.selected;
+  return focused().active ?? null;
+}
+
+function showDetails(focusId?: string): void {
+  const id = supervisedSession();
+  if (!id) return;
+  const supervision = useSupervision.getState();
+  supervision.select(id);
+  supervision.setView("supervision");
+  if (focusId) requestAnimationFrame(() => document.getElementById(focusId)?.focus());
+}
+
+function supervisionCommands(): Command[] {
+  const supervision = () => useSupervision.getState();
+  const needsSupervisedSession = () => (supervisedSession() ? null : NO_SESSION);
+  const exportAs = (format: "json" | "csv") => () =>
+    void downloadEvents(supervision().filters, format).catch((error: unknown) =>
+      app().report(error, "Could not export the activity."),
+    );
+  return [
+    {
+      id: "supervision.show",
+      title: "Show supervision",
+      category: "Supervision",
+      shortcut: "Mod+Alt+O",
+      keywords: "monitor agents overview cpu memory activity status dashboard",
+      run: () => supervision().setView(supervision().view === "supervision" ? "terminals" : "supervision"),
+    },
+    {
+      id: "supervision.details",
+      title: "Show session details",
+      category: "Supervision",
+      keywords: "supervision cpu memory runs status inspect",
+      run: () => showDetails(),
+      disabled: needsSupervisedSession,
+    },
+    {
+      id: "supervision.runs",
+      title: "Show execution history",
+      category: "Supervision",
+      keywords: "runs executions exits restarts history",
+      run: () => showDetails(RUNS_ID),
+      disabled: needsSupervisedSession,
+    },
+    {
+      id: "supervision.filter",
+      title: "Filter sessions",
+      category: "Supervision",
+      keywords: "supervision search find narrow",
+      run: () => {
+        supervision().setView("supervision");
+        requestAnimationFrame(() => document.getElementById(SESSION_FILTER_ID)?.focus());
+      },
+    },
+    {
+      id: "supervision.refresh",
+      title: "Refresh resource metrics",
+      category: "Supervision",
+      keywords: "cpu memory reload update sample",
+      run: () => supervision().refreshMetrics(),
+    },
+    {
+      id: "supervision.activity",
+      title: "Show activity",
+      category: "Supervision",
+      shortcut: "Mod+Alt+Y",
+      keywords: "timeline events history journal",
+      run: () => supervision().setView("activity"),
+    },
+    {
+      id: "supervision.terminals",
+      title: "Show terminals",
+      category: "Supervision",
+      keywords: "workspace sessions tabs",
+      run: () => supervision().setView("terminals"),
+    },
+    {
+      id: "notifications.open",
+      title: "Show notifications",
+      category: "Supervision",
+      keywords: "alerts bell inbox",
+      run: () => supervision().setCenterOpen(!supervision().centerOpen),
+    },
+    {
+      id: "notifications.read-all",
+      title: "Mark all notifications read",
+      category: "Supervision",
+      keywords: "clear alerts",
+      run: () => void supervision().markAllRead(),
+      disabled: () => (supervision().unread > 0 ? null : "There are no unread notifications."),
+    },
+    {
+      id: "supervision.export-json",
+      title: "Export activity as JSON",
+      category: "Supervision",
+      keywords: "download events timeline",
+      run: exportAs("json"),
+    },
+    {
+      id: "supervision.export-csv",
+      title: "Export activity as CSV",
+      category: "Supervision",
+      keywords: "download events timeline spreadsheet",
+      run: exportAs("csv"),
+    },
+    {
+      id: "supervision.settings",
+      title: "Open notification settings",
+      category: "Supervision",
+      keywords: "supervision rules notifications silence retention desktop",
+      run: () => openDialog({ kind: "settings", tab: "supervision" }),
+    },
+  ];
 }
 
 function gitCommands(): Command[] {
@@ -565,6 +689,7 @@ export function commands(): Command[] {
       disabled: () => (layout().root.type === "split" || layout().maximized_group ? null : ONE_GROUP),
     },
     ...gitCommands(),
+    ...supervisionCommands(),
   ];
 }
 

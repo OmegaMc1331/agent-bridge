@@ -10,6 +10,7 @@ import { useApp } from "../../stores/app";
 import { type SettingsTab, openDialog, useDialogs } from "../../stores/dialogs";
 import { GitSettings } from "../settings/GitSettings";
 import { ShortcutSettings } from "../settings/ShortcutSettings";
+import { SupervisionSettings } from "../settings/SupervisionSettings";
 import { TerminalSettings } from "../settings/TerminalSettings";
 
 const TABS: { id: SettingsTab; label: string }[] = [
@@ -17,6 +18,7 @@ const TABS: { id: SettingsTab; label: string }[] = [
   { id: "shortcuts", label: "Shortcuts" },
   { id: "agents", label: "Agents" },
   { id: "git", label: "Git" },
+  { id: "supervision", label: "Supervision" },
   { id: "about", label: "About" },
 ];
 
@@ -49,6 +51,8 @@ export function SettingsDialog({ tab: initial, onClose }: { tab: SettingsTab; on
             <AgentSettings />
           ) : tab === "git" ? (
             <GitSettings />
+          ) : tab === "supervision" ? (
+            <SupervisionSettings />
           ) : (
             <About />
           )}

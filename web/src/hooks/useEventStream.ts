@@ -3,6 +3,11 @@ import { useEffect } from "react";
 import { EventStream } from "../api/events";
 import { useApp } from "../stores/app";
 import { handleGitEvent, refreshVisible } from "../stores/git";
+import {
+  handleSupervisionEvent,
+  startSupervision,
+  supervisionReconnected,
+} from "../features/supervision/live";
 import { workspaceAnnounced } from "./useWorkspaceSync";
 
 const FOCUS_THROTTLE = 5000;
@@ -31,7 +36,12 @@ export function useEventStream(enabled: boolean): void {
         const app = useApp.getState();
         app.setConnected(true);
         if (app.phase.kind === "stopped") app.setPhase({ kind: "ready" });
-        if (opened) resync();
+        if (opened) {
+          resync();
+          supervisionReconnected();
+        } else {
+          startSupervision();
+        }
         opened = true;
       },
       onEvent: (event) => {
@@ -76,6 +86,12 @@ export function useEventStream(enabled: boolean): void {
             break;
           case "shutdown":
             app.setPhase({ kind: "stopped" });
+            break;
+          case "supervision_event":
+          case "notification_created":
+          case "notifications_changed":
+          case "notification_rules_changed":
+            handleSupervisionEvent(event);
             break;
           case "hello":
           case "pong":
