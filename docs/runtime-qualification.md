@@ -13,7 +13,7 @@ Everything runs against the deterministic fixture (`crates/bridge-fixture`), nev
 ```sh
 cargo build --release -p agent-bridge -p bridge-fixture
 (cd web && npm ci && npm run build)
-node scripts/runtime-qualification.mjs                     # S-01 to S-11 at 1,000, 10,000 and 100,000 lines
+node scripts/runtime-qualification.mjs                     # S-01 to S-12 at 1,000, 10,000 and 100,000 lines
 node scripts/runtime-qualification.mjs --scenarios S-08 --loads 100000 --kinds ascii --record
 node scripts/measure.mjs --out measurements.json           # performance figures
 node scripts/git-qualification.mjs --out git.json         # Git paths, links, letter case and a large repository
@@ -40,6 +40,7 @@ Each scenario starts the fixture, waits for it to be ready, attaches the clients
 | S-09 | 20 lines typed during the burst | The agent reads each line once, in order |
 | S-10 | Memory while the burst goes through one session | Peak and final RSS stay under the bound |
 | S-11 | The heaviest burst once alone, then again while three clients read Git in a loop (status read again from Git, the diff of a modified file, a page of 50 commits, the branch list) in the session's repository, which has 2,000 files and a modified file | At least one Git read finished during the burst; the burst took at most three times as long as alone, plus 5 s; Git read times are reported (`gitReads`, `gitReadP95Ms`) |
+| S-12 | Supervision under load (SUP-21): with a CPU rule low enough for the printing process to cross it, the heaviest burst once alone, again while three clients read in a loop what the Supervision and Activity views read (the overview, which keeps resources sampled every two seconds, the session's CPU and memory history, new events after the last one read, notifications), and a third time with 20 lines typed during it under the same load | At least one supervision read finished during the burst; no event was read twice or out of order; the supervised burst took at most twice as long as alone, plus 3 s; the agent reads each typed line once, in order. The times are reported (`supervisionReads`, `supervisionReadP95Ms`, `withoutSupervisionMs`) |
 
 The common checks after every burst, made once the terminal has printed nothing for 1 s (within 15 s), because ConPTY can still be repainting after a final resize:
 

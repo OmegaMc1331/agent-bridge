@@ -26,7 +26,20 @@ const require = createRequire(join(root, "web", "package.json"));
 const { Terminal } = require("@xterm/headless");
 const { Unicode11Addon } = require("@xterm/addon-unicode11");
 
-const SCENARIOS = ["S-01", "S-02", "S-03", "S-04", "S-05", "S-06", "S-07", "S-08", "S-09", "S-10", "S-11"];
+const SCENARIOS = [
+  "S-01",
+  "S-02",
+  "S-03",
+  "S-04",
+  "S-05",
+  "S-06",
+  "S-07",
+  "S-08",
+  "S-09",
+  "S-10",
+  "S-11",
+  "S-12",
+];
 const KINDS = ["ascii", "unicode", "ansi", "long", "cursor", "nonewline", "alt"];
 const { values: options } = parseArgs({
   options: {
@@ -1181,6 +1194,130 @@ async function gitDuringOutput() {
   return [quietRun, loaded];
 }
 
+// Three clients read what the Supervision view and the Activity view read,
+// without pause, so resources are sampled every two seconds and the event
+// journal is read while a terminal prints. Returns a function that stops them.
+function superviseWhileRunning(session, problems, metrics) {
+  let running = true;
+  let after = 0;
+  let following = false;
+  const latencies = [];
+  const sequences = [];
+  const reads = [
+    () => api("GET", "/api/v1/supervision"),
+    () => api("GET", `/api/v1/supervision/sessions/${session.id}/metrics?range=5m`),
+    // One client at a time follows the journal, as a window catching up
+    // does: pages after a sequence come oldest first and must follow on.
+    async () => {
+      if (following) return;
+      following = true;
+      try {
+        const page = await api("GET", `/api/v1/supervision/events?after=${after}&limit=500`);
+        for (const event of page.events) {
+          if (event.sequence <= after)
+            problems.push(`event ${event.sequence} was read twice or out of order`);
+          after = event.sequence;
+          sequences.push(event.sequence);
+        }
+      } finally {
+        following = false;
+      }
+    },
+    () => api("GET", "/api/v1/notifications?limit=50"),
+  ];
+  const reader = async (offset) => {
+    for (let turn = offset; running; turn++) {
+      const started = now();
+      try {
+        await reads[turn % reads.length]();
+        latencies.push(now() - started);
+      } catch (error) {
+        problems.push(`a supervision read failed: ${error.message}`);
+        running = false;
+      }
+    }
+  };
+  const readers = [0, 1, 2].map(reader);
+  return async () => {
+    running = false;
+    await Promise.all(readers);
+    metrics.supervisionReads = latencies.length;
+    metrics.supervisionReadP95Ms = latencies.length > 0 ? round(percentile(latencies, 95)) : null;
+    metrics.supervisionEventsRead = sequences.length;
+    if (latencies.length === 0) problems.push("no supervision read finished while the terminal printed");
+  };
+}
+
+// SUP-21: supervision must not cost a terminal its output, its speed or its
+// input. A CPU rule low enough to be crossed by the printing process makes the
+// sampler record events and the daemon create notifications during the burst.
+async function supervisedOutput() {
+  const rule = await api("POST", "/api/v1/notification-rules", {
+    name: "Qualification CPU rule",
+    trigger: { type: "cpu_above", percent: 1, seconds: 2 },
+    scope: { kind: "all", id: null },
+    center: true,
+    desktop: false,
+    enabled: true,
+    cooldown_seconds: 0,
+  });
+  try {
+    const quietRun = await burst("ascii", heaviest, {
+      id: "S-12",
+      name: `${heaviest} lines without supervision clients`,
+    });
+    const loaded = await burst("ascii", heaviest, {
+      id: "S-12",
+      name: `${heaviest} lines while three clients read supervision`,
+      during: async ({ session, main, problems, metrics, done }) => {
+        const stop = superviseWhileRunning(session, problems, metrics);
+        try {
+          await main.waitFor(done, budget(heaviest));
+        } finally {
+          await stop();
+        }
+      },
+    });
+    loaded.metrics.withoutSupervisionMs = quietRun.metrics.ms;
+    if (quietRun.ok && loaded.metrics.ms > quietRun.metrics.ms * 2 + 3000) {
+      loaded.problems.push(
+        `the output took ${loaded.metrics.ms} ms while supervised, ${quietRun.metrics.ms} ms without`,
+      );
+    }
+    const typed = await burst("ascii", heaviest, {
+      id: "S-12",
+      name: `20 lines typed during ${heaviest} lines while three clients read supervision`,
+      during: async ({ session, main, problems, metrics, done }) => {
+        const stop = superviseWhileRunning(session, problems, metrics);
+        try {
+          for (let index = 0; index < 20; index += 1) {
+            main.type(`probe-${index}\r`);
+            await sleep(20);
+          }
+          await main.waitFor(done, budget(heaviest));
+          await main.waitFor("LINE probe-19", 30_000);
+        } finally {
+          await stop();
+        }
+      },
+      after: async ({ session, problems }) => {
+        const lines = (await exported(session.id, "all")).lines;
+        const echoed = lines.filter((line) => /^LINE probe-\d+$/.test(line)).map((line) => line.slice(5));
+        const expected = Array.from({ length: 20 }, (_, index) => `probe-${index}`);
+        if (echoed.join(",") !== expected.join(",")) {
+          problems.push(`the agent read ${JSON.stringify(echoed)} instead of each line once, in order`);
+        }
+      },
+    });
+    typed.problems = typed.problems.filter(
+      (problem) => !/^line \d+ (reads|follows)|^the last line/.test(problem),
+    );
+    return [quietRun, loaded, typed];
+  } finally {
+    await api("DELETE", `/api/v1/notification-rules/${rule.id}`).catch(() => undefined);
+  }
+}
+
 const RUNNERS = {
   "S-01": singleBurst,
   "S-02": concurrentBursts,
@@ -1193,6 +1330,7 @@ const RUNNERS = {
   "S-09": inputUnderLoad,
   "S-10": boundedMemory,
   "S-11": gitDuringOutput,
+  "S-12": supervisedOutput,
 };
 
 async function main() {
