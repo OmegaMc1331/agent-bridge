@@ -1848,3 +1848,6 @@ fn a_client_that_stops_reading_holds_back_neither_the_terminal_nor_other_clients
 
 #[path = "daemon/worktrees.rs"]
 mod worktrees;
+
+#[path = "daemon/supervision.rs"]
+mod supervision;

@@ -36,6 +36,8 @@ fn main() -> ExitCode {
         "tree" => tree(rest),
         "ignore-hangup" => ignore_hangup(),
         "sleep" => sleep(rest),
+        "spin" => spin(rest),
+        "allocate" => allocate(rest),
         "exit" => return exit_with(rest),
         "env" => env(rest),
         "args" => print_args(rest),
@@ -382,6 +384,55 @@ fn sleep(args: &[String]) -> io::Result<()> {
     let seconds: u64 = parse(args.first(), 600)?;
     say("SLEEPING")?;
     thread::sleep(Duration::from_secs(seconds));
+    Ok(())
+}
+
+// Keeps one processor busy, with `depth` descendants doing the same, for
+// `seconds` (forever by default), then stays alive without using the processor.
+fn spin(args: &[String]) -> io::Result<()> {
+    let depth: u32 = parse(args.first(), 0)?;
+    let seconds: u64 = parse(args.get(1), 0)?;
+    let child = if depth > 0 {
+        Some(
+            Command::new(std::env::current_exe()?)
+                .args(["spin", &(depth - 1).to_string(), &seconds.to_string()])
+                .stdout(std::process::Stdio::null())
+                .spawn()?,
+        )
+    } else {
+        None
+    };
+    say(&format!("SPINNING {depth}"))?;
+    let started = std::time::Instant::now();
+    let mut value: u64 = 1;
+    while seconds == 0 || started.elapsed() < Duration::from_secs(seconds) {
+        for _ in 0..100_000 {
+            value = std::hint::black_box(
+                value
+                    .wrapping_mul(6_364_136_223_846_793_005)
+                    .wrapping_add(1),
+            );
+        }
+    }
+    say("RESTING")?;
+    drop(child);
+    thread::sleep(Duration::from_secs(600));
+    Ok(())
+}
+
+// Holds `mib` MiB of memory that is written to, so it is resident.
+fn allocate(args: &[String]) -> io::Result<()> {
+    let mib: usize = parse(args.first(), 64)?;
+    let mut block = vec![0_u8; mib * 1024 * 1024];
+    for (index, byte) in block.iter_mut().enumerate().step_by(4096) {
+        *byte = u8::try_from(index % 251).unwrap_or(1);
+    }
+    say(&format!("ALLOCATED {mib}"))?;
+    let started = std::time::Instant::now();
+    while started.elapsed() < Duration::from_secs(600) {
+        std::hint::black_box(&block);
+        thread::sleep(Duration::from_millis(500));
+    }
     Ok(())
 }
 

@@ -654,6 +654,7 @@ pub async fn mark_session_seen(
         return Err(ApiError::not_found("session"));
     }
     app.sessions.mark_seen(id);
+    crate::supervision::session_seen(&app, id).await;
     Ok(StatusCode::NO_CONTENT)
 }
 

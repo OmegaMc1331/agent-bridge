@@ -9,6 +9,7 @@ use bridge_core::model::{
     AgentProfile, LaunchConfiguration, Project, Session, SessionId, SessionStatus, now_ms,
 };
 use bridge_core::runtime::{RuntimeExit, SessionRuntime, Supervisor};
+use bridge_core::supervision::StopReason;
 use bridge_core::terminal::TerminalSize;
 use bridge_core::validate;
 use bridge_storage::Database;
@@ -18,6 +19,7 @@ use uuid::Uuid;
 
 use crate::error::ApiError;
 use crate::repos::Placement;
+use crate::supervision::Supervision;
 use crate::views::{Event, SessionView};
 
 const STOP_SETTLE: Duration = Duration::from_secs(3);
@@ -31,6 +33,7 @@ pub struct Sessions {
     locks: Mutex<HashMap<SessionId, Arc<tokio::sync::Mutex<()>>>>,
     persisted: Mutex<HashMap<SessionId, u64>>,
     unread_after_exit: Mutex<HashSet<SessionId>>,
+    supervision: Arc<Supervision>,
 }
 
 impl Sessions {
@@ -38,11 +41,13 @@ impl Sessions {
         database: Database,
         supervisor: Arc<Supervisor>,
         events: broadcast::Sender<Event>,
+        supervision: Arc<Supervision>,
     ) -> Self {
         Self {
             database,
             supervisor,
             events,
+            supervision,
             locks: Mutex::new(HashMap::new()),
             persisted: Mutex::new(HashMap::new()),
             unread_after_exit: Mutex::new(HashSet::new()),
@@ -129,7 +134,7 @@ impl Sessions {
         };
         let _guard = self.guard(session.id).await;
         self.database.save_session(&session).await?;
-        self.launch(&mut session, size).await?;
+        self.launch(&mut session, size, false).await?;
         Ok(session)
     }
 
@@ -151,7 +156,12 @@ impl Sessions {
         Ok(format!("{} {}", profile.name, existing + 1))
     }
 
-    async fn launch(&self, session: &mut Session, size: TerminalSize) -> Result<(), ApiError> {
+    async fn launch(
+        &self,
+        session: &mut Session,
+        size: TerminalSize,
+        restarted: bool,
+    ) -> Result<(), ApiError> {
         let cwd = PathBuf::from(&session.cwd);
         let outcome = if cwd.is_dir() {
             launch::spawn_spec(&session.launch_configuration, &cwd, session.id, size)
@@ -168,6 +178,10 @@ impl Sessions {
             ))
         };
         let now = now_ms();
+        let started = match &outcome {
+            Ok(runtime) => Ok((runtime.pid(), runtime.instance())),
+            Err(message) => Err(message.clone()),
+        };
         match outcome {
             Ok(runtime) => {
                 tracing::info!(session = %session.id, pid = runtime.pid(), "session started");
@@ -188,6 +202,8 @@ impl Sessions {
         }
         session.updated_at = now;
         self.database.save_session(session).await?;
+        let started = started.as_ref().map(|run| *run).map_err(String::as_str);
+        self.supervision.launched(session, started, restarted).await;
         self.publish(session);
         Ok(())
     }
@@ -205,6 +221,9 @@ impl Sessions {
         session.status = SessionStatus::Stopping;
         session.updated_at = now_ms();
         self.database.save_session(&session).await?;
+        self.supervision
+            .stop_requested(id, runtime.instance(), StopReason::UserStop)
+            .await;
         self.publish(&session);
         let mut events = self.events.subscribe();
         runtime.terminate(self.supervisor.config().stop_grace).await;
@@ -256,6 +275,9 @@ impl Sessions {
                 session.status = SessionStatus::Stopping;
                 session.updated_at = now_ms();
                 self.database.save_session(&session).await?;
+                self.supervision
+                    .stop_requested(id, runtime.instance(), StopReason::Restart)
+                    .await;
                 self.publish(&session);
                 Arc::clone(&runtime)
                     .terminate(self.supervisor.config().stop_grace)
@@ -276,7 +298,7 @@ impl Sessions {
             cols: 120,
             rows: 32,
         });
-        self.launch(&mut session, size).await?;
+        self.launch(&mut session, size, true).await?;
         Ok(session)
     }
 
@@ -306,6 +328,7 @@ impl Sessions {
         }
         self.persisted.lock().remove(&id);
         self.unread_after_exit.lock().remove(&id);
+        self.supervision.forget_session(id);
         drop(guard);
         self.locks.lock().remove(&id);
         let _ = self.events.send(Event::SessionDeleted { id });
@@ -328,6 +351,15 @@ impl Sessions {
     pub async fn handle_exit(&self, exit: RuntimeExit) {
         let id = exit.session_id;
         let _guard = self.guard(id).await;
+        self.supervision
+            .exited(
+                id,
+                exit.instance,
+                exit.status.code,
+                exit.status.signal.clone(),
+                exit.ended_at,
+            )
+            .await;
         let current = self.supervisor.get(id).map(|runtime| runtime.instance());
         if current != Some(exit.instance) {
             return;

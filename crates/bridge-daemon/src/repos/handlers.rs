@@ -36,7 +36,7 @@ use crate::views::Event;
 type ApiResult<T> = Result<Json<T>, ApiError>;
 
 const STATUS_FRESH: Duration = Duration::from_secs(1);
-const SHARED_FRESH: Freshness = Freshness::Recent(STATUS_FRESH);
+pub const SHARED_FRESH: Freshness = Freshness::Recent(STATUS_FRESH);
 const HISTORY_KEEP: Freshness = Freshness::Recent(Duration::from_secs(30));
 const MAX_CHANGES: usize = 20_000;
 const MAX_UNTRACKED_BYTES: usize = 2 << 20;

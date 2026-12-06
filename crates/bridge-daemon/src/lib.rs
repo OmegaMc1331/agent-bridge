@@ -7,6 +7,7 @@ mod http;
 pub mod paths;
 mod repos;
 mod sessions;
+mod supervision;
 mod views;
 mod workspace;
 mod ws;
@@ -37,6 +38,7 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 const PERSIST_INTERVAL: Duration = Duration::from_secs(15);
 const SERVER_DRAIN: Duration = Duration::from_secs(5);
+const JOURNAL_DRAIN: Duration = Duration::from_secs(3);
 const LOCK_ATTEMPTS: u32 = 10;
 const LOCK_RETRY: Duration = Duration::from_millis(50);
 const OPERATION_DRAIN: Duration = Duration::from_secs(30);
@@ -62,6 +64,7 @@ pub struct App {
     repos: repos::Repos,
     supervisor: Arc<Supervisor>,
     sessions: Sessions,
+    supervision: Arc<supervision::Supervision>,
     events: broadcast::Sender<Event>,
     shutdown: watch::Sender<bool>,
     stop_requested: Notify,
@@ -145,11 +148,19 @@ pub async fn serve(options: ServeOptions, ready: impl FnOnce(&Ready) + Send) -> 
     let (supervisor, mut exits) = Supervisor::new(runtime);
     let supervisor = Arc::new(supervisor);
     let (events, _) = broadcast::channel(256);
+    let (supervision, journal) = supervision::Supervision::new(database.clone(), events.clone());
+    supervision.load().await;
     let app = Arc::new(App {
         port,
         pid: std::process::id(),
         started_at: now_ms(),
-        sessions: Sessions::new(database.clone(), Arc::clone(&supervisor), events.clone()),
+        sessions: Sessions::new(
+            database.clone(),
+            Arc::clone(&supervisor),
+            events.clone(),
+            Arc::clone(&supervision),
+        ),
+        supervision,
         paths: paths.clone(),
         database: database.clone(),
         auth,
@@ -163,6 +174,34 @@ pub async fn serve(options: ServeOptions, ready: impl FnOnce(&Ready) + Send) -> 
         preferences_lock: tokio::sync::Mutex::new(()),
     });
 
+    app.supervision.attach(&app);
+    tokio::spawn(supervision::run_journal(
+        Arc::clone(&app),
+        journal,
+        app.shutdown.subscribe(),
+    ));
+    app.supervision.reconcile().await;
+    tokio::spawn(supervision::run_activity(
+        Arc::clone(&app),
+        app.shutdown.subscribe(),
+    ));
+    tokio::spawn(supervision::run_sampler(
+        Arc::clone(&app),
+        app.shutdown.subscribe(),
+    ));
+    let unread_app = Arc::clone(&app);
+    let mut unread_events = app.events.subscribe();
+    tokio::spawn(async move {
+        loop {
+            match unread_events.recv().await {
+                Ok(Event::SessionActivity { id, unread: true }) => {
+                    unread_app.supervision.unread(id);
+                }
+                Ok(Event::Shutdown) | Err(broadcast::error::RecvError::Closed) => return,
+                _ => {}
+            }
+        }
+    });
     let exit_app = Arc::clone(&app);
     tokio::spawn(async move {
         while let Some(exit) = exits.recv().await {
@@ -235,8 +274,12 @@ pub async fn serve(options: ServeOptions, ready: impl FnOnce(&Ready) + Send) -> 
     if !app.repos.wait_for_operations(OPERATION_DRAIN).await {
         tracing::warn!("Git operations were still running when Agent Bridge stopped");
     }
+    app.supervision.shutting_down();
     app.sessions.shutdown().await;
     app.sessions.persist_terminals().await;
+    if !app.supervision.flush(JOURNAL_DRAIN).await {
+        tracing::warn!("some supervision events were not saved before Agent Bridge stopped");
+    }
     app.shutdown.send_replace(true);
     for server in servers {
         if tokio::time::timeout(SERVER_DRAIN, server).await.is_err() {

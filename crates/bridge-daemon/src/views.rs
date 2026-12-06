@@ -7,6 +7,7 @@ use bridge_core::model::{
 };
 use bridge_core::preferences::Preferences;
 use bridge_core::runtime::SessionRuntime;
+use bridge_core::supervision::{Notification, SupervisionEvent};
 use bridge_git::{Git, GitError, Repository};
 use bridge_pty::{ProgramKind, ResolveError};
 use serde::Serialize;
@@ -231,5 +232,16 @@ pub enum Event {
         worktree_id: Option<WorktreeId>,
         code: String,
     },
+    #[serde(rename = "supervision_event")]
+    Supervision {
+        event: Box<SupervisionEvent>,
+    },
+    NotificationCreated {
+        notification: Box<Notification>,
+    },
+    NotificationsChanged {
+        unread: i64,
+    },
+    NotificationRulesChanged,
     Shutdown,
 }

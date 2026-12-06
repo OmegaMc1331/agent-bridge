@@ -604,6 +604,7 @@ pub fn announce(app: &App, event: Event) {
         }
         _ => {}
     }
+    app.supervision.repository_event(&event);
     let _ = app.events.send(event);
 }
 

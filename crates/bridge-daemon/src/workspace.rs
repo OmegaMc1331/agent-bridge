@@ -69,6 +69,10 @@ pub async fn patch_preferences(
     let preferences = current.patched(&patch)?;
     if preferences != current {
         app.database.save_preferences(&preferences).await?;
+        if preferences.supervision != current.supervision {
+            app.supervision
+                .set_preferences(preferences.supervision.clone());
+        }
         if preferences.terminal.scrollback_lines != current.terminal.scrollback_lines {
             app.supervisor
                 .set_scrollback(preferences.terminal.scrollback_lines as usize);

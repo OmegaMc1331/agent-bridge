@@ -1,0 +1,875 @@
+mod activity;
+pub mod events;
+mod handlers;
+pub mod notifications;
+mod resources;
+
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, OnceLock, Weak};
+use std::time::Duration;
+
+use bridge_core::model::{ProfileId, Session, SessionId, Worktree, WorktreeId, now_ms};
+use bridge_core::preferences::SupervisionPreferences;
+use bridge_core::supervision::{
+    EventKind, EventPayload, Execution, ExecutionState, MAX_DETAIL_CHARS, StopReason,
+    SupervisionEvent, bounded, program_name,
+};
+use bridge_storage::Database;
+use parking_lot::{Mutex, RwLock};
+use serde::Serialize;
+use tokio::sync::{broadcast, mpsc, watch};
+use uuid::Uuid;
+
+use crate::App;
+use crate::views::Event;
+use events::{Subject, event};
+
+pub use activity::run_activity;
+pub use handlers::*;
+pub use resources::run_sampler;
+
+const JOURNAL_CAPACITY: usize = 4096;
+const BATCH: usize = 256;
+const ESSENTIAL_WAIT: Duration = Duration::from_secs(5);
+const TRIM_EVERY: Duration = Duration::from_secs(300);
+const TRIM_BATCH: i64 = 2000;
+const MAX_EVENTS: i64 = 50_000;
+const MAX_NOTIFICATIONS: i64 = 5_000;
+const MAX_EXECUTIONS: i64 = 10_000;
+const DAY_MS: i64 = 24 * 60 * 60 * 1000;
+
+#[derive(Default)]
+struct Counters {
+    offered: AtomicU64,
+    persisted: AtomicU64,
+    dropped: AtomicU64,
+    lost: AtomicU64,
+    notifications: AtomicU64,
+    deduplicated: AtomicU64,
+    trimmed: AtomicU64,
+}
+
+#[derive(Debug, Clone, Copy, Serialize)]
+pub struct JournalStats {
+    pub capacity: usize,
+    pub pending: usize,
+    pub offered: u64,
+    pub persisted: u64,
+    pub dropped: u64,
+    pub lost: u64,
+    pub notifications: u64,
+    pub deduplicated: u64,
+    pub trimmed: u64,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+struct Observed {
+    oid: Option<String>,
+    branch: Option<String>,
+    counts: (u64, u64, u64, u64),
+}
+
+// A run is one process started for a session; a restart starts a new run of
+// the same session. Runs are kept per runtime instance, so the end of an old
+// run that arrives after a restart closes the old run, not the new one.
+type RunKey = (SessionId, u64);
+
+pub struct Supervision {
+    database: Database,
+    events: broadcast::Sender<Event>,
+    journal: mpsc::Sender<SupervisionEvent>,
+    counters: Arc<Counters>,
+    unreported: AtomicU64,
+    preferences: RwLock<SupervisionPreferences>,
+    rules: notifications::Rules,
+    profiles: Mutex<HashMap<SessionId, Option<ProfileId>>>,
+    runs: Mutex<HashMap<RunKey, Execution>>,
+    stop_reasons: Mutex<HashMap<RunKey, StopReason>>,
+    observed: Mutex<HashMap<WorktreeId, Observed>>,
+    activity: activity::Tracker,
+    resources: resources::Resources,
+    busy: watch::Sender<usize>,
+    app: OnceLock<Weak<App>>,
+}
+
+impl Supervision {
+    pub fn new(
+        database: Database,
+        events: broadcast::Sender<Event>,
+    ) -> (Arc<Self>, mpsc::Receiver<SupervisionEvent>) {
+        let (journal, receiver) = mpsc::channel(JOURNAL_CAPACITY);
+        let supervision = Arc::new(Self {
+            database,
+            events,
+            journal,
+            counters: Arc::default(),
+            unreported: AtomicU64::new(0),
+            preferences: RwLock::new(SupervisionPreferences::default()),
+            rules: notifications::Rules::default(),
+            profiles: Mutex::new(HashMap::new()),
+            runs: Mutex::new(HashMap::new()),
+            stop_reasons: Mutex::new(HashMap::new()),
+            observed: Mutex::new(HashMap::new()),
+            activity: activity::Tracker::default(),
+            resources: resources::Resources::default(),
+            busy: watch::Sender::new(0),
+            app: OnceLock::new(),
+        });
+        (supervision, receiver)
+    }
+
+    pub fn attach(&self, app: &Arc<App>) {
+        let _ = self.app.set(Arc::downgrade(app));
+    }
+
+    fn app(&self) -> Option<Arc<App>> {
+        self.app.get().and_then(Weak::upgrade)
+    }
+
+    pub async fn load(&self) {
+        match self.database.load_preferences().await {
+            Ok(preferences) => *self.preferences.write() = preferences.supervision,
+            Err(error) => tracing::warn!(%error, "could not read the supervision preferences"),
+        }
+        match self
+            .database
+            .seed_rules(&notifications::default_rules())
+            .await
+        {
+            Ok(true) => tracing::info!("default notification rules created"),
+            Ok(false) => {}
+            Err(error) => {
+                tracing::warn!(%error, "could not create the default notification rules");
+            }
+        }
+        self.reload_rules().await;
+    }
+
+    pub async fn reload_rules(&self) {
+        match self.database.list_rules().await {
+            Ok(rules) => self.rules.replace(rules),
+            Err(error) => tracing::warn!(%error, "could not read the notification rules"),
+        }
+    }
+
+    pub fn set_preferences(&self, preferences: SupervisionPreferences) {
+        if !preferences.resource_sampling {
+            self.resources.clear();
+        }
+        *self.preferences.write() = preferences;
+    }
+
+    pub fn preferences(&self) -> SupervisionPreferences {
+        self.preferences.read().clone()
+    }
+
+    // Events that are not essential never wait: when the journal is full they
+    // are counted, and one `events_dropped` event later reports how many. An
+    // essential event waits for room, up to a limit, without blocking its caller.
+    pub fn offer(&self, event: SupervisionEvent) {
+        self.counters.offered.fetch_add(1, Ordering::Relaxed);
+        match self.journal.try_send(event) {
+            Ok(()) => {}
+            Err(mpsc::error::TrySendError::Full(event)) if event.kind.essential() => {
+                let journal = self.journal.clone();
+                let counters = Arc::clone(&self.counters);
+                tokio::spawn(async move {
+                    let sent = tokio::time::timeout(ESSENTIAL_WAIT, journal.send(event)).await;
+                    if !matches!(sent, Ok(Ok(()))) {
+                        counters.lost.fetch_add(1, Ordering::Relaxed);
+                    }
+                });
+            }
+            Err(mpsc::error::TrySendError::Full(_)) => {
+                self.counters.dropped.fetch_add(1, Ordering::Relaxed);
+                self.unreported.fetch_add(1, Ordering::Relaxed);
+            }
+            Err(mpsc::error::TrySendError::Closed(_)) => {
+                self.counters.lost.fetch_add(1, Ordering::Relaxed);
+            }
+        }
+    }
+
+    async fn record(&self, event: SupervisionEvent) {
+        self.counters.offered.fetch_add(1, Ordering::Relaxed);
+        let sent = tokio::time::timeout(ESSENTIAL_WAIT, self.journal.send(event)).await;
+        if !matches!(sent, Ok(Ok(()))) {
+            self.counters.lost.fetch_add(1, Ordering::Relaxed);
+            tracing::warn!("a supervision event was lost: the journal stayed full");
+        }
+    }
+
+    pub fn stats(&self) -> JournalStats {
+        JournalStats {
+            capacity: JOURNAL_CAPACITY,
+            pending: JOURNAL_CAPACITY - self.journal.capacity(),
+            offered: self.counters.offered.load(Ordering::Relaxed),
+            persisted: self.counters.persisted.load(Ordering::Relaxed),
+            dropped: self.counters.dropped.load(Ordering::Relaxed),
+            lost: self.counters.lost.load(Ordering::Relaxed),
+            notifications: self.counters.notifications.load(Ordering::Relaxed),
+            deduplicated: self.counters.deduplicated.load(Ordering::Relaxed),
+            trimmed: self.counters.trimmed.load(Ordering::Relaxed),
+        }
+    }
+
+    // Waits until every queued event is saved, for the end of a daemon run.
+    pub async fn flush(&self, limit: Duration) -> bool {
+        let deadline = tokio::time::Instant::now() + limit;
+        loop {
+            let queued = self.journal.capacity() < JOURNAL_CAPACITY;
+            if !queued && *self.busy.borrow() == 0 {
+                return true;
+            }
+            if tokio::time::Instant::now() >= deadline {
+                return false;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    }
+
+    pub fn current_execution(&self, session: SessionId) -> Option<Execution> {
+        self.runs
+            .lock()
+            .iter()
+            .filter(|((id, _), _)| *id == session)
+            .max_by_key(|((_, instance), _)| *instance)
+            .map(|(_, execution)| execution.clone())
+    }
+
+    fn running(&self) -> Vec<(RunKey, Execution)> {
+        self.runs
+            .lock()
+            .iter()
+            .map(|(key, execution)| (*key, execution.clone()))
+            .collect()
+    }
+
+    fn profile_of(&self, session: Option<SessionId>) -> Option<ProfileId> {
+        session.and_then(|id| self.profiles.lock().get(&id).cloned().flatten())
+    }
+
+    pub async fn launched(
+        &self,
+        session: &Session,
+        outcome: Result<(u32, u64), &str>,
+        restarted: bool,
+    ) {
+        let number = match self.database.next_execution_number(session.id).await {
+            Ok(number) => number,
+            Err(error) => {
+                tracing::warn!(session = %session.id, %error, "could not number the run");
+                return;
+            }
+        };
+        let launch = &session.launch_configuration;
+        let now = now_ms();
+        let mut execution = Execution {
+            id: Uuid::new_v4(),
+            session_id: session.id,
+            number,
+            session_name: session.name.clone(),
+            project_id: Some(session.project_id),
+            repository_id: session.repository_id,
+            worktree_id: session.worktree_id,
+            worktree_path: session.worktree_id.map(|_| session.cwd.clone()),
+            branch: None,
+            profile_id: launch.profile_id.clone(),
+            profile_name: launch.profile_name.clone(),
+            program: program_name(&launch.command),
+            process_id: None,
+            state: ExecutionState::Running,
+            stop_reason: None,
+            exit_code: None,
+            exit_signal: None,
+            error: None,
+            started_at: session.started_at.unwrap_or(now),
+            ended_at: None,
+        };
+        self.profiles
+            .lock()
+            .insert(session.id, launch.profile_id.clone());
+        let subject = Subject::of_execution(&execution);
+        if restarted {
+            self.record(event(
+                EventKind::SessionRestarted,
+                subject.clone(),
+                EventPayload::None,
+            ))
+            .await;
+        }
+        let recorded = match outcome {
+            Ok((pid, instance)) => {
+                execution.process_id = Some(pid);
+                self.runs
+                    .lock()
+                    .insert((session.id, instance), execution.clone());
+                event(
+                    EventKind::SessionStarted,
+                    subject,
+                    EventPayload::Started {
+                        program: execution.program.clone(),
+                        number,
+                    },
+                )
+            }
+            Err(reason) => {
+                let reason = bounded(reason, MAX_DETAIL_CHARS);
+                execution.state = ExecutionState::Failed;
+                execution.stop_reason = Some(StopReason::LaunchFailed);
+                execution.error = Some(reason.clone());
+                execution.ended_at = Some(now);
+                event(
+                    EventKind::SessionFailed,
+                    subject,
+                    EventPayload::LaunchFailed { reason },
+                )
+            }
+        };
+        if let Err(error) = self.database.insert_execution(&execution).await {
+            tracing::warn!(session = %session.id, %error, "could not record the run");
+        }
+        self.record(recorded).await;
+        if execution.state == ExecutionState::Running
+            && let Some(worktree) = execution.worktree_id
+        {
+            self.note_branch(execution.id, worktree);
+        }
+    }
+
+    fn note_branch(&self, execution: Uuid, worktree: WorktreeId) {
+        let Some(app) = self.app() else { return };
+        tokio::spawn(async move {
+            let Ok(Some(tree)) = app.database.get_worktree(worktree).await else {
+                return;
+            };
+            // The working tree is watched from the start of the run, so the
+            // changes its program makes are noticed without a client asking.
+            if app.repos.supported()
+                && let Ok(Some(repository)) = app.database.get_repository(tree.repository_id).await
+            {
+                app.repos.watch(&tree, &repository.common_dir);
+            }
+            let Some(observed) = observe_status(&app, &tree).await else {
+                return;
+            };
+            let Some(branch) = observed.branch else {
+                return;
+            };
+            if let Err(error) = app.database.set_execution_branch(execution, &branch).await {
+                tracing::debug!(%error, "could not record the branch of a run");
+            }
+            if let Some(current) = app
+                .supervision
+                .runs
+                .lock()
+                .values_mut()
+                .find(|current| current.id == execution)
+            {
+                current.branch = Some(branch);
+            }
+        });
+    }
+
+    pub async fn stop_requested(&self, session: SessionId, instance: u64, reason: StopReason) {
+        self.stop_reasons.lock().insert((session, instance), reason);
+        let execution = self.runs.lock().get(&(session, instance)).cloned();
+        if reason == StopReason::UserStop
+            && let Some(execution) = execution
+        {
+            self.record(event(
+                EventKind::SessionStopping,
+                Subject::of_execution(&execution),
+                EventPayload::None,
+            ))
+            .await;
+        }
+    }
+
+    pub fn shutting_down(&self) {
+        let keys: Vec<RunKey> = self.runs.lock().keys().copied().collect();
+        let mut reasons = self.stop_reasons.lock();
+        for key in keys {
+            reasons.entry(key).or_insert(StopReason::DaemonShutdown);
+        }
+    }
+
+    pub async fn exited(
+        &self,
+        session: SessionId,
+        instance: u64,
+        code: Option<i64>,
+        signal: Option<String>,
+        ended_at: i64,
+    ) {
+        let key = (session, instance);
+        let reason = self
+            .stop_reasons
+            .lock()
+            .remove(&key)
+            .unwrap_or(StopReason::ProcessExit);
+        self.activity.forget(key);
+        self.resources.forget(key);
+        let Some(mut execution) = self.runs.lock().remove(&key) else {
+            return;
+        };
+        execution.state = ExecutionState::Exited;
+        execution.stop_reason = Some(reason);
+        execution.exit_code = code;
+        execution.exit_signal.clone_from(&signal);
+        execution.ended_at = Some(ended_at);
+        if let Err(error) = self.database.finish_execution(&execution).await {
+            tracing::warn!(session = %session, %error, "could not record the end of a run");
+        }
+        self.record(event(
+            EventKind::SessionExited,
+            Subject::of_execution(&execution),
+            EventPayload::Exit {
+                code,
+                signal,
+                reason,
+            },
+        ))
+        .await;
+    }
+
+    pub fn forget_session(&self, session: SessionId) {
+        self.profiles.lock().remove(&session);
+    }
+
+    // Runs a previous daemon left marked as running ended unobserved.
+    pub async fn reconcile(&self) {
+        match self.database.interrupt_running_executions().await {
+            Ok(executions) => {
+                for execution in executions {
+                    self.record(event(
+                        EventKind::SessionInterrupted,
+                        Subject::of_execution(&execution),
+                        EventPayload::None,
+                    ))
+                    .await;
+                }
+            }
+            Err(error) => {
+                tracing::warn!(%error, "could not reconcile the runs of a previous daemon");
+            }
+        }
+    }
+
+    pub fn unread(&self, session: SessionId) {
+        if let Some(execution) = self.current_execution(session) {
+            self.offer(event(
+                EventKind::TerminalUnread,
+                Subject::of_execution(&execution),
+                EventPayload::None,
+            ));
+        }
+    }
+
+    fn watched(&self, worktree: WorktreeId) -> bool {
+        self.runs
+            .lock()
+            .values()
+            .any(|execution| execution.worktree_id == Some(worktree))
+            || self.observed.lock().contains_key(&worktree)
+    }
+
+    // Repository events, from the monitor and from operations. A change the
+    // monitor suspects is read back from Git before anything is recorded. Git
+    // changes name the working tree, never an agent: several programs can
+    // write to one working tree.
+    pub fn repository_event(&self, happened: &Event) {
+        let Some(app) = self.app() else { return };
+        match happened {
+            Event::GitStatusChanged { worktree_id, .. } if self.watched(*worktree_id) => {
+                let worktree_id = *worktree_id;
+                tokio::spawn(async move {
+                    if let Ok(Some(tree)) = app.database.get_worktree(worktree_id).await {
+                        observe_status(&app, &tree).await;
+                    }
+                });
+            }
+            Event::WorktreeCreated {
+                worktree_id,
+                project_id,
+                repository_id,
+            }
+            | Event::WorktreeRemoved {
+                worktree_id,
+                project_id,
+                repository_id,
+            } => {
+                let created = matches!(happened, Event::WorktreeCreated { .. });
+                if !created {
+                    self.observed.lock().remove(worktree_id);
+                }
+                let kind = if created {
+                    EventKind::WorktreeCreated
+                } else {
+                    EventKind::WorktreeRemoved
+                };
+                let (worktree_id, project_id, repository_id) =
+                    (*worktree_id, *project_id, *repository_id);
+                tokio::spawn(async move {
+                    let name = app
+                        .database
+                        .get_worktree(worktree_id)
+                        .await
+                        .ok()
+                        .flatten()
+                        .map(|tree| tree.name);
+                    app.supervision.offer(event(
+                        kind,
+                        Subject {
+                            project_id: Some(project_id),
+                            repository_id: Some(repository_id),
+                            worktree_id: Some(worktree_id),
+                            name,
+                            ..Subject::default()
+                        },
+                        EventPayload::None,
+                    ));
+                });
+            }
+            Event::WorktreeUpdated { worktree_id, .. } if self.watched(*worktree_id) => {
+                let worktree_id = *worktree_id;
+                tokio::spawn(async move {
+                    let Ok(Some(tree)) = app.database.get_worktree(worktree_id).await else {
+                        return;
+                    };
+                    app.supervision.check_present(&tree);
+                });
+            }
+            Event::GitOperationFailed {
+                operation_id,
+                kind,
+                project_id,
+                repository_id,
+                worktree_id,
+                code,
+            } => self.offer(event(
+                EventKind::GitOperationFailed,
+                Subject {
+                    project_id: Some(*project_id),
+                    repository_id: Some(*repository_id),
+                    worktree_id: *worktree_id,
+                    ..Subject::default()
+                },
+                EventPayload::GitOperation {
+                    operation_id: *operation_id,
+                    operation: kind.as_str().to_owned(),
+                    code: bounded(code, 64),
+                },
+            )),
+            _ => {}
+        }
+    }
+
+    // A working tree a run uses that disappears is reported once, until it
+    // is back.
+    fn check_present(&self, tree: &Worktree) {
+        let missing = !std::path::Path::new(&tree.path).is_dir();
+        if !self.activity.note_missing(tree.id, missing) || !missing {
+            return;
+        }
+        self.offer(event(
+            EventKind::WorktreeMissing,
+            Subject {
+                project_id: Some(tree.project_id),
+                repository_id: Some(tree.repository_id),
+                worktree_id: Some(tree.id),
+                name: Some(tree.name.clone()),
+                ..Subject::default()
+            },
+            EventPayload::None,
+        ));
+    }
+
+    fn compare(&self, tree: &Worktree, now: &Observed) -> Vec<SupervisionEvent> {
+        let previous = self.observed.lock().insert(tree.id, now.clone());
+        let Some(previous) = previous else {
+            return Vec::new();
+        };
+        let subject = Subject {
+            project_id: Some(tree.project_id),
+            repository_id: Some(tree.repository_id),
+            worktree_id: Some(tree.id),
+            name: Some(tree.name.clone()),
+            ..Subject::default()
+        };
+        let mut found = Vec::new();
+        if previous.branch != now.branch {
+            found.push(event(
+                EventKind::GitBranchChanged,
+                subject.clone(),
+                EventPayload::GitBranch {
+                    from: previous.branch.clone(),
+                    to: now.branch.clone(),
+                },
+            ));
+        }
+        if previous.oid != now.oid {
+            found.push(event(
+                EventKind::GitHeadChanged,
+                subject.clone(),
+                EventPayload::GitHead {
+                    from: previous.oid.clone(),
+                    to: now.oid.clone(),
+                },
+            ));
+        }
+        if previous.counts != now.counts {
+            let (staged, unstaged, untracked, conflicted) = now.counts;
+            found.push(event(
+                EventKind::GitStatusChanged,
+                subject,
+                EventPayload::GitStatus {
+                    staged,
+                    unstaged,
+                    untracked,
+                    conflicted,
+                },
+            ));
+        }
+        found
+    }
+
+    fn forget_worktrees(&self, keep: &[WorktreeId]) {
+        self.observed.lock().retain(|id, _| keep.contains(id));
+    }
+}
+
+// Status reads go through the shared Git reads at background priority, so
+// supervision never adds a Git process a client's read already started.
+async fn observe_status(app: &Arc<App>, tree: &Worktree) -> Option<Observed> {
+    let shared = crate::repos::shared_status(
+        app,
+        tree,
+        crate::repos::SHARED_FRESH,
+        bridge_git::Priority::Background,
+    )
+    .await
+    .ok()?;
+    let view = &shared.value;
+    let count = |value: usize| u64::try_from(value).unwrap_or(u64::MAX);
+    let observed = Observed {
+        oid: view.oid.clone(),
+        branch: view.branch.clone(),
+        counts: (
+            count(view.staged),
+            count(view.unstaged),
+            count(view.untracked),
+            count(view.conflicted),
+        ),
+    };
+    for found in app.supervision.compare(tree, &observed) {
+        app.supervision.offer(found);
+    }
+    Some(observed)
+}
+
+pub async fn run_journal(
+    app: Arc<App>,
+    mut receiver: mpsc::Receiver<SupervisionEvent>,
+    mut shutdown: watch::Receiver<bool>,
+) {
+    let mut trim = tokio::time::interval(TRIM_EVERY);
+    trim.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    let mut batch = Vec::with_capacity(BATCH);
+    loop {
+        tokio::select! {
+            received = receiver.recv() => match received {
+                Some(first) => batch.push(first),
+                None => return,
+            },
+            _ = trim.tick() => {
+                trim_supervision(&app).await;
+                continue;
+            }
+            changed = shutdown.changed() => {
+                if changed.is_err() {
+                    return;
+                }
+                continue;
+            }
+        }
+        let supervision = &app.supervision;
+        supervision.busy.send_modify(|busy| *busy += 1);
+        while batch.len() < BATCH {
+            match receiver.try_recv() {
+                Ok(next) => batch.push(next),
+                Err(_) => break,
+            }
+        }
+        let dropped = supervision.unreported.swap(0, Ordering::Relaxed);
+        if dropped > 0 {
+            batch.push(event(
+                EventKind::EventsDropped,
+                Subject::default(),
+                EventPayload::Dropped { count: dropped },
+            ));
+        }
+        match supervision.database.insert_events(&mut batch).await {
+            Ok(()) => {
+                supervision
+                    .counters
+                    .persisted
+                    .fetch_add(batch.len() as u64, Ordering::Relaxed);
+                for recorded in batch.drain(..) {
+                    notify(&app, &recorded).await;
+                    let _ = supervision.events.send(Event::Supervision {
+                        event: Box::new(recorded),
+                    });
+                }
+            }
+            Err(error) => {
+                tracing::warn!(%error, count = batch.len(), "could not save supervision events");
+                supervision
+                    .counters
+                    .lost
+                    .fetch_add(batch.len() as u64, Ordering::Relaxed);
+                batch.clear();
+            }
+        }
+        supervision.busy.send_modify(|busy| *busy -= 1);
+    }
+}
+
+async fn notify(app: &Arc<App>, recorded: &SupervisionEvent) {
+    let supervision = &app.supervision;
+    let desktop = supervision.preferences.read().desktop_notifications;
+    let profile = supervision.profile_of(recorded.session_id);
+    let Some(decision) = supervision
+        .rules
+        .decide(recorded, profile.as_ref(), desktop)
+    else {
+        return;
+    };
+    match supervision
+        .database
+        .insert_notification(&decision.notification, &decision.dedupe_key)
+        .await
+    {
+        Ok(true) => {
+            supervision
+                .counters
+                .notifications
+                .fetch_add(1, Ordering::Relaxed);
+            let _ = supervision.events.send(Event::NotificationCreated {
+                notification: Box::new(decision.notification),
+            });
+        }
+        Ok(false) => {
+            supervision
+                .counters
+                .deduplicated
+                .fetch_add(1, Ordering::Relaxed);
+        }
+        Err(error) => tracing::warn!(%error, "could not save a notification"),
+    }
+}
+
+async fn trim_supervision(app: &Arc<App>) {
+    let days = i64::from(app.supervision.preferences.read().retention_days);
+    let older_than = now_ms() - days * DAY_MS;
+    loop {
+        let trimmed = app
+            .supervision
+            .database
+            .trim_supervision(
+                older_than,
+                MAX_EVENTS,
+                MAX_NOTIFICATIONS,
+                MAX_EXECUTIONS,
+                TRIM_BATCH,
+            )
+            .await;
+        match trimmed {
+            Ok(trimmed) => {
+                let total = trimmed.events + trimmed.notifications + trimmed.executions;
+                app.supervision
+                    .counters
+                    .trimmed
+                    .fetch_add(total, Ordering::Relaxed);
+                if total == 0 {
+                    return;
+                }
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+            Err(error) => {
+                tracing::warn!(%error, "could not remove old supervision records");
+                return;
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    async fn supervision() -> (
+        Arc<Supervision>,
+        mpsc::Receiver<SupervisionEvent>,
+        tempfile::TempDir,
+    ) {
+        let dir = tempfile::tempdir().expect("directory");
+        let database = Database::open(&dir.path().join("agent-bridge.db"))
+            .await
+            .expect("database");
+        let (events, _) = broadcast::channel(16);
+        let (supervision, receiver) = Supervision::new(database, events);
+        (supervision, receiver, dir)
+    }
+
+    fn git_change() -> SupervisionEvent {
+        event(
+            EventKind::GitStatusChanged,
+            Subject::default(),
+            EventPayload::GitStatus {
+                staged: 0,
+                unstaged: 1,
+                untracked: 0,
+                conflicted: 0,
+            },
+        )
+    }
+
+    #[tokio::test]
+    async fn sup22_a_full_journal_drops_activity_but_keeps_lifecycle_transitions() {
+        let (supervision, mut receiver, _dir) = supervision().await;
+        for _ in 0..JOURNAL_CAPACITY + 500 {
+            supervision.offer(git_change());
+        }
+        let stats = supervision.stats();
+        assert_eq!(stats.pending, JOURNAL_CAPACITY, "the queue is bounded");
+        assert_eq!(stats.dropped, 500);
+        assert_eq!(supervision.unreported.load(Ordering::Relaxed), 500);
+        let exit = event(
+            EventKind::SessionExited,
+            Subject::default(),
+            EventPayload::Exit {
+                code: Some(1),
+                signal: None,
+                reason: StopReason::ProcessExit,
+            },
+        );
+        let id = exit.id;
+        supervision.offer(exit);
+        assert_eq!(supervision.stats().dropped, 500, "an exit is never dropped");
+        let mut found = false;
+        for _ in 0..JOURNAL_CAPACITY + 1 {
+            let received = tokio::time::timeout(Duration::from_secs(5), receiver.recv())
+                .await
+                .expect("the exit waits for room")
+                .expect("event");
+            if received.id == id {
+                found = true;
+                break;
+            }
+        }
+        assert!(found);
+        assert_eq!(supervision.stats().lost, 0);
+    }
+}

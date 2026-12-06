@@ -10,10 +10,10 @@ use axum::http::header::{
 use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post, put};
+use axum::routing::{delete, get, post, put};
 
 use crate::error::ApiError;
-use crate::{App, api, assets, repos, workspace, ws};
+use crate::{App, api, assets, repos, supervision, workspace, ws};
 
 const MAX_BODY: usize = 256 * 1024;
 const PUBLIC_API: &[&str] = &["/api/v1/health", "/api/v1/auth/exchange"];
@@ -74,6 +74,49 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/v1/sessions/{id}/seen", post(api::mark_session_seen))
         .route("/api/v1/sessions/{id}/export", get(api::export_session))
         .route("/api/v1/git/activity", get(api::git_activity))
+        .route("/api/v1/supervision", get(supervision::overview))
+        .route("/api/v1/supervision/catalog", get(supervision::catalog))
+        .route("/api/v1/supervision/events", get(supervision::list_events))
+        .route(
+            "/api/v1/supervision/events/export",
+            get(supervision::export_events),
+        )
+        .route(
+            "/api/v1/supervision/sessions/{id}/metrics",
+            get(supervision::metrics),
+        )
+        .route(
+            "/api/v1/supervision/sessions/{id}/executions",
+            get(supervision::session_executions),
+        )
+        .route(
+            "/api/v1/notifications",
+            get(supervision::list_notifications),
+        )
+        .route(
+            "/api/v1/notifications/read",
+            post(supervision::mark_all_notifications),
+        )
+        .route(
+            "/api/v1/notifications/{id}/read",
+            post(supervision::mark_notification),
+        )
+        .route(
+            "/api/v1/notifications/{id}",
+            delete(supervision::delete_notification),
+        )
+        .route(
+            "/api/v1/notification-rules",
+            get(supervision::list_rules).post(supervision::create_rule),
+        )
+        .route(
+            "/api/v1/notification-rules/reset",
+            post(supervision::reset_rules),
+        )
+        .route(
+            "/api/v1/notification-rules/{id}",
+            put(supervision::update_rule).delete(supervision::delete_rule),
+        )
         .route(
             "/api/v1/sessions/{id}/diagnostics",
             get(api::session_diagnostics),
