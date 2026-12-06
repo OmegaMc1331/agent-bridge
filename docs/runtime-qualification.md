@@ -191,12 +191,12 @@ Other differences above 10% did not hold up statistically: keystroke echo p95 on
 | Target | Build and smoke test | Rust tests | Git tests and Q-01 to Q-08 | Runtime scenarios | Browser end-to-end | Reload repetitions | Performance | Installers |
 |---|---|---|---|---|---|---|---|---|
 | Linux x86_64 | Yes | Yes | Yes | Yes | Chromium, Firefox | Chromium, Firefox | Yes | Yes |
-| Linux ARM64 | Yes | Git crate and daemon working tree tests | Yes | Yes | — | — | Yes | Yes |
+| Linux ARM64 | Yes | Git and PTY crates, daemon working tree and supervision tests (resource sampling included) | Yes | Yes | — | — | Yes | Yes |
 | macOS Apple silicon | Yes | Yes | Yes, also with Apple's Git | Yes | Chromium, Firefox | Chromium, Firefox | Yes | Yes |
-| macOS Intel | Yes | Git crate and daemon working tree tests | Yes, also with Apple's Git | Yes | — | — | Yes | Yes |
+| macOS Intel | Yes | Git and PTY crates, daemon working tree and supervision tests (resource sampling included) | Yes, also with Apple's Git | Yes | — | — | Yes | Yes |
 | Windows x86_64 | Yes | Yes | Yes | Yes | Chromium, Firefox | Chromium, Firefox, and Chromium under load | Yes | Yes |
 
-Every cell marked yes runs natively on that target. All runs are on GitHub's hosted runners: four processors (three to five on Apple silicon), no GPU, shared hardware. Terminal fidelity recordings are checked on Linux only. Linux ARM64 and macOS Intel are qualified for the release binary, Git, the runtime scenarios, performance and installation; the rest of the Rust test suite and the browser are not run there.
+Every cell marked yes runs natively on that target. All runs are on GitHub's hosted runners: four processors (three to five on Apple silicon), no GPU, shared hardware. Terminal fidelity recordings are checked on Linux only. Linux ARM64 and macOS Intel are qualified for the release binary, Git, supervision and resource sampling (the daemon's supervision tests, since v0.4.0), the PTY crate, the runtime scenarios, performance and installation; the rest of the Rust test suite and the browser are not run there.
 
 ## Platform differences
 

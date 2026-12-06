@@ -213,9 +213,19 @@ jobs:
         run: cargo test --locked -p bridge-git
       - name: G-01 to G-22 against the daemon
         run: cargo test --locked -p bridge-daemon --test daemon worktrees
+      # CI runs these on three targets; here they cover Linux ARM64 and macOS
+      # Intel too, resource sampling (SUP-07 to SUP-11) included.
+      - name: Supervision against the daemon, and the PTY crate
+        if: ${{ !cancelled() }}
+        run: |
+          cargo test --locked -p bridge-daemon --test daemon supervision
+          cargo test --locked -p bridge-daemon --lib supervision
+          cargo test --locked -p bridge-pty
       - name: Build
+        if: ${{ !cancelled() }}
         run: cargo build --release --locked -p agent-bridge -p bridge-fixture
       - name: Paths, links, letter case and a large repository
+        if: ${{ !cancelled() }}
         run: node scripts/git-qualification.mjs --files 50000 --commits 10000 --out "git-qualification-${{ matrix.os }}.json"
       - name: The same with the Git that comes with macOS
         if: runner.os == 'macOS' && !cancelled()
