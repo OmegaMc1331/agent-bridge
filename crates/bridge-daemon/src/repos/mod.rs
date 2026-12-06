@@ -1,6 +1,7 @@
 mod handlers;
 mod monitor;
 mod operations;
+mod reads;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -25,8 +26,18 @@ use crate::views::Event;
 pub use handlers::*;
 pub use monitor::run_monitor;
 pub use operations::reconcile;
+pub use reads::ReadStats;
 
 const REPOSITORY_WAIT: Duration = Duration::from_secs(30);
+const ACTIVITY_EVERY: Duration = Duration::from_secs(10);
+const ACTIVITY_COST_FACTOR: u32 = 50;
+const ACTIVITY_LONGEST: Duration = Duration::from_secs(60);
+
+#[derive(Debug, Clone, Copy, Default)]
+struct ReadCost {
+    last: Duration,
+    failures: u32,
+}
 const WORKTREE_WAIT: Duration = Duration::from_secs(5);
 
 #[derive(Default)]
@@ -55,7 +66,8 @@ pub struct Repos {
     repositories: Locks,
     worktrees: Locks,
     resolving: tokio::sync::Mutex<()>,
-    statuses: Mutex<HashMap<WorktreeId, Arc<tokio::sync::Mutex<Option<handlers::CachedStatus>>>>>,
+    reads: reads::Reads,
+    costs: Mutex<HashMap<WorktreeId, ReadCost>>,
     watched: Mutex<HashMap<WorktreeId, monitor::Watch>>,
     baselines: Mutex<HashMap<RepositoryId, Vec<monitor::Stamp>>>,
     pending: watch::Sender<usize>,
@@ -68,7 +80,8 @@ impl Repos {
             repositories: Locks::default(),
             worktrees: Locks::default(),
             resolving: tokio::sync::Mutex::new(()),
-            statuses: Mutex::new(HashMap::new()),
+            reads: reads::Reads::default(),
+            costs: Mutex::new(HashMap::new()),
             watched: Mutex::new(HashMap::new()),
             baselines: Mutex::new(HashMap::new()),
             pending: watch::Sender::new(0),
@@ -100,8 +113,29 @@ impl Repos {
 
     fn forget_worktree(&self, id: WorktreeId) {
         self.worktrees.forget(id);
-        self.statuses.lock().remove(&id);
+        self.reads.invalidate_worktree(id);
         self.watched.lock().remove(&id);
+        self.costs.lock().remove(&id);
+    }
+
+    fn record_status(&self, id: WorktreeId, took: Duration, succeeded: bool) {
+        let mut costs = self.costs.lock();
+        let cost = costs.entry(id).or_default();
+        cost.last = took;
+        cost.failures = if succeeded {
+            0
+        } else {
+            cost.failures.saturating_add(1)
+        };
+    }
+
+    // How long the monitor waits between refreshes it asks for only because a
+    // session in the working tree keeps printing: longer when the last status
+    // read was slow or failed, so automatic reads stay a small share of the time.
+    fn activity_interval(&self, id: WorktreeId) -> Duration {
+        let cost = self.costs.lock().get(&id).copied().unwrap_or_default();
+        let base = ACTIVITY_EVERY.max(cost.last * ACTIVITY_COST_FACTOR);
+        (base * 2_u32.pow(cost.failures.min(3))).min(ACTIVITY_LONGEST)
     }
 
     fn begin_task(&self) {
@@ -536,5 +570,65 @@ pub async fn worktrees_view(app: &App, project: &Project) -> Result<WorktreesVie
 }
 
 pub fn announce(app: &App, event: Event) {
+    match &event {
+        Event::GitStatusChanged { worktree_id, .. }
+        | Event::WorktreeUpdated { worktree_id, .. } => {
+            app.repos.reads.invalidate_worktree(*worktree_id);
+        }
+        Event::WorktreeCreated { repository_id, .. }
+        | Event::RepositoryUpdated { repository_id } => {
+            app.repos.reads.invalidate_repository(*repository_id);
+        }
+        Event::WorktreeRemoved {
+            worktree_id,
+            repository_id,
+            ..
+        } => {
+            app.repos.reads.invalidate_worktree(*worktree_id);
+            app.repos.reads.invalidate_repository(*repository_id);
+        }
+        Event::GitOperationFinished {
+            repository_id,
+            worktree_id,
+            ..
+        }
+        | Event::GitOperationFailed {
+            repository_id,
+            worktree_id,
+            ..
+        } => {
+            app.repos.reads.invalidate_repository(*repository_id);
+            if let Some(worktree_id) = worktree_id {
+                app.repos.reads.invalidate_worktree(*worktree_id);
+            }
+        }
+        _ => {}
+    }
     let _ = app.events.send(event);
+}
+
+pub fn git_reads(app: &App) -> reads::ReadStats {
+    app.repos.reads.stats()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn slow_or_failing_status_reads_space_out_activity_refreshes() {
+        let repos = Repos::new(None);
+        let id = Uuid::new_v4();
+        assert_eq!(repos.activity_interval(id), ACTIVITY_EVERY);
+        repos.record_status(id, Duration::from_millis(400), true);
+        assert_eq!(repos.activity_interval(id), Duration::from_secs(20));
+        repos.record_status(id, Duration::from_millis(100), false);
+        assert_eq!(repos.activity_interval(id), Duration::from_secs(20));
+        for _ in 0..3 {
+            repos.record_status(id, Duration::from_millis(100), false);
+        }
+        assert_eq!(repos.activity_interval(id), ACTIVITY_LONGEST);
+        repos.record_status(id, Duration::from_millis(100), true);
+        assert_eq!(repos.activity_interval(id), ACTIVITY_EVERY);
+    }
 }

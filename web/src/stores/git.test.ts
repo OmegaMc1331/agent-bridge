@@ -54,7 +54,7 @@ describe("git store loading", () => {
     expect(useGit.getState().statuses["w-home"]?.loading).toBe(true);
     release();
     await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(2));
-    expect(read.mock.calls[1]).toEqual(["w-home", true]);
+    expect(read.mock.calls[1]).toEqual(["w-home", true, false]);
     release();
     await Promise.all([first, second, third]);
     expect(read).toHaveBeenCalledTimes(2);
@@ -92,7 +92,7 @@ describe("git events", () => {
     expect(useGit.getState().statuses.watched?.stale).toBe(true);
     await vi.advanceTimersByTimeAsync(200);
     expect(read).toHaveBeenCalledTimes(1);
-    expect(read).toHaveBeenCalledWith("watched", false);
+    expect(read).toHaveBeenCalledWith("watched", false, true);
     expect(useGit.getState().revisions["worktree:watched"]).toBe(2);
     release();
   });

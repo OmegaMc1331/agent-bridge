@@ -11,7 +11,7 @@ use bridge_storage::StorageError;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct ApiError {
     status: StatusCode,
     code: &'static str,

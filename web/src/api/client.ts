@@ -249,8 +249,11 @@ export const api = {
       }),
     relocate: (worktreeId: string, path: string) =>
       request<Worktree>("POST", `/worktrees/${id(worktreeId)}/relocate`, { path }),
-    status: (worktreeId: string, refresh = false) =>
-      request<WorktreeStatus>("GET", `/worktrees/${id(worktreeId)}/status${refresh ? "?refresh=true" : ""}`),
+    status: (worktreeId: string, refresh = false, background = false) =>
+      request<WorktreeStatus>(
+        "GET",
+        `/worktrees/${id(worktreeId)}/status${query({ refresh: refresh || undefined, background: background || undefined })}`,
+      ),
     diff: (
       worktreeId: string,
       change: { path: string; original?: string | null; staged?: boolean; untracked?: boolean },
@@ -269,8 +272,11 @@ export const api = {
         "GET",
         `/worktrees/${id(worktreeId)}/history${query({ start: page.start, skip: page.skip, limit: page.limit })}`,
       ),
-    branches: (repositoryId: string) =>
-      request<BranchList>("GET", `/repositories/${id(repositoryId)}/branches`),
+    branches: (repositoryId: string, background = false) =>
+      request<BranchList>(
+        "GET",
+        `/repositories/${id(repositoryId)}/branches${query({ background: background || undefined })}`,
+      ),
     createBranch: (repositoryId: string, name: string, start: string) =>
       request<unknown>("POST", `/repositories/${id(repositoryId)}/branches`, { name, start }),
     commit: (repositoryId: string, revision: string, options: { path?: string; patch?: boolean } = {}) =>

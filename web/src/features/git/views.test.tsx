@@ -146,7 +146,7 @@ describe("changes panel", () => {
     expect(await screen.findByText(/Git did not answer in time/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByText("The working tree is clean.")).toBeInTheDocument();
-    expect(read).toHaveBeenLastCalledWith("w-home", true);
+    expect(read).toHaveBeenLastCalledWith("w-home", true, false);
   });
 
   it("marks an out-of-date status and reports operations in progress", async () => {

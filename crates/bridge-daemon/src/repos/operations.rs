@@ -6,7 +6,8 @@ use bridge_core::model::{
     WorktreeOrigin, now_ms,
 };
 use bridge_git::{
-    CheckoutTarget, Git, GitError, Scope, WorktreeList, check_destination, operations_in_progress,
+    CheckoutTarget, Git, GitError, Priority, Scope, WorktreeList, check_destination,
+    operations_in_progress,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -76,7 +77,7 @@ pub async fn plan_creation(
     project: &Project,
     body: &CreateBody,
 ) -> Result<(Plan, Repository, WorktreeList, PathBuf), ApiError> {
-    let git = git_for_worktrees(app)?;
+    let git = &git_for_worktrees(app)?.with_priority(Priority::Mutation);
     let resolved = resolve_project(app, project).await?;
     let cwd = resolved.location.worktree.clone();
     let list = git.worktrees(&cwd).await?;
@@ -325,7 +326,7 @@ pub async fn create_worktree(
     planned: Plan,
     repository: Repository,
 ) -> Result<Option<WorktreeId>, ApiError> {
-    let git = git_for_worktrees(app)?;
+    let git = &git_for_worktrees(app)?.with_priority(Priority::Mutation);
     let _repository = app.repos.lock_repository(repository.id).await?;
     let mut recheck = body.clone();
     recheck.path = Some(planned.path.clone());
@@ -435,7 +436,7 @@ fn count(blockers: &mut Vec<Blocker>, code: &'static str, number: usize, what: &
 }
 
 pub async fn removal_check(app: &App, worktree: &Worktree) -> Result<RemovalCheck, ApiError> {
-    let git = git_for_worktrees(app)?;
+    let git = &git_for_worktrees(app)?.with_priority(Priority::Mutation);
     let path = Path::new(&worktree.path);
     let mut blockers = Vec::new();
     let project = app.database.get_project(worktree.project_id).await?;
@@ -639,7 +640,7 @@ pub async fn remove_worktree(
     id: WorktreeId,
     body: RemoveBody,
 ) -> Result<Option<WorktreeId>, ApiError> {
-    let git = git_for_worktrees(app)?;
+    let git = &git_for_worktrees(app)?.with_priority(Priority::Mutation);
     let worktree = app
         .database
         .get_worktree(id)
@@ -696,7 +697,6 @@ pub async fn remove_worktree(
             return Err(error.into());
         }
         tracing::warn!(worktree = %id, %error, "Git unregistered the working tree but left its folder");
-        app.repos.statuses.lock().remove(&id);
         announce(
             app,
             Event::WorktreeUpdated {
@@ -738,7 +738,7 @@ pub async fn switch_branch(
     id: WorktreeId,
     branch: String,
 ) -> Result<Option<WorktreeId>, ApiError> {
-    let git = git_for_worktrees(app)?;
+    let git = &git_for_worktrees(app)?.with_priority(Priority::Mutation);
     let worktree = app
         .database
         .get_worktree(id)
@@ -796,7 +796,6 @@ pub async fn switch_branch(
     }
     tracing::info!(worktree = %id, %branch, "switching branch");
     git.switch_branch(path, &branch).await?;
-    app.repos.statuses.lock().remove(&id);
     announce(
         app,
         Event::WorktreeUpdated {

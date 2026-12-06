@@ -50,8 +50,8 @@ interface GitState {
   showWorktree(projectId: string, worktreeId: string | null): void;
   toggleWorktree(worktreeId: string): void;
   loadWorktrees(projectId: string): Promise<void>;
-  loadStatus(worktreeId: string, refresh?: boolean): Promise<void>;
-  loadBranches(repositoryId: string): Promise<void>;
+  loadStatus(worktreeId: string, refresh?: boolean, background?: boolean): Promise<void>;
+  loadBranches(repositoryId: string, background?: boolean): Promise<void>;
   recordOperation(operation: GitOperation): void;
   forgetProject(projectId: string): void;
 }
@@ -134,27 +134,37 @@ interface Flight {
   running: Promise<void>;
   again: boolean;
   refresh: boolean;
+  background: boolean;
 }
 
 const flights = new Map<string, Flight>();
 
-function singleFlight(key: string, run: (refresh: boolean) => Promise<void>, refresh = false): Promise<void> {
+function singleFlight(
+  key: string,
+  run: (refresh: boolean, background: boolean) => Promise<void>,
+  refresh = false,
+  background = false,
+): Promise<void> {
   const current = flights.get(key);
   if (current) {
+    current.background = current.again ? current.background && background : background;
     current.again = true;
     current.refresh ||= refresh;
     return current.running;
   }
-  const flight: Flight = { running: Promise.resolve(), again: false, refresh: false };
+  const flight: Flight = { running: Promise.resolve(), again: false, refresh: false, background: true };
   flight.running = (async () => {
     let wantRefresh = refresh;
+    let automatic = background;
     try {
       for (;;) {
-        await run(wantRefresh);
+        await run(wantRefresh, automatic);
         if (!flight.again) break;
         wantRefresh = flight.refresh;
+        automatic = flight.background;
         flight.again = false;
         flight.refresh = false;
+        flight.background = true;
       }
     } finally {
       flights.delete(key);
@@ -271,10 +281,10 @@ export const useGit = create<GitState>((set) => ({
       }
     }),
 
-  loadStatus: (worktreeId, refresh = false) =>
+  loadStatus: (worktreeId, refresh = false, background = false) =>
     singleFlight(
       `status:${worktreeId}`,
-      async (fresh) => {
+      async (fresh, automatic) => {
         set((state) => ({
           statuses: {
             ...state.statuses,
@@ -282,7 +292,7 @@ export const useGit = create<GitState>((set) => ({
           },
         }));
         try {
-          const data = await api.git.status(worktreeId, fresh);
+          const data = await api.git.status(worktreeId, fresh, automatic);
           set((state) => ({
             statuses: {
               ...state.statuses,
@@ -304,38 +314,44 @@ export const useGit = create<GitState>((set) => ({
         }
       },
       refresh,
+      background,
     ),
 
-  loadBranches: (repositoryId) =>
-    singleFlight(`branches:${repositoryId}`, async () => {
-      set((state) => ({
-        branches: {
-          ...state.branches,
-          [repositoryId]: { ...(state.branches[repositoryId] ?? empty<BranchList>()), loading: true },
-        },
-      }));
-      try {
-        const data = await api.git.branches(repositoryId);
+  loadBranches: (repositoryId, background = false) =>
+    singleFlight(
+      `branches:${repositoryId}`,
+      async (_, automatic) => {
         set((state) => ({
           branches: {
             ...state.branches,
-            [repositoryId]: { data, loading: false, error: null, stale: false, at: Date.now() },
+            [repositoryId]: { ...(state.branches[repositoryId] ?? empty<BranchList>()), loading: true },
           },
         }));
-      } catch (error) {
-        set((state) => ({
-          branches: {
-            ...state.branches,
-            [repositoryId]: {
-              ...(state.branches[repositoryId] ?? empty<BranchList>()),
-              loading: false,
-              stale: true,
-              error: failureOf(error, "Could not read the branches."),
+        try {
+          const data = await api.git.branches(repositoryId, automatic);
+          set((state) => ({
+            branches: {
+              ...state.branches,
+              [repositoryId]: { data, loading: false, error: null, stale: false, at: Date.now() },
             },
-          },
-        }));
-      }
-    }),
+          }));
+        } catch (error) {
+          set((state) => ({
+            branches: {
+              ...state.branches,
+              [repositoryId]: {
+                ...(state.branches[repositoryId] ?? empty<BranchList>()),
+                loading: false,
+                stale: true,
+                error: failureOf(error, "Could not read the branches."),
+              },
+            },
+          }));
+        }
+      },
+      false,
+      background,
+    ),
 
   recordOperation: (operation) => {
     set((state) => ({ operations: { ...state.operations, [operation.id]: operation } }));
@@ -479,7 +495,7 @@ export function invalidateStatus(worktreeId: string): void {
   useGit.setState((state) => ({ statuses: markStale(state.statuses, worktreeId) }));
   bump(`worktree:${worktreeId}`);
   if (interest.statuses.has(worktreeId))
-    soon(`status:${worktreeId}`, () => void useGit.getState().loadStatus(worktreeId));
+    soon(`status:${worktreeId}`, () => void useGit.getState().loadStatus(worktreeId, false, true));
 }
 
 export function invalidateWorktrees(projectId: string): void {
@@ -493,7 +509,7 @@ export function invalidateRepository(repositoryId: string): void {
   bump(`repository:${repositoryId}`);
   useGit.setState((state) => ({ branches: markStale(state.branches, repositoryId) }));
   if (interest.branches.has(repositoryId))
-    soon(`branches:${repositoryId}`, () => void useGit.getState().loadBranches(repositoryId));
+    soon(`branches:${repositoryId}`, () => void useGit.getState().loadBranches(repositoryId, true));
   for (const [projectId, entry] of Object.entries(useGit.getState().worktrees)) {
     if (entry.data?.repository?.id === repositoryId) invalidateWorktrees(projectId);
   }

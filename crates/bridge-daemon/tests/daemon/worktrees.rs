@@ -2080,3 +2080,167 @@ fn git_routes_require_authentication() {
     }
     assert!(Path::new(home["path"].as_str().unwrap()).is_dir());
 }
+
+fn git_activity(daemon: &Daemon, token: &str) -> Value {
+    let (status, activity) = daemon.call("GET", "/api/v1/git/activity", Some(token), None);
+    assert_eq!(status, 200, "{activity}");
+    activity
+}
+
+fn counter(activity: &Value, path: &[&str]) -> u64 {
+    path.iter()
+        .fold(activity, |value, key| &value[key])
+        .as_u64()
+        .unwrap_or_else(|| panic!("{path:?} in {activity}"))
+}
+
+fn started(activity: &Value) -> u64 {
+    ["background", "interactive", "mutation"]
+        .iter()
+        .map(|class| counter(activity, &["processes", class, "started"]))
+        .sum()
+}
+
+fn concurrent_status_reads(daemon: &Daemon, token: &str, id: &str, query: &str) -> Vec<Value> {
+    let barrier = std::sync::Barrier::new(12);
+    std::thread::scope(|scope| {
+        let readers: Vec<_> = (0..12)
+            .map(|_| {
+                scope.spawn(|| {
+                    barrier.wait();
+                    let (status, view) = daemon.call(
+                        "GET",
+                        &format!("/api/v1/worktrees/{id}/status{query}"),
+                        Some(token),
+                        None,
+                    );
+                    assert_eq!(status, 200, "{view}");
+                    view
+                })
+            })
+            .collect();
+        readers
+            .into_iter()
+            .map(|reader| reader.join().expect("reader"))
+            .collect()
+    })
+}
+
+#[test]
+fn sup19_identical_concurrent_git_reads_start_git_once() {
+    let daemon = Daemon::start();
+    let token = daemon.browser_token();
+    let repo = git_repository(daemon.home.path(), "shared-reads");
+    for index in 0..300 {
+        std::fs::write(repo.join(format!("file-{index}.txt")), "line\n").unwrap();
+    }
+    git_in(&repo, &["add", "."]);
+    git_in(&repo, &["commit", "--quiet", "-m", "Files"]);
+    std::fs::write(repo.join("file-1.txt"), "changed\n").unwrap();
+    let project = project_at(&daemon, &token, &repo);
+    let home = worktrees(&daemon, &token, &project)["worktrees"][0].clone();
+    let id = home["id"].as_str().unwrap();
+
+    let before = git_activity(&daemon, &token);
+    let views = concurrent_status_reads(&daemon, &token, id, "");
+    let after = git_activity(&daemon, &token);
+    let computed =
+        counter(&after, &["reads", "computed"]) - counter(&before, &["reads", "computed"]);
+    let processes = started(&after) - started(&before);
+    assert_eq!(
+        counter(&after, &["reads", "requests"]) - counter(&before, &["reads", "requests"]),
+        12
+    );
+    assert_eq!(computed, 1, "twelve identical reads share one: {after}");
+    assert_eq!(processes, 3, "one status and two line counts: {after}");
+    for view in &views {
+        assert_eq!(view["unstaged"], 1, "{view}");
+        assert_eq!(view["checked_at"], views[0]["checked_at"], "{view}");
+    }
+
+    let asked = bridge_core::model::now_ms();
+    let before = git_activity(&daemon, &token);
+    let views = concurrent_status_reads(&daemon, &token, id, "?refresh=true");
+    let after = git_activity(&daemon, &token);
+    let computed =
+        counter(&after, &["reads", "computed"]) - counter(&before, &["reads", "computed"]);
+    let processes = started(&after) - started(&before);
+    assert!(
+        (1..=2).contains(&computed),
+        "twelve refreshes need at most a running read and one after it: {after}"
+    );
+    assert_eq!(processes, computed * 3, "{after}");
+    for view in &views {
+        assert!(view["checked_at"].as_i64().unwrap() >= asked, "{view}");
+    }
+}
+
+#[test]
+fn sup20_cached_reads_never_stand_in_for_the_checks_before_a_change() {
+    let daemon = Daemon::start();
+    let token = daemon.browser_token();
+    let root = daemon.home.path();
+    let main = git_repository(root, "repo");
+    let project = project_at(&daemon, &token, &main);
+    let repository = project["repository_id"].as_str().unwrap().to_owned();
+    let tree = new_worktree(&daemon, &token, &project, "feature-a", &root.join("tree"));
+    let id = tree["id"].as_str().unwrap();
+    let path = PathBuf::from(tree["path"].as_str().unwrap());
+    let (status, created) = daemon.call(
+        "POST",
+        &format!("/api/v1/repositories/{repository}/branches"),
+        Some(&token),
+        Some(json!({"name": "feature-b", "start": "main"})),
+    );
+    assert_eq!(status, 201, "{created}");
+    let read = |query: &str| {
+        let (status, view) = daemon.call(
+            "GET",
+            &format!("/api/v1/worktrees/{id}/status{query}"),
+            Some(&token),
+            None,
+        );
+        assert_eq!(status, 200, "{view}");
+        view
+    };
+    assert_eq!(read("?refresh=true")["untracked"], 0);
+    let cached_before = counter(&git_activity(&daemon, &token), &["reads", "cached"]);
+    std::fs::write(path.join("draft.txt"), "not committed\n").unwrap();
+    let cached_view = read("");
+    if counter(&git_activity(&daemon, &token), &["reads", "cached"]) > cached_before {
+        assert_eq!(
+            cached_view["untracked"], 0,
+            "the cached status was observed before the file existed"
+        );
+    }
+
+    let check = removal(&daemon, &token, &tree);
+    assert_eq!(check["allowed"], false, "{check}");
+    assert!(
+        check["blockers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|blocker| blocker["code"] == "untracked_files"),
+        "{check}"
+    );
+    let operation = remove(&daemon, &token, &tree, &check);
+    assert_eq!(operation["error_code"], "dirty_worktree", "{operation}");
+    let (status, operation) = daemon.call(
+        "POST",
+        &format!("/api/v1/worktrees/{id}/switch-branch"),
+        Some(&token),
+        Some(json!({"branch": "feature-b"})),
+    );
+    let operation = if status == 202 {
+        finished(&daemon, &token, &operation)
+    } else {
+        operation
+    };
+    assert_eq!(operation["error_code"], "dirty_worktree", "{operation}");
+    assert_eq!(
+        std::fs::read_to_string(path.join("draft.txt")).unwrap(),
+        "not committed\n"
+    );
+    assert_eq!(read("?refresh=true")["untracked"], 1);
+}

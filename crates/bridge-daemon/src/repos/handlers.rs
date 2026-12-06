@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use axum::Json;
 use axum::extract::{Path as UrlPath, Query, State};
@@ -11,8 +11,9 @@ use bridge_core::model::{
     WorktreeOrigin, now_ms,
 };
 use bridge_git::{
-    Commit, EntryKind, FileChange, FileContent, MAX_PAGE, Operation, Patch, PatchLimits, RefKind,
-    Reference, Scope, operations_in_progress, read_worktree_file,
+    Commit, EntryKind, FileChange, FileContent, Git, HistoryPage, MAX_PAGE, Operation, Patch,
+    PatchLimits, Priority, RefKind, Reference, ReferenceList, Scope, WorktreeList,
+    operations_in_progress, read_worktree_file,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -22,6 +23,7 @@ use uuid::Uuid;
 use super::operations::{
     self, CreateBody, Plan, RemovalCheck, RemoveBody, SwitchBody, plan_creation, removal_check,
 };
+use super::reads::{Freshness, ReadKey, Shared};
 use super::{
     WorktreeView, WorktreesView, announce, display_name, git_for_worktrees, home_of,
     repository_cwd, resolve_project, text, worktree_unavailable, worktree_view, worktrees_view,
@@ -34,6 +36,8 @@ use crate::views::Event;
 type ApiResult<T> = Result<Json<T>, ApiError>;
 
 const STATUS_FRESH: Duration = Duration::from_secs(1);
+const SHARED_FRESH: Freshness = Freshness::Recent(STATUS_FRESH);
+const HISTORY_KEEP: Freshness = Freshness::Recent(Duration::from_secs(30));
 const MAX_CHANGES: usize = 20_000;
 const MAX_UNTRACKED_BYTES: usize = 2 << 20;
 const PATCH_LIMITS: PatchLimits = PatchLimits {
@@ -410,11 +414,6 @@ pub async fn relocate_worktree(
     Ok(Json(single_view(&app, worktree).await?))
 }
 
-pub struct CachedStatus {
-    at: Instant,
-    view: Arc<StatusView>,
-}
-
 #[derive(Debug, Clone, Serialize)]
 pub struct ChangeView {
     pub path: String,
@@ -467,8 +466,7 @@ fn add_counts(
     }
 }
 
-async fn compute_status(app: &App, worktree: &Worktree) -> Result<StatusView, ApiError> {
-    let git = git_for_worktrees(app)?;
+async fn compute_status(git: &Git, worktree: &Worktree) -> Result<StatusView, ApiError> {
     let path = available_path(worktree)?;
     let (status, staged, unstaged) = tokio::join!(
         git.status(&path, Scope::Changes),
@@ -521,10 +519,103 @@ async fn compute_status(app: &App, worktree: &Worktree) -> Result<StatusView, Ap
     })
 }
 
+fn weigh_status(view: &StatusView) -> usize {
+    512 + view
+        .entries
+        .iter()
+        .map(|entry| 128 + entry.path.len() + entry.original_path.as_ref().map_or(0, String::len))
+        .sum::<usize>()
+}
+
+fn weigh_patch(patch: &Patch) -> usize {
+    256 + patch.text.len()
+}
+
+fn weigh_history(page: &HistoryPage) -> usize {
+    256 + page
+        .commits
+        .iter()
+        .map(|commit| {
+            256 + commit.subject.len()
+                + commit.body.len()
+                + commit.author_name.len()
+                + commit.author_email.len()
+                + commit.committer_name.len()
+        })
+        .sum::<usize>()
+}
+
+fn weigh_references(references: &(WorktreeList, ReferenceList)) -> usize {
+    512 + references.1.references.len() * 256 + references.0.entries.len() * 256
+}
+
+fn weigh_flag(_: &bool) -> usize {
+    64
+}
+
+pub fn read_priority(background: bool) -> Priority {
+    if background {
+        Priority::Background
+    } else {
+        Priority::Interactive
+    }
+}
+
+pub async fn shared_status(
+    app: &Arc<App>,
+    worktree: &Worktree,
+    freshness: Freshness,
+    priority: Priority,
+) -> Result<Shared<StatusView>, ApiError> {
+    let git = git_for_worktrees(app)?.with_priority(priority);
+    let owned = worktree.clone();
+    let recorder = Arc::clone(app);
+    app.repos
+        .reads
+        .read(
+            ReadKey::Status(worktree.id),
+            freshness,
+            weigh_status,
+            move || async move {
+                let started = std::time::Instant::now();
+                let view = compute_status(&git, &owned).await;
+                recorder
+                    .repos
+                    .record_status(owned.id, started.elapsed(), view.is_ok());
+                view
+            },
+        )
+        .await
+}
+
+async fn shared_references(
+    app: &Arc<App>,
+    repository: RepositoryId,
+    cwd: PathBuf,
+    priority: Priority,
+) -> Result<Shared<(WorktreeList, ReferenceList)>, ApiError> {
+    let git = git_for_worktrees(app)?.with_priority(priority);
+    app.repos
+        .reads
+        .read(
+            ReadKey::References(repository),
+            SHARED_FRESH,
+            weigh_references,
+            move || async move {
+                let list = git.worktrees(&cwd).await?;
+                let references = git.references(&cwd, Some(&list)).await?;
+                Ok((list, references))
+            },
+        )
+        .await
+}
+
 #[derive(Deserialize)]
 pub struct StatusQuery {
     #[serde(default)]
     refresh: bool,
+    #[serde(default)]
+    background: bool,
 }
 
 pub async fn worktree_status(
@@ -536,20 +627,13 @@ pub async fn worktree_status(
     if let Some(repository) = app.database.get_repository(worktree.repository_id).await? {
         app.repos.watch(&worktree, &repository.common_dir);
     }
-    let slot = Arc::clone(app.repos.statuses.lock().entry(worktree.id).or_default());
-    let mut cached = slot.lock().await;
-    if !query.refresh
-        && let Some(entry) = cached.as_ref()
-        && entry.at.elapsed() < STATUS_FRESH
-    {
-        return Ok(Json(StatusView::clone(&entry.view)));
-    }
-    let view = compute_status(&app, &worktree).await?;
-    *cached = Some(CachedStatus {
-        at: Instant::now(),
-        view: Arc::new(view.clone()),
-    });
-    Ok(Json(view))
+    let freshness = if query.refresh {
+        Freshness::Fresh
+    } else {
+        SHARED_FRESH
+    };
+    let shared = shared_status(&app, &worktree, freshness, read_priority(query.background)).await?;
+    Ok(Json(StatusView::clone(&shared.value)))
 }
 
 #[derive(Deserialize)]
@@ -560,6 +644,8 @@ pub struct DiffQuery {
     staged: bool,
     #[serde(default)]
     untracked: bool,
+    #[serde(default)]
+    background: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -606,14 +692,29 @@ pub async fn worktree_diff(
         paths.push(original);
     }
     paths.push(&query.path);
-    let patch = git
-        .worktree_patch(&root, query.staged, &paths, PATCH_LIMITS)
+    let paths: Vec<String> = paths.into_iter().map(str::to_owned).collect();
+    let git = git.with_priority(read_priority(query.background));
+    let staged = query.staged;
+    let key = ReadKey::Diff {
+        worktree: worktree.id,
+        staged,
+        paths: paths.clone(),
+    };
+    let patch = app
+        .repos
+        .reads
+        .read(key, SHARED_FRESH, weigh_patch, move || async move {
+            let paths: Vec<&str> = paths.iter().map(String::as_str).collect();
+            Ok(git
+                .worktree_patch(&root, staged, &paths, PATCH_LIMITS)
+                .await?)
+        })
         .await?;
     Ok(Json(DiffView {
         path: query.path.clone(),
         staged: query.staged,
         untracked: false,
-        patch: Some(patch),
+        patch: Some(Patch::clone(&patch.value)),
         file: None,
     }))
 }
@@ -633,6 +734,7 @@ pub struct HistoryView {
     pub more: bool,
     pub shallow: bool,
     pub refs: HashMap<String, Vec<RefLabel>>,
+    pub checked_at: i64,
 }
 
 #[derive(Deserialize)]
@@ -641,6 +743,8 @@ pub struct HistoryQuery {
     #[serde(default)]
     skip: usize,
     limit: Option<usize>,
+    #[serde(default)]
+    background: bool,
 }
 
 fn labels(references: &[Reference], commits: &[Commit]) -> HashMap<String, Vec<RefLabel>> {
@@ -664,14 +768,24 @@ pub async fn worktree_history(
     UrlPath(id): UrlPath<String>,
     Query(query): Query<HistoryQuery>,
 ) -> ApiResult<HistoryView> {
-    let git = git_for_worktrees(&app)?;
+    let priority = read_priority(query.background);
+    let git = git_for_worktrees(&app)?.with_priority(priority);
     let worktree = load_worktree(&app, &id).await?;
     let root = available_path(&worktree)?;
     let limit = query.limit.unwrap_or(50).clamp(1, MAX_PAGE);
-    let head = match git.resolve_commit(&root, "HEAD").await {
-        Ok(oid) => Some(oid),
-        Err(bridge_git::GitError::UnknownReference(_)) => None,
-        Err(error) => return Err(error.into()),
+    let status = shared_status(&app, &worktree, SHARED_FRESH, priority)
+        .await
+        .ok();
+    let branch = status
+        .as_ref()
+        .and_then(|status| status.value.branch.clone());
+    let head = match &status {
+        Some(status) => status.value.oid.clone(),
+        None => match git.resolve_commit(&root, "HEAD").await {
+            Ok(oid) => Some(oid),
+            Err(bridge_git::GitError::UnknownReference(_)) => None,
+            Err(error) => return Err(error.into()),
+        },
     };
     let start = match query
         .start
@@ -682,33 +796,60 @@ pub async fn worktree_history(
         Some(start) => Some(git.resolve_commit(&root, start).await?),
         None => head.clone(),
     };
-    let status = git.status(&root, Scope::Changes).await.ok();
+    let shallow = {
+        let git = git.clone();
+        let root = root.clone();
+        app.repos.reads.read(
+            ReadKey::Shallow(worktree.repository_id),
+            SHARED_FRESH,
+            weigh_flag,
+            move || async move { Ok(git.is_shallow(&root).await?) },
+        )
+    };
     let Some(start) = start else {
         return Ok(Json(HistoryView {
             head,
-            branch: status.and_then(|status| status.branch),
+            branch,
             start: None,
             commits: Vec::new(),
             more: false,
-            shallow: git.is_shallow(&root).await.unwrap_or(false),
+            shallow: shallow.await.is_ok_and(|shallow| *shallow.value),
             refs: HashMap::new(),
+            checked_at: now_ms(),
         }));
     };
-    let (page, references, shallow) = tokio::join!(
-        git.history(&root, &start, query.skip, limit),
-        git.references(&root, None),
-        git.is_shallow(&root)
-    );
+    let page = {
+        let git = git.clone();
+        let root = root.clone();
+        let start = start.clone();
+        let skip = query.skip;
+        app.repos.reads.read(
+            ReadKey::History {
+                repository: worktree.repository_id,
+                start: start.clone(),
+                skip,
+                limit,
+            },
+            HISTORY_KEEP,
+            weigh_history,
+            move || async move { Ok(git.history(&root, &start, skip, limit).await?) },
+        )
+    };
+    let references = shared_references(&app, worktree.repository_id, root.clone(), priority);
+    let (page, references, shallow) = tokio::join!(page, references, shallow);
     let page = page?;
-    let references = references.map(|list| list.references).unwrap_or_default();
+    let references = references
+        .map(|shared| shared.value.1.references.clone())
+        .unwrap_or_default();
     Ok(Json(HistoryView {
-        refs: labels(&references, &page.commits),
+        refs: labels(&references, &page.value.commits),
         head,
-        branch: status.and_then(|status| status.branch),
+        branch,
         start: Some(start),
-        commits: page.commits,
-        more: page.more,
-        shallow: shallow.unwrap_or(false),
+        commits: page.value.commits.clone(),
+        more: page.value.more,
+        shallow: shallow.is_ok_and(|shallow| *shallow.value),
+        checked_at: page.observed_at,
     }))
 }
 
@@ -724,24 +865,35 @@ pub struct BranchesView {
     pub repository_id: RepositoryId,
     pub references: Vec<BranchView>,
     pub truncated: bool,
+    pub checked_at: i64,
+}
+
+#[derive(Deserialize)]
+pub struct BranchesQuery {
+    #[serde(default)]
+    background: bool,
 }
 
 pub async fn list_branches(
     State(app): State<Arc<App>>,
     UrlPath(id): UrlPath<String>,
+    Query(query): Query<BranchesQuery>,
 ) -> ApiResult<BranchesView> {
-    let git = git_for_worktrees(&app)?;
+    git_for_worktrees(&app)?;
     let repository = load_repository(&app, &id).await?;
     let cwd = repository_cwd(&app, &repository).await?;
-    let list = git.worktrees(&cwd).await?;
-    let references = git.references(&cwd, Some(&list)).await?;
+    let shared =
+        shared_references(&app, repository.id, cwd, read_priority(query.background)).await?;
+    let references = &shared.value.1;
     let tracked = app.database.repository_worktrees(repository.id).await?;
     Ok(Json(BranchesView {
         repository_id: repository.id,
         truncated: references.truncated,
+        checked_at: shared.observed_at,
         references: references
             .references
-            .into_iter()
+            .iter()
+            .cloned()
             .map(|reference| BranchView {
                 worktree_id: reference.worktree.as_deref().and_then(|path| {
                     tracked

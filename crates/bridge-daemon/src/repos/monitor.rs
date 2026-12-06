@@ -13,7 +13,6 @@ use crate::views::Event;
 const TICK: Duration = Duration::from_secs(2);
 const WATCH_FOR: Duration = Duration::from_secs(60);
 const QUIET_MS: i64 = 1_000;
-const ACTIVITY_EVERY: Duration = Duration::from_secs(10);
 const WORKTREE_FILES: &[&str] = &[
     "HEAD",
     "index",
@@ -235,7 +234,8 @@ pub async fn run_monitor(app: Arc<App>, mut shutdown: watch::Receiver<bool>) {
                     .is_some_and(|previous| *previous != sample.fingerprint);
                 if let Some(&latest) = activity.get(&sample.id)
                     && latest > watch.activity
-                    && (now - latest >= QUIET_MS || watch.signalled.elapsed() >= ACTIVITY_EVERY)
+                    && (now - latest >= QUIET_MS
+                        || watch.signalled.elapsed() >= app.repos.activity_interval(sample.id))
                 {
                     watch.activity = latest;
                     watch.signalled = Instant::now();
@@ -266,9 +266,6 @@ pub async fn run_monitor(app: Arc<App>, mut shutdown: watch::Receiver<bool>) {
             }
         }
         for event in events {
-            if let Event::GitStatusChanged { worktree_id, .. } = &event {
-                app.repos.statuses.lock().remove(worktree_id);
-            }
             announce(&app, event);
         }
     }

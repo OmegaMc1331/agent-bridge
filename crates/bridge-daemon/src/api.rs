@@ -657,6 +657,19 @@ pub async fn mark_session_seen(
     Ok(StatusCode::NO_CONTENT)
 }
 
+#[derive(Serialize)]
+pub struct GitActivity {
+    processes: Option<bridge_git::ProcessStats>,
+    reads: crate::repos::ReadStats,
+}
+
+pub async fn git_activity(State(app): State<Arc<App>>) -> Json<GitActivity> {
+    Json(GitActivity {
+        processes: app.git.as_ref().map(bridge_git::Git::stats),
+        reads: crate::repos::git_reads(&app),
+    })
+}
+
 pub async fn session_diagnostics(
     State(app): State<Arc<App>>,
     UrlPath(id): UrlPath<String>,
