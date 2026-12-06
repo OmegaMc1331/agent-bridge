@@ -210,7 +210,7 @@ jobs:
       - name: Build
         run: cargo build --release --locked -p agent-bridge -p bridge-fixture
       - name: Paths, links, letter case and a large repository
-        run: node scripts/git-qualification.mjs --out "git-qualification-${{ matrix.os }}.json"
+        run: node scripts/git-qualification.mjs --files 50000 --commits 10000 --out "git-qualification-${{ matrix.os }}.json"
       - name: The same with the Git that comes with macOS
         if: runner.os == 'macOS' && !cancelled()
         run: |

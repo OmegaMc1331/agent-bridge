@@ -13,7 +13,17 @@ import {
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 
-import { createHarness, freePort, machine, now, percentile, round, sleep } from "./harness.mjs";
+import {
+  createHarness,
+  freePort,
+  machine,
+  mib,
+  now,
+  percentile,
+  processSample,
+  round,
+  sleep,
+} from "./harness.mjs";
 
 const { values: options } = parseArgs({
   options: {
@@ -31,6 +41,10 @@ const AHEAD = Number(options.ahead);
 const REPEATS = Number(options.repeats);
 const MODIFIED = 500;
 const UNTRACKED = 200;
+const SMALL_FILES = 1000;
+const BRANCHES = 1000;
+const TREES = 20;
+const SESSIONS = 10;
 const windows = process.platform === "win32";
 const identity = [
   "-c",
@@ -545,6 +559,190 @@ async function readOnlyParent() {
   return { id, name, problems, metrics };
 }
 
+function events(token) {
+  const { port } = harness.daemonInfo();
+  const socket = new WebSocket(`ws://127.0.0.1:${port}/ws/v1/events`, ["agent-bridge.v1", `auth.${token}`]);
+  const waiting = new Set();
+  socket.onmessage = (event) => {
+    if (typeof event.data !== "string") return;
+    const message = JSON.parse(event.data);
+    for (const waiter of waiting) {
+      if (waiter.matches(message)) {
+        waiting.delete(waiter);
+        waiter.done(message);
+      }
+    }
+  };
+  return {
+    opened: new Promise((done, fail) => {
+      socket.onopen = done;
+      socket.onerror = fail;
+    }),
+    next(matches, ms) {
+      return new Promise((done, fail) => {
+        const waiter = { matches, done };
+        waiting.add(waiter);
+        setTimeout(() => {
+          if (waiting.delete(waiter)) fail(new Error(`no matching event within ${ms} ms`));
+        }, ms);
+      });
+    },
+    close: () => socket.close(),
+  };
+}
+
+async function manyBranchesTreesAndSessions() {
+  const problems = [];
+  const path = repository(join(harness.home, "many"));
+  for (let index = 0; index < SMALL_FILES; index++) {
+    const folder = join(path, "src", `part-${index % 20}`);
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, `file-${index}.txt`), `line ${index}\n`);
+  }
+  git(path, ["add", "-A"]);
+  git(path, ["commit", "--quiet", "-m", "Add the files"]);
+  const head = git(path, ["rev-parse", "HEAD"]).trim();
+  git(
+    path,
+    ["update-ref", "--stdin"],
+    Array.from(
+      { length: BRANCHES },
+      (_, index) => `create refs/heads/load/branch-${String(index).padStart(4, "0")} ${head}\n`,
+    ).join(""),
+  );
+  const project = await harness.api("POST", "/api/v1/projects", { path });
+  const repositoryId = (await harness.api("GET", `/api/v1/projects/${project.id}/worktrees`)).repository.id;
+  const timings = {};
+  const metrics = {
+    files: SMALL_FILES + 1,
+    branches: BRANCHES + 1,
+    worktrees: TREES + 1,
+    sessions: SESSIONS,
+  };
+
+  const creations = [];
+  for (let index = 0; index < TREES && problems.length === 0; index++) {
+    const started = now();
+    const created = await createWorktree(project, { mode: "new_branch", branch: `feature/tree-${index}` });
+    creations.push(now() - started);
+    if (created.operation?.state !== "succeeded")
+      problems.push(`creation ${index}: ${JSON.stringify(created)}`);
+  }
+  timings["create a working tree"] = {
+    p50Ms: round(percentile(creations, 50)),
+    maxMs: round(Math.max(...creations)),
+  };
+  const list = await timed(
+    "list working trees",
+    () => harness.api("GET", `/api/v1/projects/${project.id}/worktrees`),
+    timings,
+  );
+  if (list.worktrees.length !== TREES + 1) problems.push(`${list.worktrees.length} working trees listed`);
+  const branches = await timed(
+    "branches",
+    () => harness.api("GET", `/api/v1/repositories/${repositoryId}/branches`),
+    timings,
+  );
+  const local = branches.references.filter((reference) => reference.kind === "branch");
+  if (local.length !== BRANCHES + TREES + 1 || branches.truncated) {
+    problems.push(`${local.length} local branches listed, Git has ${BRANCHES + TREES + 1}`);
+  }
+  const checkedOut = local.filter((reference) => reference.worktree_id !== null).length;
+  if (checkedOut !== TREES + 1) problems.push(`${checkedOut} branches shown as checked out`);
+
+  const managed = list.worktrees.filter((worktree) => worktree.origin === "managed");
+  const sessions = [];
+  for (const worktree of managed.slice(0, SESSIONS)) {
+    sessions.push(
+      await harness.api("POST", "/api/v1/sessions", {
+        project_id: project.id,
+        worktree_id: worktree.id,
+        profile_id: "git-writer",
+        cols: 100,
+        rows: 30,
+      }),
+    );
+  }
+  for (const worktree of managed.slice(0, SESSIONS)) {
+    const notes = join(worktree.path, "notes.txt");
+    for (let attempt = 0; attempt < 200 && !existsSync(notes); attempt++) await sleep(50);
+    if (!existsSync(notes)) problems.push(`no file written in ${worktree.path}`);
+  }
+
+  let peak = 0;
+  let sampling = true;
+  const sampler = (async () => {
+    while (sampling) {
+      peak = Math.max(peak, (await harness.api("GET", "/api/v1/status")).git.processes);
+      await sleep(5);
+    }
+  })();
+  const started = now();
+  const statuses = await Promise.all(
+    list.worktrees.map((worktree) =>
+      harness.api("GET", `/api/v1/worktrees/${worktree.id}/status?refresh=true`),
+    ),
+  );
+  metrics.allStatusesMs = round(now() - started);
+  sampling = false;
+  await sampler;
+  metrics.gitProcessesPeak = peak;
+  if (peak < 1 || peak > 8) problems.push(`${peak} Git processes at once`);
+  list.worktrees.forEach((worktree, index) => {
+    const paths = statuses[index].entries.map((entry) => entry.path);
+    const running = managed.slice(0, SESSIONS).some((item) => item.id === worktree.id);
+    const expected = running ? ["notes.txt"] : [];
+    if (JSON.stringify(paths) !== JSON.stringify(expected)) {
+      problems.push(`${worktree.path} shows ${JSON.stringify(paths)}, expected ${JSON.stringify(expected)}`);
+    }
+  });
+  for (const session of sessions) {
+    const current = await harness.api("GET", `/api/v1/sessions/${session.id}`);
+    const worktree = managed.find((item) => item.id === current.worktree_id);
+    if (!worktree || !same(current.cwd, worktree.path))
+      problems.push(`session ${session.id} runs in ${current.cwd}`);
+  }
+
+  const watched = managed[0];
+  const stream = events(await harness.browserToken());
+  await stream.opened;
+  const noticed = [];
+  await sleep(2500);
+  for (let turn = 0; turn < REPEATS; turn++) {
+    const event = stream.next(
+      (message) => message.type === "git_status_changed" && message.worktree_id === watched.id,
+      30_000,
+    );
+    const committed = now();
+    writeFileSync(join(watched.path, `outside-${turn}.txt`), "written outside Agent Bridge\n");
+    git(watched.path, ["add", `outside-${turn}.txt`]);
+    git(watched.path, ["commit", "--quiet", "-m", `Commit ${turn} from outside`]);
+    try {
+      await event;
+      noticed.push(now() - committed);
+    } catch (error) {
+      problems.push(`an outside commit was not announced: ${error.message}`);
+    }
+    await sleep(2500);
+  }
+  stream.close();
+  if (noticed.length > 0) {
+    timings["outside commit announced"] = {
+      p50Ms: round(percentile(noticed, 50)),
+      maxMs: round(Math.max(...noticed)),
+    };
+  }
+  metrics.daemonRssMiB = mib(processSample(harness.daemonInfo().pid).rss);
+  for (const session of sessions) await harness.api("POST", `/api/v1/sessions/${session.id}/stop`);
+  metrics.timings = timings;
+  return {
+    id: "Q-07",
+    name: `${BRANCHES + 1} branches, ${TREES + 1} working trees and ${SESSIONS} sessions in one repository`,
+    problems,
+    metrics,
+  };
+}
+
 const SCENARIOS = [
   pathsWithSpacesAndUnicode,
   longPath,
@@ -552,6 +750,7 @@ const SCENARIOS = [
   linkedFolders,
   largeRepository,
   readOnlyParent,
+  manyBranchesTreesAndSessions,
 ];
 
 async function main() {
