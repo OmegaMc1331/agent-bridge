@@ -18,6 +18,7 @@ use tokio::sync::{OwnedMutexGuard, broadcast, watch};
 use uuid::Uuid;
 
 use crate::error::ApiError;
+use crate::integrations::{self, Integrations};
 use crate::repos::Placement;
 use crate::supervision::Supervision;
 use crate::views::{Event, SessionView};
@@ -34,6 +35,9 @@ pub struct Sessions {
     persisted: Mutex<HashMap<SessionId, u64>>,
     unread_after_exit: Mutex<HashSet<SessionId>>,
     supervision: Arc<Supervision>,
+    integrations: Arc<Integrations>,
+    data: PathBuf,
+    port: u16,
 }
 
 impl Sessions {
@@ -42,12 +46,18 @@ impl Sessions {
         supervisor: Arc<Supervisor>,
         events: broadcast::Sender<Event>,
         supervision: Arc<Supervision>,
+        integrations: Arc<Integrations>,
+        data: PathBuf,
+        port: u16,
     ) -> Self {
         Self {
             database,
             supervisor,
             events,
             supervision,
+            integrations,
+            data,
+            port,
             locks: Mutex::new(HashMap::new()),
             persisted: Mutex::new(HashMap::new()),
             unread_after_exit: Mutex::new(HashSet::new()),
@@ -163,9 +173,29 @@ impl Sessions {
         restarted: bool,
     ) -> Result<(), ApiError> {
         let cwd = PathBuf::from(&session.cwd);
+        let execution_id = Uuid::new_v4();
+        let binding = if cwd.is_dir() {
+            integrations::prepare(
+                &self.integrations,
+                &self.database,
+                &self.data,
+                self.port,
+                session,
+                execution_id,
+            )
+            .await
+        } else {
+            None
+        };
         let outcome = if cwd.is_dir() {
             launch::spawn_spec(&session.launch_configuration, &cwd, session.id, size)
                 .map_err(|error| error.to_string())
+                .map(|mut spec| {
+                    if let Some(binding) = &binding {
+                        binding.apply(&mut spec);
+                    }
+                    spec
+                })
                 .and_then(|spec| {
                     self.supervisor
                         .start(session.id, &spec)
@@ -182,6 +212,19 @@ impl Sessions {
             Ok(runtime) => Ok((runtime.pid(), runtime.instance())),
             Err(message) => Err(message.clone()),
         };
+        if let Some(binding) = &binding {
+            match &started {
+                Ok((_, instance)) => self
+                    .integrations
+                    .adapters
+                    .bind(&binding.credential, *instance),
+                Err(_) => self
+                    .integrations
+                    .adapters
+                    .end_execution(binding.credential.execution_id),
+            }
+        }
+        drop(binding);
         match outcome {
             Ok(runtime) => {
                 tracing::info!(session = %session.id, pid = runtime.pid(), "session started");
@@ -203,7 +246,9 @@ impl Sessions {
         session.updated_at = now;
         self.database.save_session(session).await?;
         let started = started.as_ref().map(|run| *run).map_err(String::as_str);
-        self.supervision.launched(session, started, restarted).await;
+        self.supervision
+            .launched(session, started, restarted, execution_id)
+            .await;
         self.publish(session);
         Ok(())
     }
@@ -350,6 +395,8 @@ impl Sessions {
 
     pub async fn handle_exit(&self, exit: RuntimeExit) {
         let id = exit.session_id;
+        // The run is over: what it could report ends now.
+        self.integrations.adapters.end_run(id, exit.instance);
         let _guard = self.guard(id).await;
         self.supervision
             .exited(

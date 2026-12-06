@@ -41,6 +41,8 @@ fn profile(id: &str) -> AgentProfile {
         command: "my-agent".into(),
         args: vec!["--flag".into(), "two words".into()],
         env: BTreeMap::from([("AGENT_MODE".to_owned(), "local".to_owned())]),
+        adapter: None,
+        verified: true,
         created_at: 2,
         updated_at: 2,
     }
@@ -784,7 +786,7 @@ async fn a_database_written_by_version_0_2_3_is_upgraded_without_loss() {
     assert!(database.list_repositories().await.unwrap().is_empty());
     assert!(database.list_worktrees().await.unwrap().is_empty());
     database.close().await;
-    assert_eq!(schema_version(&path).await, 4);
+    assert_eq!(schema_version(&path).await, 5);
 
     let reopened = Database::open(&path).await.unwrap();
     assert_eq!(reopened.list_projects().await.unwrap(), projects);
@@ -1055,6 +1057,16 @@ const V0_3_0_TABLES: [&str; 13] = [
 // Every row of every table, as text, so an upgrade that changes or drops a
 // value is noticed whatever the table.
 async fn table_contents(path: &Path) -> BTreeMap<String, Vec<String>> {
+    table_contents_as(path, path).await
+}
+
+// Reads the columns `schema` has, so a column a later version added does not
+// hide whether the earlier rows were kept.
+async fn table_contents_as(path: &Path, schema: &Path) -> BTreeMap<String, Vec<String>> {
+    let options = sqlx::sqlite::SqliteConnectOptions::new().filename(schema);
+    let schema_pool = sqlx::SqlitePool::connect_with(options)
+        .await
+        .expect("database opens");
     let options = sqlx::sqlite::SqliteConnectOptions::new().filename(path);
     let pool = sqlx::SqlitePool::connect_with(options)
         .await
@@ -1064,7 +1076,7 @@ async fn table_contents(path: &Path) -> BTreeMap<String, Vec<String>> {
         let columns: Vec<String> =
             sqlx::query_scalar("SELECT name FROM pragma_table_info(?) ORDER BY cid")
                 .bind(table)
-                .fetch_all(&pool)
+                .fetch_all(&schema_pool)
                 .await
                 .expect("columns");
         let columns: Vec<String> = columns
@@ -1083,6 +1095,7 @@ async fn table_contents(path: &Path) -> BTreeMap<String, Vec<String>> {
         contents.insert(table.to_owned(), rows);
     }
     pool.close().await;
+    schema_pool.close().await;
     contents
 }
 
@@ -1122,17 +1135,17 @@ async fn sup24_a_database_written_by_version_0_3_0_is_upgraded_without_loss() {
     assert_eq!(database.event_bounds().await.unwrap().count, 0);
     database.close().await;
 
-    assert_eq!(schema_version(&path).await, 4);
-    let mut after = table_contents(&path).await;
+    assert_eq!(schema_version(&path).await, 5);
+    let backup = dir.path().join(&found[0]);
+    let mut after = table_contents_as(&path, &backup).await;
     let migrations = after.get_mut("schema_migrations").unwrap();
-    assert_eq!(migrations.len(), 4);
+    assert_eq!(migrations.len(), 5);
     migrations.truncate(3);
     assert_eq!(
         after, before,
         "every row written by v0.3.0 is kept as it was"
     );
 
-    let backup = dir.path().join(&found[0]);
     assert_eq!(schema_version(&backup).await, 3);
     assert_eq!(
         table_contents(&backup).await,

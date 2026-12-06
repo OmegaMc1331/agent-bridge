@@ -9,7 +9,8 @@ use sqlx::{QueryBuilder, Row, Sqlite, Transaction};
 use crate::{Database, StorageError, optional_uuid, parse_uuid};
 
 pub const MAX_EVENT_PAGE: usize = 500;
-const RULES_SEEDED: &str = "notification_rules_seeded";
+pub const RULES_SEEDED: &str = "notification_rules_seeded";
+pub const AGENT_RULES_SEEDED: &str = "agent_notification_rules_seeded";
 
 #[derive(Debug, Clone, Default)]
 pub struct EventQuery {
@@ -17,6 +18,8 @@ pub struct EventQuery {
     pub after: Option<i64>,
     pub limit: usize,
     pub project_id: Option<String>,
+    /// When set, only events of these projects; an empty list matches none.
+    pub project_ids: Option<Vec<String>>,
     pub worktree_id: Option<String>,
     pub session_id: Option<String>,
     pub execution_id: Option<String>,
@@ -41,6 +44,10 @@ pub struct NotificationQuery {
     pub limit: usize,
     pub unread_only: bool,
     pub session_id: Option<String>,
+    /// When set, only notifications of these projects; an empty list matches none.
+    pub project_ids: Option<Vec<String>>,
+    pub worktree_id: Option<String>,
+    pub execution_id: Option<String>,
     pub severities: Vec<Severity>,
 }
 
@@ -285,6 +292,7 @@ impl Database {
                     .push_bind(value.clone());
             }
         }
+        push_projects(&mut builder, query.project_ids.as_deref());
         push_in(
             &mut builder,
             "category",
@@ -352,11 +360,18 @@ impl Database {
         if query.unread_only {
             builder.push(" AND read_at IS NULL");
         }
-        if let Some(session) = &query.session_id {
-            builder
-                .push(" AND session_id = ")
-                .push_bind(session.clone());
+        for (column, value) in [
+            ("session_id", &query.session_id),
+            ("worktree_id", &query.worktree_id),
+            ("execution_id", &query.execution_id),
+        ] {
+            if let Some(value) = value {
+                builder
+                    .push(format!(" AND {column} = "))
+                    .push_bind(value.clone());
+            }
         }
+        push_projects(&mut builder, query.project_ids.as_deref());
         push_in(
             &mut builder,
             "severity",
@@ -499,10 +514,17 @@ impl Database {
             == 1)
     }
 
-    pub async fn seed_rules(&self, rules: &[NotificationRule]) -> Result<bool, StorageError> {
+    /// Creates default rules once per `marker`, so rules added by a later
+    /// version reach an existing database without bringing back a default the
+    /// user changed.
+    pub async fn seed_rules(
+        &self,
+        marker: &str,
+        rules: &[NotificationRule],
+    ) -> Result<bool, StorageError> {
         let mut transaction = self.write().await?;
         let seeded: Option<String> = sqlx::query_scalar("SELECT value FROM metadata WHERE key = ?")
-            .bind(RULES_SEEDED)
+            .bind(marker)
             .fetch_optional(&mut *transaction)
             .await?;
         if seeded.is_some() {
@@ -524,7 +546,7 @@ impl Database {
             .await?;
         }
         sqlx::query("INSERT INTO metadata (key, value) VALUES (?, '1')")
-            .bind(RULES_SEEDED)
+            .bind(marker)
             .execute(&mut *transaction)
             .await?;
         transaction.commit().await?;
@@ -610,6 +632,16 @@ impl From<&NotificationRule> for StoredRule {
             desktop: rule.desktop,
             cooldown_seconds: rule.cooldown_seconds,
         }
+    }
+}
+
+fn push_projects(builder: &mut QueryBuilder<Sqlite>, projects: Option<&[String]>) {
+    match projects {
+        None => {}
+        Some([]) => {
+            builder.push(" AND 0");
+        }
+        Some(projects) => push_in(builder, "project_id", projects.iter().map(String::as_str)),
     }
 }
 

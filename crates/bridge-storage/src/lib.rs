@@ -18,9 +18,14 @@ use sqlx::sqlite::{
 use sqlx::{Row, Sqlite, Transaction};
 use uuid::Uuid;
 
+mod integrations;
 mod supervision;
 
-pub use supervision::{EventBounds, EventQuery, MAX_EVENT_PAGE, NotificationQuery, Trimmed};
+pub use integrations::{GeneratedFile, IntegrationRecord, TokenRecord};
+pub use supervision::{
+    AGENT_RULES_SEEDED, EventBounds, EventQuery, MAX_EVENT_PAGE, NotificationQuery, RULES_SEEDED,
+    Trimmed,
+};
 
 const MIGRATIONS: &[(i64, &str, &str)] = &[
     (1, "initial", include_str!("../migrations/0001_initial.sql")),
@@ -34,6 +39,11 @@ const MIGRATIONS: &[(i64, &str, &str)] = &[
         4,
         "supervision",
         include_str!("../migrations/0004_supervision.sql"),
+    ),
+    (
+        5,
+        "integrations",
+        include_str!("../migrations/0005_integrations.sql"),
     ),
 ];
 
@@ -1077,27 +1087,33 @@ async fn write_profile(
     let env = serde_json::to_string(&profile.env)?;
     let result = if update {
         sqlx::query(
-            "UPDATE agent_profiles SET name = ?, command = ?, args = ?, env = ?, updated_at = ?
+            "UPDATE agent_profiles SET name = ?, command = ?, args = ?, env = ?, adapter = ?,
+                verified = ?, updated_at = ?
              WHERE id = ?",
         )
         .bind(&profile.name)
         .bind(&profile.command)
         .bind(args)
         .bind(env)
+        .bind(&profile.adapter)
+        .bind(profile.verified)
         .bind(profile.updated_at)
         .bind(&profile.id)
         .execute(&mut **transaction)
         .await?
     } else {
         sqlx::query(
-            "INSERT INTO agent_profiles (id, name, command, args, env, created_at, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO agent_profiles (id, name, command, args, env, adapter, verified,
+                created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
         .bind(&profile.id)
         .bind(&profile.name)
         .bind(&profile.command)
         .bind(args)
         .bind(env)
+        .bind(&profile.adapter)
+        .bind(profile.verified)
         .bind(profile.created_at)
         .bind(profile.updated_at)
         .execute(&mut **transaction)
@@ -1189,6 +1205,8 @@ fn profile_from_row(row: &SqliteRow) -> Result<AgentProfile, StorageError> {
         command: row.try_get("command")?,
         args: serde_json::from_str(&row.try_get::<String, _>("args")?)?,
         env: serde_json::from_str(&row.try_get::<String, _>("env")?)?,
+        adapter: row.try_get("adapter")?,
+        verified: row.try_get("verified")?,
         created_at: row.try_get("created_at")?,
         updated_at: row.try_get("updated_at")?,
     })

@@ -15,7 +15,7 @@ const MAX_COOLDOWN_SECONDS: u64 = 24 * 60 * 60;
 
 // Fixed identities, so the defaults are created once and keep their identity
 // when the user edits or disables them.
-const DEFAULT_IDS: [u128; 7] = [
+const DEFAULT_IDS: [u128; 11] = [
     0x6a1c_0001_0000_4000_8000_0000_0000_0001,
     0x6a1c_0001_0000_4000_8000_0000_0000_0002,
     0x6a1c_0001_0000_4000_8000_0000_0000_0003,
@@ -23,7 +23,15 @@ const DEFAULT_IDS: [u128; 7] = [
     0x6a1c_0001_0000_4000_8000_0000_0000_0005,
     0x6a1c_0001_0000_4000_8000_0000_0000_0006,
     0x6a1c_0001_0000_4000_8000_0000_0000_0007,
+    0x6a1c_0001_0000_4000_8000_0000_0000_0008,
+    0x6a1c_0001_0000_4000_8000_0000_0000_0009,
+    0x6a1c_0001_0000_4000_8000_0000_0000_000a,
+    0x6a1c_0001_0000_4000_8000_0000_0000_000b,
 ];
+
+// The rules for what agents report were added in 0.5.0. They start turned off:
+// nothing is notified until the user turns one on.
+pub const AGENT_RULES: std::ops::Range<usize> = 7..11;
 
 pub fn default_rules() -> Vec<NotificationRule> {
     let now = now_ms();
@@ -101,6 +109,34 @@ pub fn default_rules() -> Vec<NotificationRule> {
             },
             false,
             300,
+        ),
+        rule(
+            7,
+            "An agent asked for approval",
+            RuleTrigger::AgentApprovalRequested,
+            false,
+            0,
+        ),
+        rule(
+            8,
+            "An agent is waiting for input",
+            RuleTrigger::AgentInputRequested,
+            false,
+            0,
+        ),
+        rule(
+            9,
+            "An agent reported a failed turn",
+            RuleTrigger::AgentTurnFailed,
+            false,
+            0,
+        ),
+        rule(
+            10,
+            "An agent reported a completed turn",
+            RuleTrigger::AgentTurnCompleted,
+            false,
+            0,
         ),
     ]
 }
@@ -181,6 +217,10 @@ fn triggered_by(rule: &NotificationRule, event: &SupervisionEvent) -> bool {
         ) => true,
         (RuleTrigger::GitOperationFailed, EventKind::GitOperationFailed, _) => true,
         (RuleTrigger::WorktreeMissing, EventKind::WorktreeMissing, _) => true,
+        (RuleTrigger::AgentTurnCompleted, EventKind::AgentTurnCompleted, _) => true,
+        (RuleTrigger::AgentTurnFailed, EventKind::AgentTurnFailed, _) => true,
+        (RuleTrigger::AgentInputRequested, EventKind::AgentInputRequested, _) => true,
+        (RuleTrigger::AgentApprovalRequested, EventKind::AgentApprovalRequested, _) => true,
         _ => false,
     }
 }

@@ -194,8 +194,19 @@ pub struct AgentProfile {
     pub args: Vec<String>,
     #[serde(serialize_with = "env_names")]
     pub env: BTreeMap<String, String>,
+    /// The integration that observes sessions started from this profile.
+    #[serde(default)]
+    pub adapter: Option<String>,
+    /// False for a profile imported from a file until the user has reviewed it;
+    /// no session starts from an unverified profile.
+    #[serde(default = "verified_by_default")]
+    pub verified: bool,
     pub created_at: i64,
     pub updated_at: i64,
+}
+
+const fn verified_by_default() -> bool {
+    true
 }
 
 impl fmt::Debug for AgentProfile {
@@ -207,6 +218,8 @@ impl fmt::Debug for AgentProfile {
             .field("command", &self.command)
             .field("args", &self.args)
             .field("env", &EnvNames(&self.env))
+            .field("adapter", &self.adapter)
+            .field("verified", &self.verified)
             .field("created_at", &self.created_at)
             .field("updated_at", &self.updated_at)
             .finish()
@@ -367,6 +380,8 @@ mod tests {
             command: "codex".into(),
             args: vec!["--model".into()],
             env: BTreeMap::from([("OPENAI_API_KEY".into(), "sk-secret-value".into())]),
+            adapter: None,
+            verified: true,
             created_at: 1,
             updated_at: 1,
         };

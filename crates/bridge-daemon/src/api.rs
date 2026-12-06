@@ -96,6 +96,16 @@ pub struct Status {
     arch: &'static str,
     git: GitStatus,
     sessions: SessionCounts,
+    integrations: IntegrationCounts,
+}
+
+#[derive(Serialize)]
+struct IntegrationCounts {
+    api_version: &'static str,
+    adapter_protocol_version: &'static str,
+    adapter_credentials: crate::integrations::adapters::CredentialStats,
+    subscriptions: usize,
+    enabled: Vec<String>,
 }
 
 #[derive(Serialize)]
@@ -135,6 +145,13 @@ pub async fn status(State(app): State<Arc<App>>) -> ApiResult<Status> {
         sessions: SessionCounts {
             active: app.supervisor.live_count(),
             total,
+        },
+        integrations: IntegrationCounts {
+            api_version: crate::integrations::API_VERSION,
+            adapter_protocol_version: crate::integrations::ADAPTER_PROTOCOL_VERSION,
+            adapter_credentials: app.integrations.adapters.stats(),
+            subscriptions: app.integrations.limits.subscriptions(),
+            enabled: app.integrations.registry.enabled_ids(),
         },
     }))
 }
@@ -403,7 +420,7 @@ pub async fn delete_project(
     Ok(StatusCode::NO_CONTENT)
 }
 
-fn profile_cwd() -> PathBuf {
+pub(crate) fn profile_cwd() -> PathBuf {
     directories::BaseDirs::new()
         .map_or_else(std::env::temp_dir, |dirs| dirs.home_dir().to_path_buf())
 }
@@ -423,7 +440,7 @@ pub async fn presets() -> Json<Value> {
     Json(json!(PRESETS))
 }
 
-async fn load_profile(app: &App, id: &str) -> Result<AgentProfile, ApiError> {
+pub(crate) async fn load_profile(app: &App, id: &str) -> Result<AgentProfile, ApiError> {
     app.database
         .get_profile(id)
         .await?
@@ -447,6 +464,24 @@ pub struct ProfileBody {
     args: Vec<String>,
     #[serde(default)]
     env: BTreeMap<String, Option<String>>,
+    #[serde(default)]
+    adapter: Option<String>,
+}
+
+fn profile_adapter(app: &App, adapter: Option<&String>) -> Result<Option<String>, ApiError> {
+    match adapter
+        .map(String::as_str)
+        .filter(|adapter| !adapter.is_empty())
+    {
+        None => Ok(None),
+        Some(adapter) if app.integrations.registry.is_adapter(adapter) => {
+            Ok(Some(adapter.to_owned()))
+        }
+        Some(_) => Err(ApiError::bad_request(
+            "unknown_adapter",
+            "choose an adapter Agent Bridge knows",
+        )),
+    }
 }
 
 pub async fn create_profile(
@@ -465,6 +500,8 @@ pub async fn create_profile(
         command: validate::command(&body.command)?,
         args: validate::args(&body.args)?,
         env: validate::environment_update(&body.env, &BTreeMap::new())?,
+        adapter: profile_adapter(&app, body.adapter.as_ref())?,
+        verified: true,
         created_at: now,
         updated_at: now,
     };
@@ -476,7 +513,7 @@ pub async fn create_profile(
     ))
 }
 
-async fn unique_profile_id(app: &App, base: &str) -> Result<String, ApiError> {
+pub(crate) async fn unique_profile_id(app: &App, base: &str) -> Result<String, ApiError> {
     let existing: Vec<String> = app
         .database
         .list_profiles()
@@ -505,6 +542,7 @@ pub async fn update_profile(
     profile.command = validate::command(&body.command)?;
     profile.args = validate::args(&body.args)?;
     profile.env = validate::environment_update(&body.env, &profile.env)?;
+    profile.adapter = profile_adapter(&app, body.adapter.as_ref())?;
     profile.updated_at = now_ms();
     app.database.update_profile(&profile).await?;
     let _ = app.events.send(Event::ProfilesChanged);
@@ -518,6 +556,7 @@ pub async fn delete_profile(
     if !app.database.delete_profile(&id).await? {
         return Err(ApiError::not_found("agent profile"));
     }
+    crate::integrations::forget_profile(&app, &id).await;
     let _ = app.events.send(Event::ProfilesChanged);
     Ok(StatusCode::NO_CONTENT)
 }
@@ -618,6 +657,12 @@ pub async fn create_session(
         .await?
         .ok_or_else(|| ApiError::not_found("project"))?;
     let profile = load_profile(&app, &body.profile_id).await?;
+    if !profile.verified {
+        return Err(ApiError::conflict(
+            "profile_not_verified",
+            "this profile was imported from a file; review it and mark it as reviewed before starting a session",
+        ));
+    }
     let size = TerminalSize::clamped(body.cols.unwrap_or(120), body.rows.unwrap_or(32));
     let placement = crate::repos::placement(&app, &project, body.worktree_id).await?;
     let session = app

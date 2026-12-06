@@ -1,7 +1,7 @@
 use bridge_core::model::{ProjectId, RepositoryId, SessionId, WorktreeId, now_ms};
 use bridge_core::supervision::{
-    EventKind, EventPayload, EventSource, Execution, MAX_SUMMARY_CHARS, Metric, Severity,
-    StopReason, SupervisionEvent, bounded,
+    AgentEventType, AgentState, Category, EventKind, EventPayload, EventSource, Execution,
+    MAX_SUMMARY_CHARS, Metric, Severity, StopReason, SupervisionEvent, bounded,
 };
 use uuid::Uuid;
 
@@ -49,6 +49,9 @@ pub fn event(kind: EventKind, subject: Subject, payload: EventPayload) -> Superv
 }
 
 const fn source_of(kind: EventKind) -> EventSource {
+    if matches!(kind.category(), Category::Agent) {
+        return EventSource::Adapter;
+    }
     match kind {
         EventKind::SessionStarted
         | EventKind::SessionStopping
@@ -70,6 +73,7 @@ const fn source_of(kind: EventKind) -> EventSource {
         | EventKind::WorktreeCreated
         | EventKind::WorktreeRemoved
         | EventKind::WorktreeMissing => EventSource::GitMonitor,
+        _ => EventSource::Adapter,
     }
 }
 
@@ -91,6 +95,7 @@ fn severity_of(kind: EventKind, payload: &EventPayload) -> Severity {
             | EventKind::MemoryThresholdExceeded
             | EventKind::WorktreeMissing
             | EventKind::GitOperationFailed
+            | EventKind::AgentTurnFailed
             | EventKind::EventsDropped,
             _,
         ) => Severity::Warning,
@@ -135,8 +140,64 @@ fn amount(metric: Metric, value: f64) -> String {
     }
 }
 
+const fn agent_event_text(event: AgentEventType) -> &'static str {
+    match event {
+        AgentEventType::AgentConnected => "Agent connected",
+        AgentEventType::AgentDisconnected => "Agent disconnected",
+        AgentEventType::TurnStarted => "Turn started",
+        AgentEventType::TurnCompleted => "Turn completed",
+        AgentEventType::TurnFailed => "Turn failed",
+        AgentEventType::TurnInterrupted => "Turn interrupted",
+        AgentEventType::InputRequested => "Waiting for input",
+        AgentEventType::InputReceived => "Input received",
+        AgentEventType::ApprovalRequested => "Waiting for approval",
+        AgentEventType::ApprovalResolved => "Approval answered",
+        AgentEventType::AgentStateChanged => "State changed",
+    }
+}
+
+pub const fn agent_state_text(state: AgentState) -> &'static str {
+    match state {
+        AgentState::Unknown => "unknown",
+        AgentState::TurnRunning => "turn in progress",
+        AgentState::WaitingForInput => "waiting for input",
+        AgentState::WaitingForApproval => "waiting for approval",
+        AgentState::TurnCompleted => "turn completed",
+        AgentState::TurnFailed => "turn failed",
+        AgentState::Interrupted => "interrupted",
+    }
+}
+
+fn agent_summary(
+    adapter: &str,
+    event: AgentEventType,
+    state: AgentState,
+    detail: Option<&str>,
+) -> String {
+    let mut text = if event == AgentEventType::AgentStateChanged {
+        format!("State: {}", agent_state_text(state))
+    } else {
+        agent_event_text(event).to_owned()
+    };
+    if let Some(detail) = detail {
+        text.push_str(&format!(" ({})", detail.replace('_', " ")));
+    }
+    text.push_str(&format!(", reported by the {adapter} adapter"));
+    text
+}
+
 pub fn summary(kind: EventKind, payload: &EventPayload) -> String {
     match (kind, payload) {
+        (
+            _,
+            EventPayload::Agent {
+                adapter,
+                event,
+                state,
+                detail,
+                ..
+            },
+        ) => agent_summary(adapter, *event, *state, detail.as_deref()),
         (EventKind::SessionStarted, EventPayload::Started { program, number }) => {
             format!("Started {program} (run {number})")
         }

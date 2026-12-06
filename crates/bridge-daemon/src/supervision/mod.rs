@@ -27,7 +27,8 @@ use crate::App;
 use crate::views::Event;
 use events::{Subject, event};
 
-pub use activity::run_activity;
+pub use activity::{TerminalActivity, run_activity};
+pub use events::{Subject as EventSubject, event as new_event};
 pub use handlers::*;
 pub use resources::run_sampler;
 
@@ -97,7 +98,7 @@ pub struct Supervision {
     stop_reasons: Mutex<HashMap<RunKey, StopReason>>,
     early_unread: Mutex<HashMap<SessionId, Instant>>,
     observed: Mutex<HashMap<WorktreeId, Observed>>,
-    activity: activity::Tracker,
+    pub(crate) activity: activity::Tracker,
     resources: resources::Resources,
     busy: watch::Sender<usize>,
     app: OnceLock<Weak<App>>,
@@ -145,15 +146,26 @@ impl Supervision {
             Ok(preferences) => *self.preferences.write() = preferences.supervision,
             Err(error) => tracing::warn!(%error, "could not read the supervision preferences"),
         }
-        match self
-            .database
-            .seed_rules(&notifications::default_rules())
-            .await
-        {
-            Ok(true) => tracing::info!("default notification rules created"),
-            Ok(false) => {}
-            Err(error) => {
-                tracing::warn!(%error, "could not create the default notification rules");
+        let defaults = notifications::default_rules();
+        let groups = [
+            (
+                bridge_storage::RULES_SEEDED,
+                &defaults[..notifications::AGENT_RULES.start],
+            ),
+            (
+                bridge_storage::AGENT_RULES_SEEDED,
+                &defaults[notifications::AGENT_RULES],
+            ),
+        ];
+        for (marker, rules) in groups {
+            match self.database.seed_rules(marker, rules).await {
+                Ok(true) => {
+                    tracing::info!(count = rules.len(), "default notification rules created")
+                }
+                Ok(false) => {}
+                Err(error) => {
+                    tracing::warn!(%error, "could not create the default notification rules");
+                }
             }
         }
         self.reload_rules().await;
@@ -296,6 +308,7 @@ impl Supervision {
         session: &Session,
         outcome: Result<(u32, u64), &str>,
         restarted: bool,
+        execution_id: Uuid,
     ) {
         let number = match self.database.next_execution_number(session.id).await {
             Ok(number) => number,
@@ -307,7 +320,7 @@ impl Supervision {
         let launch = &session.launch_configuration;
         let now = now_ms();
         let mut execution = Execution {
-            id: Uuid::new_v4(),
+            id: execution_id,
             session_id: session.id,
             number,
             session_name: session.name.clone(),

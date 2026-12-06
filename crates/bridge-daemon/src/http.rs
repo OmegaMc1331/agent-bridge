@@ -12,7 +12,9 @@ use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post, put};
 
+use crate::auth::Principal;
 use crate::error::ApiError;
+use crate::integrations::{self, Caller};
 use crate::{App, api, assets, repos, supervision, workspace, ws};
 
 const MAX_BODY: usize = 256 * 1024;
@@ -189,6 +191,53 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/v1/fs/directories", get(api::list_directories))
         .route("/ws/v1/sessions/{id}", get(ws::session_socket))
         .route("/ws/v1/events", get(ws::events_socket))
+        .route(
+            "/api/v1/integration-tokens",
+            get(integrations::list_tokens).post(integrations::create_token),
+        )
+        .route(
+            "/api/v1/integration-tokens/{id}",
+            delete(integrations::delete_token),
+        )
+        .route(
+            "/api/v1/integration-tokens/{id}/revoke",
+            post(integrations::revoke_token),
+        )
+        .route("/api/v1/integration-scopes", get(integrations::list_scopes))
+        .route(
+            "/api/v1/integrations",
+            get(integrations::list_integrations).post(integrations::register_integration),
+        )
+        .route(
+            "/api/v1/integrations/{id}",
+            get(integrations::get_integration).delete(integrations::remove_integration),
+        )
+        .route(
+            "/api/v1/integrations/{id}/enable",
+            post(integrations::enable_integration),
+        )
+        .route(
+            "/api/v1/integrations/{id}/disable",
+            post(integrations::disable_integration),
+        )
+        .route(
+            "/api/v1/agents/{id}/export",
+            get(integrations::export_profile),
+        )
+        .route(
+            "/api/v1/agents/{id}/verify",
+            post(integrations::verify_profile),
+        )
+        .route(
+            "/api/v1/agents/import/preview",
+            post(integrations::preview_import),
+        )
+        .route("/api/v1/agents/import", post(integrations::import_profile))
+        .route(
+            "/api/v1/sessions/{id}/agent",
+            get(integrations::session_agent),
+        )
+        .merge(integrations::router())
         .fallback(assets::serve)
         .layer(DefaultBodyLimit::max(MAX_BODY))
         .layer(middleware::from_fn_with_state(Arc::clone(&app), guard))
@@ -197,6 +246,10 @@ pub fn router(app: Arc<App>) -> Router {
 
 async fn guard(State(app): State<Arc<App>>, request: Request, next: Next) -> Response {
     let port = app.port;
+    if request.uri().path().starts_with("/api/integrations/") {
+        let response = integration_guard(&app, request, next).await;
+        return with_security_headers(response, port);
+    }
     let (parts, body) = request.into_parts();
     let Ok(body) = axum::body::to_bytes(body, MAX_BODY).await else {
         return with_security_headers(
@@ -256,6 +309,118 @@ async fn guard(State(app): State<Arc<App>>, request: Request, next: Next) -> Res
             .insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
     }
     with_security_headers(response, port)
+}
+
+const BROWSER_HEADERS: &[&str] = &[
+    "origin",
+    "sec-fetch-site",
+    "sec-fetch-mode",
+    "sec-fetch-dest",
+    "sec-fetch-user",
+];
+
+// The integration API is for local programs, not web pages: a request a
+// browser sends (it always adds Origin or Sec-Fetch-* headers) is refused,
+// whatever it carries. Only Bearer tokens are read, never cookies or query
+// strings.
+async fn integration_guard(app: &App, request: Request, next: Next) -> Response {
+    let port = app.port;
+    let headers = request.headers();
+    if !host_allowed(headers, port) {
+        return ApiError::forbidden("requests must be addressed to the loopback interface")
+            .into_response();
+    }
+    if BROWSER_HEADERS
+        .iter()
+        .any(|name| headers.contains_key(*name))
+    {
+        return ApiError::new(
+            StatusCode::FORBIDDEN,
+            "browser_requests_refused",
+            "the integration API answers local programs, not web pages",
+        )
+        .into_response();
+    }
+    let Some(token) = headers
+        .get(AUTHORIZATION)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.strip_prefix("Bearer "))
+        .map(|token| token.trim().to_owned())
+    else {
+        return ApiError::new(
+            StatusCode::UNAUTHORIZED,
+            "missing_token",
+            "send an integration token as Authorization: Bearer <token>",
+        )
+        .into_response();
+    };
+    let caller = if token.starts_with("abt_") || token.starts_with("aba_") {
+        match app.integrations.authenticate(&token) {
+            Ok(caller) => caller,
+            Err(error) => return error.into_response(),
+        }
+    } else {
+        match app.auth.authorize(&token).await {
+            Some(Principal::Cli) => Caller::Owner,
+            Some(Principal::Browser(_)) => {
+                return ApiError::new(
+                    StatusCode::FORBIDDEN,
+                    "browser_session_refused",
+                    "a browser session cannot use the integration API; create an integration token",
+                )
+                .into_response();
+            }
+            None => {
+                return ApiError::new(
+                    StatusCode::UNAUTHORIZED,
+                    "invalid_token",
+                    "the token is not valid",
+                )
+                .into_response();
+            }
+        }
+    };
+    let class = if request.method() == axum::http::Method::POST {
+        integrations::limits::Class::Ingest
+    } else {
+        integrations::limits::Class::Read
+    };
+    let admitted = match app.integrations.limits.admit(&caller.key(), class) {
+        Ok(admitted) => admitted,
+        Err(error) => return error.into_response(),
+    };
+    let limit = if class == integrations::limits::Class::Ingest {
+        integrations::MAX_INGEST_BYTES
+    } else {
+        4 * 1024
+    };
+    let (parts, body) = request.into_parts();
+    let Ok(body) = axum::body::to_bytes(body, limit).await else {
+        return ApiError::new(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "payload_too_large",
+            format!("the request body is larger than {} KiB", limit / 1024),
+        )
+        .into_response();
+    };
+    let mut request = Request::from_parts(parts, Body::from(body));
+    request.extensions_mut().insert(caller);
+    let response =
+        match tokio::time::timeout(integrations::REQUEST_TIMEOUT, next.run(request)).await {
+            Ok(response) => response,
+            Err(_) => ApiError::new(
+                StatusCode::GATEWAY_TIMEOUT,
+                "timeout",
+                "the request took too long",
+            )
+            .into_response(),
+        };
+    drop(admitted);
+    let mut response = response;
+    response
+        .headers_mut()
+        .insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    response
 }
 
 fn with_security_headers(mut response: Response, port: u16) -> Response {

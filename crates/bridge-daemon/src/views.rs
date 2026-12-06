@@ -181,6 +181,7 @@ pub enum Event {
     },
     ProjectsChanged,
     ProfilesChanged,
+    IntegrationsChanged,
     WorkspaceChanged {
         revision: u64,
     },

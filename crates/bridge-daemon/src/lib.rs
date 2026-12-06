@@ -4,6 +4,7 @@ mod auth;
 pub mod discovery;
 mod error;
 mod http;
+mod integrations;
 pub mod paths;
 mod repos;
 mod sessions;
@@ -37,6 +38,7 @@ pub const DEFAULT_PORT: u16 = 7432;
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 const PERSIST_INTERVAL: Duration = Duration::from_secs(15);
+const TOKEN_USE_INTERVAL: Duration = Duration::from_secs(60);
 const SERVER_DRAIN: Duration = Duration::from_secs(5);
 const JOURNAL_DRAIN: Duration = Duration::from_secs(3);
 const LOCK_ATTEMPTS: u32 = 10;
@@ -65,6 +67,7 @@ pub struct App {
     supervisor: Arc<Supervisor>,
     sessions: Sessions,
     supervision: Arc<supervision::Supervision>,
+    integrations: Arc<integrations::Integrations>,
     events: broadcast::Sender<Event>,
     shutdown: watch::Sender<bool>,
     stop_requested: Notify,
@@ -150,6 +153,7 @@ pub async fn serve(options: ServeOptions, ready: impl FnOnce(&Ready) + Send) -> 
     let (events, _) = broadcast::channel(256);
     let (supervision, journal) = supervision::Supervision::new(database.clone(), events.clone());
     supervision.load().await;
+    let integrations = Arc::new(integrations::Integrations::load(&database).await?);
     let app = Arc::new(App {
         port,
         pid: std::process::id(),
@@ -159,8 +163,12 @@ pub async fn serve(options: ServeOptions, ready: impl FnOnce(&Ready) + Send) -> 
             Arc::clone(&supervisor),
             events.clone(),
             Arc::clone(&supervision),
+            Arc::clone(&integrations),
+            paths.root().to_path_buf(),
+            port,
         ),
         supervision,
+        integrations,
         paths: paths.clone(),
         database: database.clone(),
         auth,
@@ -218,6 +226,35 @@ pub async fn serve(options: ServeOptions, ready: impl FnOnce(&Ready) + Send) -> 
             tokio::select! {
                 _ = interval.tick() => persist_app.sessions.persist_terminals().await,
                 _ = persist_shutdown.changed() => return,
+            }
+        }
+    });
+
+    integrations::refresh_adapters(&app).await;
+    let use_app = Arc::clone(&app);
+    let mut use_shutdown = app.shutdown.subscribe();
+    tokio::spawn(async move {
+        let mut interval = tokio::time::interval(TOKEN_USE_INTERVAL);
+        interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        loop {
+            tokio::select! {
+                _ = interval.tick() => use_app.integrations.save_use(&use_app.database).await,
+                _ = use_shutdown.changed() => {
+                    use_app.integrations.save_use(&use_app.database).await;
+                    return;
+                }
+            }
+        }
+    });
+    let expiry_app = Arc::clone(&app);
+    let mut expiry_shutdown = app.shutdown.subscribe();
+    tokio::spawn(async move {
+        // Streams opened with a token that has since expired end.
+        let mut interval = tokio::time::interval(TOKEN_USE_INTERVAL);
+        loop {
+            tokio::select! {
+                _ = interval.tick() => expiry_app.integrations.announce_revocation(),
+                _ = expiry_shutdown.changed() => return,
             }
         }
     });

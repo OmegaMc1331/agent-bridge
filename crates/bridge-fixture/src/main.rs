@@ -9,11 +9,21 @@ use std::time::Duration;
 
 static INTERRUPTED: AtomicBool = AtomicBool::new(false);
 
+thread_local! {
+    static INJECTED: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
 fn main() -> ExitCode {
     if invoked_as_git() {
         return counted_git();
     }
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    let mut args: Vec<String> = std::env::args().skip(1).collect();
+    // Options an adapter adds before the program's own arguments, as for a
+    // program named like an agent; write-env reports them.
+    while args.len() >= 2 && matches!(args[0].as_str(), "--settings" | "-c") {
+        let option: Vec<String> = args.drain(..2).collect();
+        INJECTED.with(|injected| injected.borrow_mut().extend(option));
+    }
     let Some((command, rest)) = args.split_first() else {
         eprintln!("usage: bridge-fixture <command> [args]");
         return ExitCode::from(2);
@@ -42,6 +52,7 @@ fn main() -> ExitCode {
         "env" => env(rest),
         "args" => print_args(rest),
         "write-cwd" => write_cwd(rest),
+        "write-env" => write_env(rest),
         "cursor-report" => cursor_report(),
         other => {
             eprintln!("unknown command {other}");
@@ -456,6 +467,32 @@ fn write_cwd(args: &[String]) -> io::Result<()> {
     let cwd = std::env::current_dir()?;
     std::fs::write(cwd.join(name), format!("written in {}\n", cwd.display()))?;
     say(&format!("WROTE {name}"))?;
+    hold()
+}
+
+// Writes the named variables to a JSON file in the working directory, so a
+// test can act on what the process was given without printing it.
+fn write_env(args: &[String]) -> io::Result<()> {
+    let (file, names) = args
+        .split_first()
+        .map_or(("fixture-env.json", &[][..]), |(file, names)| {
+            (file.as_str(), names)
+        });
+    let mut values: serde_json::Map<String, serde_json::Value> = names
+        .iter()
+        .map(|name| {
+            let value =
+                std::env::var(name).map_or(serde_json::Value::Null, serde_json::Value::String);
+            (name.clone(), value)
+        })
+        .collect();
+    let injected = INJECTED.with(|injected| injected.borrow().clone());
+    values.insert("INJECTED_ARGS".to_owned(), serde_json::json!(injected));
+    let path = std::env::current_dir()?.join(file);
+    let partial = path.with_extension("partial");
+    std::fs::write(&partial, serde_json::Value::Object(values).to_string())?;
+    std::fs::rename(&partial, &path)?;
+    say(&format!("WROTE {file}"))?;
     hold()
 }
 

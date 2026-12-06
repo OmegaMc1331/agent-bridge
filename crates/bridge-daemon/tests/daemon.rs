@@ -1851,3 +1851,6 @@ mod worktrees;
 
 #[path = "daemon/supervision.rs"]
 mod supervision;
+
+#[path = "daemon/integrations.rs"]
+mod integrations;

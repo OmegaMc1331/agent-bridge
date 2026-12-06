@@ -49,6 +49,8 @@ pub fn builtin_profiles(now: i64) -> Vec<AgentProfile> {
             command: preset.command.to_owned(),
             args: Vec::new(),
             env: BTreeMap::new(),
+            adapter: None,
+            verified: true,
             created_at,
             updated_at: created_at,
         })

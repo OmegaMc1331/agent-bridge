@@ -1023,7 +1023,22 @@ fn notification_rules_are_validated_and_defaults_cannot_be_deleted() {
     let (status, rules) = daemon.call("GET", "/api/v1/notification-rules", Some(&token), None);
     assert_eq!(status, 200);
     let rules = rules.as_array().expect("rules").clone();
-    assert_eq!(rules.len(), 7);
+    assert_eq!(rules.len(), 11);
+    for trigger in [
+        "agent_approval_requested",
+        "agent_input_requested",
+        "agent_turn_failed",
+        "agent_turn_completed",
+    ] {
+        let rule = rules
+            .iter()
+            .find(|rule| rule["trigger"]["type"] == trigger)
+            .unwrap_or_else(|| panic!("{trigger} has a default rule"));
+        assert_eq!(
+            rule["enabled"], false,
+            "{trigger} stays off until the user turns it on"
+        );
+    }
     let enabled: Vec<&str> = rules
         .iter()
         .filter(|rule| rule["enabled"] == true)

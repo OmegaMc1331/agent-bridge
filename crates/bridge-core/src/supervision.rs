@@ -69,6 +69,7 @@ named!(Category {
     Terminal => "terminal",
     Resources => "resources",
     Git => "git",
+    Agent => "agent",
     Supervision => "supervision",
 });
 
@@ -78,6 +79,7 @@ named!(EventSource {
     Sampler => "sampler",
     GitMonitor => "git_monitor",
     GitOperation => "git_operation",
+    Adapter => "adapter",
     Daemon => "daemon",
 });
 
@@ -102,8 +104,81 @@ named!(EventKind {
     WorktreeRemoved => "worktree_removed",
     WorktreeMissing => "worktree_missing",
     GitOperationFailed => "git_operation_failed",
+    AgentConnected => "agent_connected",
+    AgentDisconnected => "agent_disconnected",
+    AgentTurnStarted => "agent_turn_started",
+    AgentTurnCompleted => "agent_turn_completed",
+    AgentTurnFailed => "agent_turn_failed",
+    AgentTurnInterrupted => "agent_turn_interrupted",
+    AgentInputRequested => "agent_input_requested",
+    AgentInputReceived => "agent_input_received",
+    AgentApprovalRequested => "agent_approval_requested",
+    AgentApprovalResolved => "agent_approval_resolved",
+    AgentStateChanged => "agent_state_changed",
     EventsDropped => "events_dropped",
 });
+
+// What an agent says it is doing, as reported by an adapter. Agent Bridge never
+// works it out from what a terminal prints.
+named!(AgentState {
+    Unknown => "unknown",
+    TurnRunning => "turn_running",
+    WaitingForInput => "waiting_for_input",
+    WaitingForApproval => "waiting_for_approval",
+    TurnCompleted => "turn_completed",
+    TurnFailed => "turn_failed",
+    Interrupted => "interrupted",
+});
+
+// The events of the adapter protocol, version 1.
+named!(AgentEventType {
+    AgentConnected => "agent_connected",
+    AgentDisconnected => "agent_disconnected",
+    TurnStarted => "turn_started",
+    TurnCompleted => "turn_completed",
+    TurnFailed => "turn_failed",
+    TurnInterrupted => "turn_interrupted",
+    InputRequested => "input_requested",
+    InputReceived => "input_received",
+    ApprovalRequested => "approval_requested",
+    ApprovalResolved => "approval_resolved",
+    AgentStateChanged => "agent_state_changed",
+});
+
+impl AgentEventType {
+    pub const fn kind(self) -> EventKind {
+        match self {
+            Self::AgentConnected => EventKind::AgentConnected,
+            Self::AgentDisconnected => EventKind::AgentDisconnected,
+            Self::TurnStarted => EventKind::AgentTurnStarted,
+            Self::TurnCompleted => EventKind::AgentTurnCompleted,
+            Self::TurnFailed => EventKind::AgentTurnFailed,
+            Self::TurnInterrupted => EventKind::AgentTurnInterrupted,
+            Self::InputRequested => EventKind::AgentInputRequested,
+            Self::InputReceived => EventKind::AgentInputReceived,
+            Self::ApprovalRequested => EventKind::AgentApprovalRequested,
+            Self::ApprovalResolved => EventKind::AgentApprovalResolved,
+            Self::AgentStateChanged => EventKind::AgentStateChanged,
+        }
+    }
+
+    /// The state an event leaves the agent in; `None` keeps the state given
+    /// with `agent_state_changed`.
+    pub const fn state(self) -> Option<AgentState> {
+        match self {
+            Self::AgentConnected | Self::AgentDisconnected => Some(AgentState::Unknown),
+            Self::TurnStarted | Self::InputReceived | Self::ApprovalResolved => {
+                Some(AgentState::TurnRunning)
+            }
+            Self::TurnCompleted => Some(AgentState::TurnCompleted),
+            Self::TurnFailed => Some(AgentState::TurnFailed),
+            Self::TurnInterrupted => Some(AgentState::Interrupted),
+            Self::InputRequested => Some(AgentState::WaitingForInput),
+            Self::ApprovalRequested => Some(AgentState::WaitingForApproval),
+            Self::AgentStateChanged => None,
+        }
+    }
+}
 
 impl EventKind {
     pub const fn category(self) -> Category {
@@ -126,6 +201,17 @@ impl EventKind {
             | Self::WorktreeRemoved
             | Self::WorktreeMissing
             | Self::GitOperationFailed => Category::Git,
+            Self::AgentConnected
+            | Self::AgentDisconnected
+            | Self::AgentTurnStarted
+            | Self::AgentTurnCompleted
+            | Self::AgentTurnFailed
+            | Self::AgentTurnInterrupted
+            | Self::AgentInputRequested
+            | Self::AgentInputReceived
+            | Self::AgentApprovalRequested
+            | Self::AgentApprovalResolved
+            | Self::AgentStateChanged => Category::Agent,
             Self::EventsDropped => Category::Supervision,
         }
     }
@@ -193,6 +279,18 @@ pub enum EventPayload {
     },
     Dropped {
         count: u64,
+    },
+    Agent {
+        adapter: String,
+        event: AgentEventType,
+        state: AgentState,
+        /// One value of the closed list the protocol allows for this event,
+        /// such as the category of an approval request; never free text.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        detail: Option<String>,
+        /// When the adapter says it happened; shown, never trusted.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        reported_at: Option<i64>,
     },
 }
 
@@ -271,6 +369,10 @@ pub enum RuleTrigger {
     GitChanged,
     GitOperationFailed,
     WorktreeMissing,
+    AgentTurnCompleted,
+    AgentTurnFailed,
+    AgentInputRequested,
+    AgentApprovalRequested,
 }
 
 named!(ScopeKind {

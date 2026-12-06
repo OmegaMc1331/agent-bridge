@@ -10,8 +10,8 @@ use axum::http::{HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use bridge_core::model::{SessionId, SessionStatus, now_ms};
 use bridge_core::supervision::{
-    Category, EventKind, EventPayload, Execution, Notification, NotificationRule, RuleScope,
-    RuleTrigger, Severity, SupervisionEvent,
+    AgentState, Category, EventKind, EventPayload, Execution, Notification, NotificationRule,
+    RuleScope, RuleTrigger, Severity, SupervisionEvent,
 };
 use bridge_storage::{EventQuery, MAX_EVENT_PAGE, NotificationQuery};
 use serde::{Deserialize, Serialize};
@@ -32,14 +32,6 @@ type ApiResult<T> = Result<Json<T>, ApiError>;
 const MAX_EXPORT: usize = 10_000;
 const MAX_NOTIFICATION_PAGE: usize = 200;
 const MAX_EXECUTION_PAGE: usize = 200;
-
-// What an agent itself says it is doing. No integration reports it yet, so it
-// is always unknown rather than guessed from terminal output.
-#[derive(Debug, Clone, Copy, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum AgentState {
-    Unknown,
-}
 
 #[derive(Debug, Clone, Serialize)]
 pub struct ResourceView {
@@ -69,7 +61,11 @@ pub struct SupervisionRow {
     pub running_for_ms: Option<u64>,
     pub unread: bool,
     pub resources: ResourceView,
+    /// What the agent itself says it is doing, as an adapter reported it;
+    /// unknown when no adapter reports for the current run. It is never
+    /// guessed from what the terminal prints.
     pub agent_state: AgentState,
+    pub agent: Option<crate::integrations::adapters::AgentReport>,
 }
 
 #[derive(Debug, Clone, Default, Serialize)]
@@ -151,6 +147,27 @@ pub async fn overview(State(app): State<Arc<App>>) -> ApiResult<Overview> {
     let supervision = &app.supervision;
     supervision.resources.viewed();
     let preferences = supervision.preferences();
+    let (rows, counts) = rows(&app).await?;
+    Ok(Json(Overview {
+        sessions: rows,
+        counts,
+        unread_notifications: app.database.unread_notifications().await?,
+        silence_seconds: preferences.silence_seconds,
+        sampling: Sampling {
+            enabled: preferences.resource_sampling,
+            interval_ms: millis(supervision.resources.interval()),
+            method: sampling_method(),
+        },
+        journal: supervision.stats(),
+        checked_at: now_ms(),
+    }))
+}
+
+/// One row per session, as both the supervision view and the integration
+/// API show it.
+pub async fn rows(app: &Arc<App>) -> Result<(Vec<SupervisionRow>, Counts), ApiError> {
+    let supervision = &app.supervision;
+    let preferences = supervision.preferences();
     let silence = Duration::from_secs(u64::from(preferences.silence_seconds));
     let sessions = app.database.list_sessions().await?;
     let latest: HashMap<SessionId, Execution> = app
@@ -177,6 +194,11 @@ pub async fn overview(State(app): State<Arc<App>>) -> ApiResult<Overview> {
             .or_else(|| latest.get(&session.id).cloned());
         let (sample, reason) = key.map_or((None, None), |key| supervision.resources.latest(key));
         let class = classify(activity.as_ref(), silence);
+        // Only the run that is going on now has an agent state.
+        let agent = execution
+            .as_ref()
+            .filter(|_| runtime.is_some())
+            .and_then(|execution| app.integrations.adapters.report(execution.id));
         counts.sessions += 1;
         match class {
             TerminalActivity::Active => counts.active += 1,
@@ -227,22 +249,13 @@ pub async fn overview(State(app): State<Arc<App>>) -> ApiResult<Overview> {
             running_for_ms: activity.map(|activity| millis(activity.running_for)),
             unread: view.unread,
             resources,
-            agent_state: AgentState::Unknown,
+            agent_state: agent
+                .as_ref()
+                .map_or(AgentState::Unknown, |agent| agent.state),
+            agent,
         });
     }
-    Ok(Json(Overview {
-        sessions: rows,
-        counts,
-        unread_notifications: app.database.unread_notifications().await?,
-        silence_seconds: preferences.silence_seconds,
-        sampling: Sampling {
-            enabled: preferences.resource_sampling,
-            interval_ms: millis(supervision.resources.interval()),
-            method: sampling_method(),
-        },
-        journal: supervision.stats(),
-        checked_at: now_ms(),
-    }))
+    Ok((rows, counts))
 }
 
 #[derive(Deserialize)]
@@ -269,7 +282,11 @@ pub async fn metrics(
     if app.database.get_session(id).await?.is_none() {
         return Err(ApiError::not_found("session"));
     }
-    let long = match query.range.as_deref().unwrap_or("5m") {
+    Ok(Json(metrics_of(&app, id, query.range.as_deref())?))
+}
+
+pub fn metrics_of(app: &Arc<App>, id: SessionId, range: Option<&str>) -> Result<Metrics, ApiError> {
+    let long = match range.unwrap_or("5m") {
         "5m" => false,
         "1h" => true,
         _ => {
@@ -293,13 +310,13 @@ pub async fn metrics(
         },
         |instance| supervision.resources.history((id, instance), long),
     );
-    Ok(Json(Metrics {
+    Ok(Metrics {
         session_id: id,
         execution_id: execution.map(|execution| execution.id),
         range: if long { "1h" } else { "5m" },
         enabled: supervision.preferences().resource_sampling,
         history,
-    }))
+    })
 }
 
 #[derive(Deserialize)]
@@ -334,20 +351,20 @@ pub async fn session_executions(
 
 #[derive(Deserialize, Default)]
 pub struct EventsQuery {
-    before: Option<i64>,
-    after: Option<i64>,
-    limit: Option<usize>,
-    project_id: Option<Uuid>,
-    worktree_id: Option<Uuid>,
-    session_id: Option<Uuid>,
-    execution_id: Option<Uuid>,
-    category: Option<String>,
-    severity: Option<String>,
-    kind: Option<String>,
-    since: Option<i64>,
-    until: Option<i64>,
-    q: Option<String>,
-    format: Option<String>,
+    pub before: Option<i64>,
+    pub after: Option<i64>,
+    pub limit: Option<usize>,
+    pub project_id: Option<Uuid>,
+    pub worktree_id: Option<Uuid>,
+    pub session_id: Option<Uuid>,
+    pub execution_id: Option<Uuid>,
+    pub category: Option<String>,
+    pub severity: Option<String>,
+    pub kind: Option<String>,
+    pub since: Option<i64>,
+    pub until: Option<i64>,
+    pub q: Option<String>,
+    pub format: Option<String>,
 }
 
 fn names<T: Copy>(
@@ -368,7 +385,7 @@ fn names<T: Copy>(
         .collect()
 }
 
-fn event_query(query: &EventsQuery, limit: usize) -> Result<EventQuery, ApiError> {
+pub fn event_query(query: &EventsQuery, limit: usize) -> Result<EventQuery, ApiError> {
     if query.before.is_some() && query.after.is_some() {
         return Err(ApiError::bad_request(
             "invalid_cursor",
@@ -395,6 +412,7 @@ fn event_query(query: &EventsQuery, limit: usize) -> Result<EventQuery, ApiError
         since: query.since,
         until: query.until,
         text,
+        ..EventQuery::default()
     })
 }
 
@@ -661,6 +679,23 @@ fn example_payload(kind: EventKind) -> EventPayload {
             code: "dirty_worktree".to_owned(),
         },
         EventKind::EventsDropped => EventPayload::Dropped { count: 12 },
+        kind if kind.category() == Category::Agent => {
+            let event = bridge_core::supervision::AgentEventType::ALL
+                .iter()
+                .copied()
+                .find(|event| event.kind() == kind)
+                .unwrap_or(bridge_core::supervision::AgentEventType::AgentStateChanged);
+            EventPayload::Agent {
+                adapter: "claude-code".to_owned(),
+                event,
+                state: event
+                    .state()
+                    .unwrap_or(bridge_core::supervision::AgentState::WaitingForApproval),
+                detail: (event == bridge_core::supervision::AgentEventType::ApprovalRequested)
+                    .then(|| "tool_permission".to_owned()),
+                reported_at: None,
+            }
+        }
         _ => EventPayload::None,
     }
 }
@@ -695,6 +730,7 @@ pub async fn list_notifications(
             unread_only: query.unread.unwrap_or(false),
             session_id: query.session_id.map(|id| id.to_string()),
             severities: names(query.severity.as_deref(), Severity::parse, "severity")?,
+            ..NotificationQuery::default()
         })
         .await?;
     let more = notifications.len() > limit;
