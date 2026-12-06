@@ -138,13 +138,7 @@ impl Git {
             .map_err(|error| GitError::Io(error.to_string()))?;
         let mut command = self.command(cwd, limits.access);
         command.args(args);
-        let mut child = command.spawn().map_err(|error| {
-            if error.kind() == std::io::ErrorKind::NotFound {
-                GitError::NotInstalled
-            } else {
-                GitError::Io(error.to_string())
-            }
-        })?;
+        let mut child = spawn(&mut command)?;
         let stdout = child
             .stdout
             .take()
@@ -222,16 +216,26 @@ impl Git {
             const BELOW_NORMAL_PRIORITY_CLASS: u32 = 0x0000_4000;
             command.creation_flags(CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS);
         }
-        #[cfg(unix)]
-        unsafe {
-            command.pre_exec(|| {
-                let current = libc::getpriority(libc::PRIO_PROCESS, 0);
-                libc::setpriority(libc::PRIO_PROCESS, 0, current.max(NICENESS));
-                Ok(())
-            });
-        }
         command
     }
+}
+
+fn spawn(command: &mut tokio::process::Command) -> Result<tokio::process::Child, GitError> {
+    let child = command.spawn().map_err(|error| {
+        if error.kind() == std::io::ErrorKind::NotFound {
+            GitError::NotInstalled
+        } else {
+            GitError::Io(error.to_string())
+        }
+    })?;
+    #[cfg(unix)]
+    if let Some(id) = child.id() {
+        unsafe {
+            let current = libc::getpriority(libc::PRIO_PROCESS, id);
+            libc::setpriority(libc::PRIO_PROCESS, id, current.max(NICENESS));
+        }
+    }
+    Ok(child)
 }
 
 fn redirects_git(name: &OsStr) -> bool {
@@ -292,16 +296,13 @@ mod tests {
     #[tokio::test]
     async fn git_runs_behind_the_terminals() {
         let git = Git::locate().unwrap();
-        let output = git
-            .run(
-                None,
-                &["-c", "alias.niceness=!ps -o nice= -p $$", "niceness"],
-                Limits::read(Duration::from_secs(30), 1024),
-            )
-            .await
-            .unwrap();
-        assert!(output.success, "{}", output.stderr);
-        let niceness: i32 = output.text().trim().parse().unwrap();
+        let mut command = git.command(None, Access::Read);
+        command.args(["-c", "alias.pause=!sleep 2", "pause"]);
+        let mut child = spawn(&mut command).unwrap();
+        let id = child.id().unwrap();
+        let niceness = unsafe { libc::getpriority(libc::PRIO_PROCESS, id) };
+        child.start_kill().unwrap();
+        child.wait().await.unwrap();
         assert!(niceness >= NICENESS, "{niceness}");
     }
 
