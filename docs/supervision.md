@@ -95,7 +95,7 @@ All routes need a signed-in browser or the CLI token.
 |---|---|
 | `GET /api/v1/supervision` | Every session with process state, terminal activity, resources, latest run and agent state; counts; journal counters; sampling method. Reading it marks resource figures as viewed (two-second sampling). |
 | `GET /api/v1/supervision/sessions/{id}/metrics?range=5m\|1h` | Latest sample and history. |
-| `GET /api/v1/supervision/sessions/{id}/executions?limit=` | Runs, newest first (at most 200). |
+| `GET /api/v1/supervision/sessions/{id}/executions?limit=` | Runs, newest first (at most 200), also for a session that was deleted; `404` only for an id that has neither a session nor runs. |
 | `GET /api/v1/supervision/events`, `.../events/export`, `.../catalog` | See [supervision-events.md](supervision-events.md#api). |
 | Notifications and rules | See [notifications.md](notifications.md#api). |
 

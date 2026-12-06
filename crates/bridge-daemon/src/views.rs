@@ -205,6 +205,10 @@ pub enum Event {
         worktree_id: WorktreeId,
         project_id: ProjectId,
         repository_id: RepositoryId,
+        /// The name it had, for the supervision journal: the row is already
+        /// deleted when this is announced. Not sent to clients.
+        #[serde(skip)]
+        name: Option<String>,
     },
     GitStatusChanged {
         worktree_id: WorktreeId,

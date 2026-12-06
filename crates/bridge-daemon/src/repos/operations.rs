@@ -722,6 +722,7 @@ pub async fn remove_worktree(
             worktree_id: id,
             project_id: worktree.project_id,
             repository_id: worktree.repository_id,
+            name: Some(worktree.name.clone()),
         },
     );
     Ok(Some(id))
@@ -866,19 +867,24 @@ async fn recover(
         (OperationKind::RemoveWorktree, Some(path)) => {
             let list = git.worktrees(&cwd).await?;
             let gone = !path.exists() && list.find(&path).is_none();
-            if gone
-                && let Some(worktree) = operation.worktree_id
-                && app.database.delete_worktree(worktree).await?
-            {
-                app.repos.forget_worktree(worktree);
-                announce(
-                    app,
-                    Event::WorktreeRemoved {
-                        worktree_id: worktree,
-                        project_id: operation.project_id,
-                        repository_id: repository.id,
-                    },
-                );
+            if gone && let Some(worktree) = operation.worktree_id {
+                let name = app
+                    .database
+                    .get_worktree(worktree)
+                    .await?
+                    .map(|tree| tree.name);
+                if app.database.delete_worktree(worktree).await? {
+                    app.repos.forget_worktree(worktree);
+                    announce(
+                        app,
+                        Event::WorktreeRemoved {
+                            worktree_id: worktree,
+                            project_id: operation.project_id,
+                            repository_id: repository.id,
+                            name,
+                        },
+                    );
+                }
             }
             Ok(None)
         }

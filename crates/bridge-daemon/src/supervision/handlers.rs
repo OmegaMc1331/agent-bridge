@@ -313,11 +313,12 @@ pub async fn session_executions(
     Query(query): Query<ExecutionsQuery>,
 ) -> ApiResult<Vec<Execution>> {
     let id = parse_id(&id)?;
-    if app.database.get_session(id).await?.is_none() {
-        return Err(ApiError::not_found("session"));
-    }
     let limit = query.limit.unwrap_or(50).clamp(1, MAX_EXECUTION_PAGE);
     let mut executions = app.database.session_executions(id, limit).await?;
+    // Runs outlive their session: only an id that has neither is unknown.
+    if executions.is_empty() && app.database.get_session(id).await?.is_none() {
+        return Err(ApiError::not_found("session"));
+    }
     // The branch of a running run is noted after it starts.
     let running = app.supervision.current_execution(id);
     for execution in &mut executions {

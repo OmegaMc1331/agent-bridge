@@ -322,6 +322,7 @@ pub async fn forget_worktree(
             worktree_id: worktree.id,
             project_id: worktree.project_id,
             repository_id: worktree.repository_id,
+            name: Some(worktree.name.clone()),
         },
     );
     Ok(StatusCode::NO_CONTENT)

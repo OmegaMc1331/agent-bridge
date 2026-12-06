@@ -9,7 +9,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock, Weak};
 use std::time::{Duration, Instant};
 
-use bridge_core::model::{ProfileId, Session, SessionId, Worktree, WorktreeId, now_ms};
+use bridge_core::model::{
+    ProfileId, ProjectId, RepositoryId, Session, SessionId, Worktree, WorktreeId, now_ms,
+};
 use bridge_core::preferences::SupervisionPreferences;
 use bridge_core::supervision::{
     EventKind, EventPayload, Execution, ExecutionState, MAX_DETAIL_CHARS, StopReason,
@@ -526,21 +528,7 @@ impl Supervision {
                 worktree_id,
                 project_id,
                 repository_id,
-            }
-            | Event::WorktreeRemoved {
-                worktree_id,
-                project_id,
-                repository_id,
             } => {
-                let created = matches!(happened, Event::WorktreeCreated { .. });
-                if !created {
-                    self.observed.lock().remove(worktree_id);
-                }
-                let kind = if created {
-                    EventKind::WorktreeCreated
-                } else {
-                    EventKind::WorktreeRemoved
-                };
                 let (worktree_id, project_id, repository_id) =
                     (*worktree_id, *project_id, *repository_id);
                 tokio::spawn(async move {
@@ -551,18 +539,30 @@ impl Supervision {
                         .ok()
                         .flatten()
                         .map(|tree| tree.name);
-                    app.supervision.offer(event(
-                        kind,
-                        Subject {
-                            project_id: Some(project_id),
-                            repository_id: Some(repository_id),
-                            worktree_id: Some(worktree_id),
-                            name,
-                            ..Subject::default()
-                        },
-                        EventPayload::None,
+                    app.supervision.offer(worktree_event(
+                        EventKind::WorktreeCreated,
+                        worktree_id,
+                        project_id,
+                        repository_id,
+                        name,
                     ));
                 });
+            }
+            Event::WorktreeRemoved {
+                worktree_id,
+                project_id,
+                repository_id,
+                name,
+            } => {
+                self.observed.lock().remove(worktree_id);
+                // The row is gone: the name comes with the announcement.
+                app.supervision.offer(worktree_event(
+                    EventKind::WorktreeRemoved,
+                    *worktree_id,
+                    *project_id,
+                    *repository_id,
+                    name.clone(),
+                ));
             }
             Event::WorktreeUpdated { worktree_id, .. } if self.watched(*worktree_id) => {
                 let worktree_id = *worktree_id;
@@ -674,6 +674,26 @@ impl Supervision {
 
 // Status reads go through the shared Git reads at background priority, so
 // supervision never adds a Git process a client's read already started.
+fn worktree_event(
+    kind: EventKind,
+    worktree_id: WorktreeId,
+    project_id: ProjectId,
+    repository_id: RepositoryId,
+    name: Option<String>,
+) -> SupervisionEvent {
+    event(
+        kind,
+        Subject {
+            project_id: Some(project_id),
+            repository_id: Some(repository_id),
+            worktree_id: Some(worktree_id),
+            name,
+            ..Subject::default()
+        },
+        EventPayload::None,
+    )
+}
+
 async fn observe_status(app: &Arc<App>, tree: &Worktree) -> Option<Observed> {
     let shared = crate::repos::shared_status(
         app,

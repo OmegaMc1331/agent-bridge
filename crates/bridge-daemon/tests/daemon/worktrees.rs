@@ -2244,3 +2244,94 @@ fn sup20_cached_reads_never_stand_in_for_the_checks_before_a_change() {
     );
     assert_eq!(read("?refresh=true")["untracked"], 1);
 }
+
+fn supervision_events(daemon: &Daemon, token: &str, query: &str) -> Vec<Value> {
+    let (status, page) = daemon.call(
+        "GET",
+        &format!("/api/v1/supervision/events?limit=500{query}"),
+        Some(token),
+        None,
+    );
+    assert_eq!(status, 200, "{page}");
+    page["events"].as_array().expect("events").clone()
+}
+
+#[test]
+fn sup28_history_keeps_its_references_after_a_working_tree_is_removed() {
+    let daemon = Daemon::start();
+    let token = daemon.browser_token();
+    fixture_profile(&daemon, &token, "short", &["exit", "0"]);
+    let repo = git_repository(daemon.home.path(), "history");
+    let project = project_at(&daemon, &token, &repo);
+    let path = daemon.home.path().join("history-feature");
+    let worktree = new_worktree(&daemon, &token, &project, "feature/history", &path);
+    let worktree_id = worktree["id"].as_str().expect("id").to_owned();
+    let name = worktree["name"].as_str().expect("name").to_owned();
+    let (status, session) = session_in(&daemon, &token, &project, &worktree, "short");
+    assert_eq!(status, 201, "{session}");
+    let session_id = session["id"].as_str().expect("id").to_owned();
+    let runs_path = format!("/api/v1/supervision/sessions/{session_id}/executions");
+    wait_for("the run to end", || {
+        let (status, runs) = daemon.call("GET", &runs_path, Some(&token), None);
+        assert_eq!(status, 200, "{runs}");
+        runs.as_array()
+            .filter(|runs| runs.len() == 1 && runs[0]["ended_at"].is_i64())
+            .cloned()
+    });
+
+    // The session is forgotten, then its working tree removed.
+    let (status, _) = daemon.call(
+        "DELETE",
+        &format!("/api/v1/sessions/{session_id}"),
+        Some(&token),
+        None,
+    );
+    assert_eq!(status, 204);
+    let check = removal(&daemon, &token, &worktree);
+    assert_eq!(check["allowed"], true, "{check}");
+    let operation = remove(&daemon, &token, &worktree, &check);
+    assert_eq!(operation["state"], "succeeded", "{operation}");
+
+    let by_tree = format!("&worktree_id={worktree_id}");
+    let removed = wait_for("worktree_removed", || {
+        supervision_events(&daemon, &token, &by_tree)
+            .into_iter()
+            .find(|event| event["kind"] == "worktree_removed")
+    });
+    assert_eq!(removed["subject"], name.as_str(), "{removed}");
+    assert_eq!(removed["project_id"], project["id"], "{removed}");
+    let created = supervision_events(&daemon, &token, &by_tree)
+        .into_iter()
+        .find(|event| event["kind"] == "worktree_created")
+        .expect("worktree_created is kept");
+    assert_eq!(created["subject"], name.as_str(), "{created}");
+
+    // The run and its events still name the session and the working tree.
+    let of_session = supervision_events(&daemon, &token, &format!("&session_id={session_id}"));
+    let kinds: Vec<&str> = of_session
+        .iter()
+        .filter_map(|event| event["kind"].as_str())
+        .collect();
+    assert!(kinds.contains(&"session_started"), "{kinds:?}");
+    assert!(kinds.contains(&"session_exited"), "{kinds:?}");
+    assert!(
+        of_session
+            .iter()
+            .all(|event| event["worktree_id"] == worktree_id.as_str()),
+        "{of_session:?}"
+    );
+    let (status, runs) = daemon.call("GET", &runs_path, Some(&token), None);
+    assert_eq!(status, 200, "{runs}");
+    let run = &runs.as_array().expect("runs")[0];
+    assert_eq!(run["worktree_id"], worktree_id.as_str(), "{run}");
+    assert_eq!(run["branch"], "feature/history", "{run}");
+    assert_eq!(run["stop_reason"], "process_exit", "{run}");
+    assert_eq!(run["exit_code"], 0, "{run}");
+    // The folder is gone; the run still says where it ran.
+    assert!(
+        run["worktree_path"]
+            .as_str()
+            .is_some_and(|recorded| recorded.ends_with("history-feature")),
+        "{run}"
+    );
+}
