@@ -53,7 +53,7 @@ Shortcuts use `Ctrl` on Windows and Linux and `Cmd` on macOS. A browser can keep
 
 `git` on `PATH`, 2.36 or newer for working trees and the Git panel (2.35.2 or newer refuses repositories owned by other users). Agent Bridge uses the Git it finds and never downloads, bundles or updates one. With an older Git, projects, branches shown in the sidebar and sessions work as in v0.2.x, the Git features say which version they need, and `agent-bridge status` says so too. Without Git, Agent Bridge still starts and runs sessions in existing folders it already knows, and the interface explains that importing and cloning need Git.
 
-The Git qualification ([testing.md](testing.md#git-integration)) ran on the five targets with the Git each runner provides: 2.56.1 on Linux x64 and ARM64, Windows and macOS Apple silicon, 2.55.0 on macOS Intel. What differs between them:
+The Git qualification ([testing.md](testing.md#git-integration)) ran on the five targets with the Git each runner provides: 2.56.1 on Linux x64 and ARM64, Windows and macOS Apple silicon, 2.55.0 on macOS Intel; and on both Macs again with Apple's Git (2.50.1 on Apple silicon, 2.39.5 on macOS Intel), which passes the same tests and scenarios (runtime qualification run 47623123809). What differs between the platforms:
 
 | | Windows | Linux | macOS |
 |---|---|---|---|
@@ -64,18 +64,34 @@ The Git qualification ([testing.md](testing.md#git-integration)) ran on the five
 | A repository reached through a link | Junction: works; paths are shown resolved | Symbolic link: works, paths resolved | Symbolic link: works, paths resolved (`/private/var/…`) |
 | A destination in a folder you cannot write to | Not checked in advance (ACLs) and not tested | Refused before Git runs (`unsafe_destination`), nothing created | Refused before Git runs (`unsafe_destination`), nothing created |
 
-Timings on a repository of 20,000 files and 5,300 commits with 700 changed files (medians of five, release build, hosted runners):
+Timings on a repository of 50,000 files and 10,000 commits with 700 changed files (Q-05; medians of five, release build, hosted runners, run 47623123809):
 
 | Operation | Linux x64 | Linux ARM64 | Windows | macOS Apple silicon | macOS Intel |
 |---|---|---|---|---|---|
-| Status | 92 ms | 105 ms | 248 ms | 111 ms | 122 ms |
-| Diff of one file | 6 ms | 5 ms | 33 ms | 12 ms | 20 ms |
-| History, first page of 100 | 81 ms | 98 ms | 138 ms | 91 ms | 119 ms |
-| History, 100 commits from 4,000 deep | 96 ms | 109 ms | 183 ms | 115 ms | 142 ms |
-| Branches | 4 ms | 3 ms | 50 ms | 13 ms | 20 ms |
-| Compare from the common ancestor | 15 ms | 11 ms | 141 ms | 39 ms | 56 ms |
-| Create a working tree (checks out 20,000 files) | 0.8 s | 0.4 s | 10.5 s | 4.0 s | 5.6 s |
-| Remove a working tree | 0.9 s | 0.5 s | 5.0 s | 1.5 s | 4.4 s |
+| Status | 140 ms | 259 ms | 167 ms | 177 ms | 208 ms |
+| Diff of one file | 8 ms | 7 ms | 35 ms | 22 ms | 26 ms |
+| History, first page of 100 | 118 ms | 231 ms | 131 ms | 83 ms | 200 ms |
+| History, 100 commits from 9,000 deep | 144 ms | 261 ms | 194 ms | 119 ms | 324 ms |
+| Branches | 3 ms | 3 ms | 45 ms | 12 ms | 22 ms |
+| Compare from the common ancestor | 12 ms | 11 ms | 128 ms | 36 ms | 64 ms |
+| Commit details | 6 ms | 6 ms | 73 ms | 19 ms | 36 ms |
+| Create a working tree (checks out 50,000 files) | 1.6 s | 1.0 s | 18.4 s | 7.5 s | 18.0 s |
+| Remove a working tree | 1.0 s | 1.2 s | 8.9 s | 2.7 s | 6.9 s |
+
+Creating and removing a working tree is Git writing or deleting the 50,000 files; Windows and macOS Intel are the slowest at it. The first status of a working tree on Windows took up to 1.1 s, later ones 167 ms.
+
+With 1,001 branches, 21 working trees and 10 sessions in one repository (Q-07):
+
+| | Linux x64 | Linux ARM64 | Windows | macOS Apple silicon | macOS Intel |
+|---|---|---|---|---|---|
+| Create a working tree | 110 ms | 110 ms | 783 ms | 241 ms | 565 ms |
+| List the working trees | 6 ms | 6 ms | 80 ms | 22 ms | 49 ms |
+| List the branches | 34 ms | 26 ms | 161 ms | 58 ms | 83 ms |
+| Read the 21 statuses at once | 159 ms | 101 ms | 1.6 s | 392 ms | 481 ms |
+| A commit made outside Agent Bridge announced (the monitor checks every 2 s) | 1.5 s | 1.5 s | 1.5 s | 1.5 s | 1.5 s |
+| Daemon memory afterwards | 22.3 MiB | 21.1 MiB | 25.8 MiB | 20.7 MiB | 16.8 MiB |
+
+At most eight Git processes ran at once on every target.
 
 On Windows, removing a working tree whose folder another program has open as its current folder deletes the files and the registration but not the folder; see [worktrees.md](worktrees.md#removing-a-managed-working-tree).
 
