@@ -596,12 +596,23 @@ test("steps 1-26: supervision of three agents across browser and daemon restarts
 
 // SUP-16: what the browser allows changes where notifications appear, never
 // whether the notification center works.
-test("desktop notifications follow the browser's permission", async ({ browser, browserName }) => {
+test("desktop notifications follow the browser's permission", async ({
+  browser,
+  browserName,
+  playwright,
+}) => {
   test.setTimeout(120_000);
   const signedIn = await context.storageState();
   const center = (target: Page) => target.getByRole("dialog", { name: "Notifications" });
+  // Playwright's Chromium headless shell reports Notification.permission as
+  // "denied" even when the permission is granted, which no browser a person
+  // uses does; Chromium itself, in its headless mode, reports it as they do.
+  const real =
+    browserName === "chromium"
+      ? await playwright.chromium.launch({ channel: process.env.PLAYWRIGHT_CHANNEL || "chromium" })
+      : browser;
   async function open(options: Parameters<typeof browser.newContext>[0], script?: () => void) {
-    const opened = await browser.newContext({
+    const opened = await real.newContext({
       viewport: { width: 1440, height: 900 },
       storageState: signedIn,
       ...options,
@@ -677,7 +688,7 @@ test("desktop notifications follow the browser's permission", async ({ browser, 
   });
 
   await test.step("refused, the center says so and keeps working", async () => {
-    const refused = await browser.newContext({
+    const refused = await real.newContext({
       viewport: { width: 1440, height: 900 },
       storageState: signedIn,
     });
@@ -701,6 +712,7 @@ test("desktop notifications follow the browser's permission", async ({ browser, 
   });
 
   await api(token, "PATCH", "/api/v1/preferences", { supervision: { desktop_notifications: false } });
+  if (real !== browser) await real.close();
 });
 
 test("the supervision pages logged no errors", () => {
