@@ -20,11 +20,17 @@ The view switch at the left of the toolbar shows one of three views. The termina
 | Branch | The branch of the working tree when the run started, or *folder missing*. |
 | Agent | *Unknown*: no integration reports what the agent itself is doing (see [Agent integrations](#agent-integrations)). |
 
+![The Supervision view: seven sessions with their process state, terminal activity, CPU, memory, run and branch, and the details of a load test using 176% of one core, with its CPU and memory over five minutes and its runs](images/supervision.png)
+
 Columns sort when their header is selected; CPU and memory start with the largest value, and sessions without figures stay last. The filter above the table narrows by name, profile or branch, and by state (running, no recent output, needing attention, not running). Rows are reachable with the keyboard: `Tab` to the table, arrows to move, `Enter` to select.
 
 Selecting a session opens its details: when it last printed and last received input, the agent state, the reading of its resources, CPU and memory over the last five minutes or hour, and its **runs**. **Open terminal** shows the session's existing terminal; it never creates a session.
 
+![The terminal of the Rate limits session after Open terminal in its supervision details: the same PowerShell session, still running, showing its earlier git status output, with no new session created](images/supervision-open-terminal.png)
+
 **Activity** (`Ctrl+Alt+Y`) is the [event](supervision-events.md) timeline, newest first, filtered by category, severity, session and text. **Load older events** reads further back. **Export** downloads what the filters select as JSON or CSV.
+
+![The Activity view: sessions starting, working trees added, unread output, a stop requested by the user, a restart, an exit with code 3 marked as a warning, and two silences of 30 seconds, with the category, severity, session and text filters above](images/activity.png)
 
 The **bell** opens the [notification center](notifications.md).
 

@@ -301,7 +301,7 @@ try {
   await typeHidden(
     token,
     notes.id,
-    "draft the v0.3.0 notes" + String.fromCharCode(13),
+    "draft the v0.4.0 notes" + String.fromCharCode(13),
   );
   await page
     .getByTestId("tab")
@@ -472,6 +472,85 @@ try {
   await tab("Worktrees");
   await panel.getByTestId("worktrees-view").waitFor();
   await shoot(page, "git-worktrees");
+  await page.getByRole("button", { name: /Hide the Git panel/ }).click();
+
+  // Supervision: a busy session that prints nothing, a job that fails, a
+  // session stopped by hand, one restarted, and output nobody has seen.
+  await api(token, "PATCH", "/api/v1/preferences", {
+    supervision: { silence_seconds: 30 },
+  });
+  await api(token, "POST", "/api/v1/agents", {
+    id: "load-test",
+    name: "Load test",
+    command: fixture,
+    args: ["spin", "1", "900"],
+  });
+  await api(token, "POST", "/api/v1/agents", {
+    id: "migration",
+    name: "Migration job",
+    command: fixture,
+    args: ["exit", "3"],
+  });
+  const load = await api(token, "POST", "/api/v1/sessions", {
+    project_id: projects.api.id,
+    worktree_id: limits.id,
+    profile_id: "load-test",
+    name: "Load test",
+    cols: 100,
+    rows: 30,
+  });
+  await start(projects.web, "migration", "Schema migration");
+  await api(token, "POST", `/api/v1/sessions/${echo.id}/stop`);
+  await api(token, "POST", `/api/v1/sessions/${build.id}/restart`);
+  const views = page.getByRole("radiogroup", { name: "View" });
+  await views.getByRole("radio", { name: "Supervision" }).click();
+  const table = page.getByTestId("supervision-view");
+  await table.waitFor();
+  const row = (name) =>
+    page.getByTestId("supervision-row").filter({ hasText: name });
+  await row("Load test").click();
+  const detail = page.getByTestId("supervision-detail");
+  await detail.getByRole("img", { name: /CPU/ }).waitFor({ timeout: 30_000 });
+  // Long enough for quiet sessions to pass the 30-second silence threshold
+  // and for the CPU history to fill.
+  await row("Release notes")
+    .filter({ hasText: "No output" })
+    .waitFor({ timeout: 60_000 });
+  await sleep(4000);
+  await shoot(page, "supervision");
+
+  await views.getByRole("radio", { name: "Activity" }).click();
+  await page.getByTestId("activity-event").first().waitFor();
+  await shoot(page, "activity");
+
+  await page.getByRole("button", { name: /^Notifications/ }).click();
+  const center = page.getByRole("dialog", { name: "Notifications" });
+  await center
+    .getByTestId("notification")
+    .filter({ hasText: "Schema migration" })
+    .waitFor();
+  await shoot(page, "notifications");
+  await page.keyboard.press("Escape");
+
+  await page.getByRole("button", { name: "Settings" }).click();
+  const settings = page.getByRole("dialog", { name: "Settings" });
+  await settings.getByRole("button", { name: "Supervision" }).click();
+  await settings
+    .getByRole("list", { name: "Notification rules" })
+    .scrollIntoViewIfNeeded();
+  await shoot(page, "notification-rules");
+  await page.keyboard.press("Escape");
+
+  await views.getByRole("radio", { name: "Supervision" }).click();
+  await row("Rate limits").click();
+  await detail.filter({ hasText: "Rate limits" }).waitFor();
+  await detail.getByRole("button", { name: "Open terminal" }).click();
+  await views
+    .getByRole("radio", { name: "Terminals", checked: true })
+    .waitFor();
+  await sleep(windows ? 1500 : 500);
+  await shoot(page, "supervision-open-terminal");
+  await api(token, "POST", `/api/v1/sessions/${load.id}/stop`);
 
   await context.close();
 } finally {

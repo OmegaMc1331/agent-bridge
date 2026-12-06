@@ -6,6 +6,8 @@ Notifications tell you about [supervision events](supervision-events.md) you may
 - a **toast** at the bottom of a window that is in view when a notification arrives;
 - a **desktop notification** from the browser, if you turned them on and no Agent Bridge window is in view.
 
+![The notification center open over the Activity view: seven unread notifications, an exit with code 3 marked as a warning and new output in six sessions, with desktop notifications off and a Turn on button](images/notifications.png)
+
 A notification has a title (the session or working tree name), a sentence (the event's summary), a severity, the ids of what it is about, and its read state. Selecting it in the center, in a toast's window or on the desktop opens the session's existing terminal (never a new session) and marks it read. A notification about something that no longer exists opens the Activity view instead.
 
 Rules **only create notifications**. They never stop, restart, answer or type into a session, and never run anything.
@@ -13,6 +15,8 @@ Rules **only create notifications**. They never stop, restart, answer or type in
 ## Rules
 
 **Settings → Supervision → Notification rules** lists the rules. Each rule has:
+
+![The notification rules in the Supervision settings: the seven built-in rules, four of them on with desktop notifications, and the CPU and memory thresholds with their values](images/notification-rules.png)
 
 | Field | Meaning |
 |---|---|

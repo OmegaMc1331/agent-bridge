@@ -64,6 +64,10 @@ Press `Ctrl+Shift+P` (`Cmd+Shift+P` on macOS) for every command. [Workspace](doc
 
 ![The search bar over a PowerShell terminal, with one match of “token” highlighted](docs/images/terminal-search.png)
 
+`Ctrl+Alt+O` shows every session at once: process, terminal activity, processor and memory use, runs and branch, with the details of the one you select.
+
+![The Supervision view: seven sessions with their process state, terminal activity, CPU, memory, run and branch, and the details of a load test using 176% of one core, with its CPU and memory over five minutes and its runs](docs/images/supervision.png)
+
 | Command | |
 |---|---|
 | `agent-bridge` | Start if needed and open the workspace. |
