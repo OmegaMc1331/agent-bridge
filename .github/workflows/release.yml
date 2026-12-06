@@ -170,10 +170,10 @@ jobs:
         run: |
           if command -v sha256sum > /dev/null; then sha256sum agent-bridge-* > SHA256SUMS; else shasum -a 256 agent-bridge-* > SHA256SUMS; fi
           cat SHA256SUMS
-      - name: Download v0.2.3 and v0.2.2 to update from
+      - name: Download v0.3.0 and v0.2.3 to update from
         run: |
-          bash scripts/fetch-release.sh v0.2.3 ${{ matrix.target }} previous
-          bash scripts/fetch-release.sh v0.2.2 ${{ matrix.target }} older
+          bash scripts/fetch-release.sh v0.3.0 ${{ matrix.target }} previous
+          bash scripts/fetch-release.sh v0.2.3 ${{ matrix.target }} older
       - name: Install the shells to test with
         if: runner.os != 'Windows'
         run: |

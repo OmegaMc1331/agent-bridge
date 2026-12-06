@@ -20,6 +20,10 @@ import {
   uninstallWith,
 } from "./suite.mjs";
 
+// The schema of the candidate's database; every published release uses an
+// older one.
+const CANDIDATE_SCHEMA = 4;
+
 const volatile = (name) =>
   name.startsWith("logs") || name === "daemon.json" || name === "daemon.lock" || name.includes(".backup");
 
@@ -202,7 +206,10 @@ async function upgradeFrom(t, source) {
   assert.deepEqual(await view(box), seeded, "projects, profiles, sessions, layouts and preferences are kept");
   await linkedToWorktrees(box, seeded);
   assert.ok(
-    readdirSync(box.data).some((name) => /^agent-bridge\.db\.schema-2\.\d+\.backup$/.test(name)),
+    readdirSync(box.data).some((name) => {
+      const backup = /^agent-bridge\.db\.schema-(\d+)\.\d+\.backup$/.exec(name);
+      return backup !== null && Number(backup[1]) < CANDIDATE_SCHEMA;
+    }),
     "the database was copied before its schema was upgraded",
   );
   await stopped(box);
@@ -243,7 +250,7 @@ test(
     const upgraded = persistent(box)["agent-bridge.db"];
     const refusedStart = await cli(box, binary, ["start", "--port", String(await freePort())]);
     assert.notEqual(refusedStart.code, 0, refusedStart.output);
-    assert.match(refusedStart.output, /schema version 3/);
+    assert.match(refusedStart.output, new RegExp(`schema version ${CANDIDATE_SCHEMA}`));
     assert.equal(
       persistent(box)["agent-bridge.db"],
       upgraded,
