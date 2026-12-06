@@ -188,7 +188,7 @@ Other differences above 10% did not hold up statistically: keystroke echo p95 on
 
 ## Platform coverage
 
-| Target | Build and smoke test | Rust tests | Git tests and Q-01 to Q-07 | Runtime scenarios | Browser end-to-end | Reload repetitions | Performance | Installers |
+| Target | Build and smoke test | Rust tests | Git tests and Q-01 to Q-08 | Runtime scenarios | Browser end-to-end | Reload repetitions | Performance | Installers |
 |---|---|---|---|---|---|---|---|---|
 | Linux x86_64 | Yes | Yes | Yes | Yes | Chromium, Firefox | Chromium, Firefox | Yes | Yes |
 | Linux ARM64 | Yes | Git crate and daemon working tree tests | Yes | Yes | — | — | Yes | Yes |

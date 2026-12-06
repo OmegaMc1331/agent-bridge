@@ -128,8 +128,9 @@ Two Git behaviours to know:
 | A bare repository | It cannot be a project, since it has no working tree; the project is kept as a plain folder. Its linked working trees can be imported, and the bare entry of `git worktree list` is not shown. Reading such a list is tested; a bare repository end to end is not. |
 | Repository hooks | `post-checkout` runs when a working tree is created and when its branch is switched. |
 | `core.fsmonitor`, external diff programs, `textconv` | Never run by Agent Bridge, which shows the content Git stores. |
-| Filters from your Git configuration, such as Git LFS | Run by Git, as in a terminal, when it checks out or compares files. Not tested. |
-| A partial clone | Reads never fetch missing objects (`GIT_NO_LAZY_FETCH=1`), so a diff or commit that needs one fails with Git's message instead. Not tested. |
+| Filters from your Git configuration, such as Git LFS | Run by Git, as in a terminal, when it checks out or compares files. A Git LFS repository is qualified (Q-08) where `git-lfs` is installed; other filters are not tested. |
+| A partial clone | Reads never fetch missing objects (`GIT_NO_LAZY_FETCH=1`), so a diff or commit that needs one fails with Git's message instead. Qualified with a blobless clone (Q-08): status, history, diffs of downloaded files and working trees work, and reading an old commit downloads nothing. |
 | Submodules | Listed in the status as changed or not; a working tree that declares submodules is never removed by Agent Bridge. Their own working trees are not shown. |
 | Long paths on Windows, letter case, Unicode, links | Measured on each platform: see [platform-support.md](platform-support.md#git). Agent Bridge does not turn on `core.longpaths`. |
-| Not tested | SHA-256 repositories, sparse checkouts, `extensions.worktreeConfig`, repositories in WSL opened from Windows (`\\wsl$`), and Git builds other than Git for Windows on Windows. |
+| SHA-256 repositories, sparse checkouts (cone mode), `extensions.worktreeConfig` | Qualified since v0.4.0 (Q-08): import, status, history, branches, diffs, and creating and removing a working tree. |
+| Not tested | Sparse checkouts in non-cone mode, repositories in WSL opened from Windows (`\\wsl$`), and Git builds other than Git for Windows on Windows. |
