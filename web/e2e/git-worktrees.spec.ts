@@ -42,8 +42,8 @@ const windows = process.platform === "win32";
 const SHELL = windows
   ? {
       command: "powershell",
-      args: ["-NoLogo", "-NoProfile"],
-      prompt: /^PS .*>/m,
+      args: ["-NoLogo", "-NoProfile", "-NoExit", "-Command", "function prompt { 'PS> ' }"],
+      prompt: /^PS>/m,
       write: (file: string, text: string) => `Set-Content -Encoding ascii -Path ${file} -Value '${text}'`,
       append: (file: string, text: string) => `Add-Content -Encoding ascii -Path ${file} -Value '${text}'`,
       location: "(Get-Location).Path; git branch --show-current",
