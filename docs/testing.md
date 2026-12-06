@@ -288,6 +288,21 @@ This check found three faults in v0.2.0 snapshots before the release, all fixed 
 
 The remaining difference is hyperlinks. Codex and Claude Code write some text as OSC 8 hyperlinks. The terminal engine in the daemon (avt) does not keep them, so after a reload or a reconnect that text has the same characters and colours but is no longer a link (no dashed underline, not clickable) until the agent draws it again. v0.1.0 behaved the same way.
 
+### v0.3.0: real agents in working trees
+
+`--worktrees` gives each agent its own managed working tree (a new branch `agents/<agent>`) and starts its session there; the script then checks that the session runs in that folder, that removing the working tree is refused while the agent runs (`active_sessions`), that it can be removed once the agent is stopped, and that the project folder was not changed. `--isolated` starts each agent with a configuration folder of its own, inside the temporary directory (`CODEX_HOME`, `CLAUDE_CONFIG_DIR`, the XDG folders for OpenCode), so that the run neither uses nor changes your configuration or login; agents then show their first-run screen (sign-in, theme or trust questions), and no model is called. The script still answers nothing and never sends Enter. The comparison of a rebuilt terminal also tells apart differences that cannot be seen: a colour on a blank cell, or the same palette colour written in 16-colour or 256-colour form.
+
+Results on Windows 11 with the v0.3.0 release candidate built by CI and Git 2.55 (`docs/measurements/real-agents-v0.3.0-windows-x64.json`, `node scripts/real-agents.mjs --worktrees --isolated`). The daemon used 18.9 MiB before any session was created.
+
+| Agent | Runs in its working tree | Removal while running | Removal after stop | Project folder | First output | Memory: agent / daemon | Rebuilt after each resize | Stop | Left over |
+|---|---|---|---|---|---|---|---|---|---|
+| Codex | yes | refused, `active_sessions` | removed, folder gone | unchanged | 32 ms | 61.2 / 20.9 MiB | same on screen; 91 cells write the same cyan as a 256-colour index instead of a 16-colour one | 41 ms | 0 |
+| Claude Code | yes | refused, `active_sessions` | removed, folder gone | unchanged | 46 ms | 185.0 / 21.6 MiB | same on screen; 186 and 227 blank cells carry another foreground colour | 152 ms | 0 |
+| OpenCode | yes | refused, `active_sessions` | removed, folder gone | unchanged | 38 ms | 1,006.8 / 21.8 MiB | identical | 3,016 ms | 0 |
+| Gemini CLI | not installed on the test machine | | | | | | | | |
+
+Each agent wrote only in its isolated folder (74, 3 and 303 files). The colour differences are not new: the published v0.2.3 binary gives exactly the same counts on the same screens. At its first-run screen OpenCode did not exit on hang-up and was ended after the three-second grace period (it stopped in 52 ms when signed in, with v0.2.0); nothing was left behind. These runs show the agents starting, drawing, resizing and stopping inside working trees; they do not exercise an agent signed in and working, which was last done with v0.2.0 above.
+
 ## Performance
 
 Two scripts measure release builds with a temporary data directory, using the test fixture as the program in every session. They measure the Agent Bridge daemon process and the page, never the programs it runs; the memory of real agents is reported separately in [real agents](#real-agents).

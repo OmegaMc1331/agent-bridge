@@ -6,7 +6,9 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readdirSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { createRequire } from "node:module";
@@ -23,9 +25,21 @@ const { values: options } = parseArgs({
       default: "codex,claude-code,opencode,gemini-cli",
     },
     settle: { type: "string", default: "8" },
+    worktrees: { type: "boolean", default: false },
+    isolated: { type: "boolean", default: false },
     out: { type: "string" },
   },
 });
+const ISOLATION = {
+  codex: (dir) => ({ CODEX_HOME: dir }),
+  "claude-code": (dir) => ({ CLAUDE_CONFIG_DIR: dir }),
+  opencode: (dir) => ({
+    XDG_CONFIG_HOME: join(dir, "config"),
+    XDG_DATA_HOME: join(dir, "data"),
+    XDG_STATE_HOME: join(dir, "state"),
+    XDG_CACHE_HOME: join(dir, "cache"),
+  }),
+};
 const WANTED = options.agents.split(",").map((value) => value.trim());
 const SETTLE_MS = Number(options.settle) * 1000;
 const QUIET_MS = 1000;
@@ -365,11 +379,35 @@ const digest = (state) =>
 
 const FIELDS = ["text", "foreground", "background", "attributes", "link"];
 
+const PALETTE_MODES = new Set(["16777216", "33554432"]);
+
+function sameColour(left, right) {
+  const [leftMode, leftIndex] = String(left).split("/");
+  const [rightMode, rightIndex] = String(right).split("/");
+  return (
+    PALETTE_MODES.has(leftMode) &&
+    PALETTE_MODES.has(rightMode) &&
+    leftIndex === rightIndex &&
+    Number(leftIndex) < 16
+  );
+}
+
+function shownDifferently(a, b, field) {
+  if (field === "link") return false;
+  if (field !== "foreground" && field !== "background") return true;
+  if (sameColour(a?.[field], b?.[field])) return false;
+  if (field === "background" || a?.text !== " /1") return true;
+  const [, , , underline, inverse, , strike] = (a?.attributes ?? "").split(",");
+  return underline === "1" || inverse === "true" || strike === "true";
+}
+
 function compare(live, rebuilt) {
+  let shown = 0;
   let rows = 0;
   let cells = 0;
   let cellsExceptLinks = 0;
   const fields = Object.fromEntries(FIELDS.map((field) => [field, 0]));
+  const colours = {};
   for (let y = 0; y < Math.max(live.rows.length, rebuilt.rows.length); y++) {
     const a = live.rows[y] ?? [];
     const b = rebuilt.rows[y] ?? [];
@@ -379,11 +417,19 @@ function compare(live, rebuilt) {
         (field) => a[x]?.[field] !== b[x]?.[field],
       );
       for (const field of different) fields[field]++;
+      for (const field of ["foreground", "background"]) {
+        if (!different.includes(field)) continue;
+        const blank = a[x]?.text === " /1" ? " on a blank cell" : "";
+        const pair = `${field} ${a[x]?.[field]} -> ${b[x]?.[field]}${blank}`;
+        colours[pair] = (colours[pair] ?? 0) + 1;
+      }
       if (different.length > 0) {
         cells++;
         differs = true;
       }
       if (different.some((field) => field !== "link")) cellsExceptLinks++;
+      if (different.some((field) => shownDifferently(a[x], b[x], field)))
+        shown++;
     }
     if (differs) rows++;
   }
@@ -396,6 +442,8 @@ function compare(live, rebuilt) {
     differentRows: rows,
     differentCells: cells,
     differentCellsExceptLinks: cellsExceptLinks,
+    differentColours: colours,
+    cellsShownDifferently: shown,
     differentFields: fields,
   };
 }
@@ -421,7 +469,20 @@ async function rebuiltMatches(port, token, sessionId, live) {
       difference.sameModes &&
       difference.differentCellsExceptLinks === 0;
     const same = sameExceptLinks && difference.differentCells === 0;
-    last = { ...difference, same, sameExceptLinks, quiet, attempts: attempt };
+    const sameOnScreen =
+      difference.sameSize &&
+      difference.sameBuffer &&
+      difference.sameCursor &&
+      difference.sameModes &&
+      difference.cellsShownDifferently === 0;
+    last = {
+      ...difference,
+      same,
+      sameExceptLinks,
+      sameOnScreen,
+      quiet,
+      attempts: attempt,
+    };
     if (same || live.quietSince() === outputBefore) return last;
   }
   return last;
@@ -437,25 +498,86 @@ async function resizeTo(live, acknowledged, cols, rows) {
   return acknowledged();
 }
 
-async function exercise(profile, project, token) {
-  const result = {
-    agent: profile.id,
+async function isolatedProfile(profile) {
+  const isolate = ISOLATION[profile.id];
+  if (!isolate) return { profile, isolated: false };
+  const dir = join(home, "agent-config", profile.id);
+  mkdirSync(dir, { recursive: true });
+  const variables = isolate(dir);
+  for (const value of Object.values(variables))
+    mkdirSync(value, { recursive: true });
+  const copy = await api("POST", "/api/v1/agents", {
+    id: `${profile.id}-isolated`,
+    name: `${profile.name} (isolated)`,
     command: profile.command,
-    resolved: redact(profile.availability.path ?? null),
-    available: profile.availability.status === "available",
+    args: profile.args,
+    env: variables,
+  });
+  return { profile: copy, isolated: true };
+}
+
+async function finished(operation) {
+  let current = operation;
+  while (current.state === "running") {
+    await sleep(200);
+    current = await api("GET", `/api/v1/git/operations/${current.id}`);
+  }
+  return current;
+}
+
+async function ownWorktree(project, agent) {
+  const operation = await finished(
+    await api("POST", `/api/v1/projects/${project.id}/worktrees`, {
+      mode: "new_branch",
+      branch: `agents/${agent}`,
+    }),
+  );
+  if (operation.state !== "succeeded")
+    throw new Error(`creating a worktree failed: ${operation.error}`);
+  return api("GET", `/api/v1/worktrees/${operation.worktree_id}`);
+}
+
+const samePath = (left, right) => {
+  const clean = (path) => path.replaceAll("\\", "/").replace(/\/+$/, "");
+  return process.platform === "win32"
+    ? clean(left).toLowerCase() === clean(right).toLowerCase()
+    : clean(left) === clean(right);
+};
+
+async function exercise(chosen, project, token) {
+  const result = {
+    agent: chosen.id,
+    command: chosen.command,
+    resolved: redact(chosen.availability.path ?? null),
+    available: chosen.availability.status === "available",
   };
   if (!result.available) {
     result.outcome = "not installed";
-    result.detail = profile.availability.message ?? null;
+    result.detail = chosen.availability.message ?? null;
     return result;
   }
+  const { profile, isolated } = options.isolated
+    ? await isolatedProfile(chosen)
+    : { profile: chosen, isolated: false };
+  result.isolatedConfiguration = isolated;
+  const worktree = options.worktrees
+    ? await ownWorktree(project, chosen.id)
+    : null;
   const created = now();
   const session = await api("POST", "/api/v1/sessions", {
     project_id: project.id,
     profile_id: profile.id,
+    ...(worktree ? { worktree_id: worktree.id } : {}),
     cols: 120,
     rows: 32,
   });
+  if (worktree) {
+    result.worktree = {
+      sessionInWorktree:
+        session.worktree_id === worktree.id &&
+        samePath(session.cwd, worktree.path),
+    };
+  }
   result.status = session.status;
   if (session.status !== "running") {
     result.outcome = "failed to start";
@@ -488,6 +610,13 @@ async function exercise(profile, project, token) {
   });
   await live.attached;
   await sleep(SETTLE_MS);
+  if (worktree) {
+    const check = await api("GET", `/api/v1/worktrees/${worktree.id}/removal`);
+    result.worktree.removalWhileRunning = {
+      allowed: check.allowed,
+      blockers: check.blockers.map((blocker) => blocker.code),
+    };
+  }
 
   const table = processTable();
   const tree = descendants(session.process_id, table);
@@ -558,7 +687,54 @@ async function exercise(profile, project, token) {
   ).length;
   live.close();
   await api("DELETE", `/api/v1/sessions/${session.id}`);
+  let worktreeHealthy = true;
+  if (worktree) {
+    const check = await api("GET", `/api/v1/worktrees/${worktree.id}/removal`);
+    const afterStop = {
+      allowed: check.allowed,
+      blockers: check.blockers.map((blocker) => blocker.code),
+    };
+    if (check.allowed) {
+      const removed = await finished(
+        await api("POST", `/api/v1/worktrees/${worktree.id}/remove`, {
+          path: check.path,
+          head: check.head,
+        }),
+      );
+      afterStop.removal = removed.state;
+      afterStop.folderLeft = existsSync(worktree.path);
+    }
+    result.worktree.afterStop = afterStop;
+    const home = (
+      await api("GET", `/api/v1/projects/${project.id}/worktrees`)
+    ).worktrees.find((item) => item.home);
+    const status = await api(
+      "GET",
+      `/api/v1/worktrees/${home.id}/status?refresh=true`,
+    );
+    result.worktree.projectFolderUnchanged = status.entries.length === 0;
+    worktreeHealthy =
+      result.worktree.sessionInWorktree &&
+      result.worktree.removalWhileRunning.allowed === false &&
+      result.worktree.removalWhileRunning.blockers.includes(
+        "active_sessions",
+      ) &&
+      result.worktree.projectFolderUnchanged;
+  }
+  if (isolated) {
+    const count = (path) =>
+      statSync(path).isDirectory()
+        ? readdirSync(path).reduce(
+            (total, name) => total + count(join(path, name)),
+            0,
+          )
+        : 1;
+    result.filesWrittenInIsolatedConfiguration = count(
+      join(home, "agent-config", chosen.id),
+    );
+  }
   const healthy =
+    worktreeHealthy &&
     result.runningAfterChecks &&
     result.sameProcess &&
     bytes > 0 &&
@@ -570,7 +746,11 @@ async function exercise(profile, project, token) {
       ? "ok"
       : rebuilt.every((check) => check.sameExceptLinks)
         ? "ok except hyperlinks"
-        : "check details";
+        : rebuilt.every((check) => check.sameOnScreen)
+          ? rebuilt.some((check) => check.differentFields.link > 0)
+            ? "same on screen except hyperlinks, colours encoded differently"
+            : "same on screen, colours encoded differently"
+          : "check details";
   return result;
 }
 
@@ -593,9 +773,13 @@ async function main() {
     }
     results.push(await exercise(profile, project, token));
   }
+  const status = await api("GET", "/api/v1/status");
   return {
     machine: { os: `${os.type()} ${os.release()}`, arch: process.arch },
-    version: (await api("GET", "/api/v1/status")).version,
+    version: status.version,
+    git: status.git.version,
+    worktrees: options.worktrees,
+    isolated: options.isolated,
     daemonIdleMiB: idle,
     results,
   };

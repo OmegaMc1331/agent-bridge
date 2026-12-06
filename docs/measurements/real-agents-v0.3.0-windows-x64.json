@@ -1,0 +1,324 @@
+{
+  "machine": {
+    "os": "Windows_NT 10.0.26300",
+    "arch": "x64"
+  },
+  "version": "0.3.0",
+  "git": "git version 2.55.0.windows.5",
+  "worktrees": true,
+  "isolated": true,
+  "daemonIdleMiB": 18.9,
+  "results": [
+    {
+      "agent": "codex",
+      "command": "codex",
+      "resolved": "~\\AppData\\Local\\Programs\\OpenAI\\Codex\\bin\\codex.exe",
+      "available": true,
+      "isolatedConfiguration": true,
+      "worktree": {
+        "sessionInWorktree": true,
+        "removalWhileRunning": {
+          "allowed": false,
+          "blockers": [
+            "active_sessions"
+          ]
+        },
+        "afterStop": {
+          "allowed": true,
+          "blockers": [],
+          "removal": "succeeded",
+          "folderLeft": false
+        },
+        "projectFolderUnchanged": true
+      },
+      "status": "running",
+      "processTree": 1,
+      "memoryMiB": {
+        "agentProcesses": 61.2,
+        "agentBridgeDaemon": 20.9
+      },
+      "arrowKey": {
+        "quietBefore": true,
+        "applicationCursorKeys": false,
+        "screenChanged": true
+      },
+      "resizeAcknowledged": "100x30",
+      "rebuiltAfterShrink": {
+        "size": "100x30",
+        "sameSize": true,
+        "sameBuffer": true,
+        "sameCursor": true,
+        "sameModes": true,
+        "differentRows": 2,
+        "differentCells": 91,
+        "differentCellsExceptLinks": 91,
+        "differentColours": {
+          "foreground 33554432/6 -> 16777216/6": 73,
+          "foreground 33554432/6 -> 16777216/6 on a blank cell": 18
+        },
+        "cellsShownDifferently": 0,
+        "differentFields": {
+          "text": 0,
+          "foreground": 91,
+          "background": 0,
+          "attributes": 0,
+          "link": 0
+        },
+        "same": false,
+        "sameExceptLinks": false,
+        "sameOnScreen": true,
+        "quiet": true,
+        "attempts": 1
+      },
+      "growAcknowledged": "120x36",
+      "rebuiltAfterGrow": {
+        "size": "120x36",
+        "sameSize": true,
+        "sameBuffer": true,
+        "sameCursor": true,
+        "sameModes": true,
+        "differentRows": 2,
+        "differentCells": 91,
+        "differentCellsExceptLinks": 91,
+        "differentColours": {
+          "foreground 33554432/6 -> 16777216/6": 73,
+          "foreground 33554432/6 -> 16777216/6 on a blank cell": 18
+        },
+        "cellsShownDifferently": 0,
+        "differentFields": {
+          "text": 0,
+          "foreground": 91,
+          "background": 0,
+          "attributes": 0,
+          "link": 0
+        },
+        "same": false,
+        "sameExceptLinks": false,
+        "sameOnScreen": true,
+        "quiet": true,
+        "attempts": 1
+      },
+      "runningAfterChecks": true,
+      "sameProcess": true,
+      "firstOutputMs": 32,
+      "outputBytes": 4204,
+      "alternateScreen": true,
+      "controller": true,
+      "stopMs": 41,
+      "finalStatus": "exited",
+      "leftoverProcesses": 0,
+      "filesWrittenInIsolatedConfiguration": 74,
+      "outcome": "same on screen, colours encoded differently"
+    },
+    {
+      "agent": "claude-code",
+      "command": "claude",
+      "resolved": "~\\.local\\bin\\claude.exe",
+      "available": true,
+      "isolatedConfiguration": true,
+      "worktree": {
+        "sessionInWorktree": true,
+        "removalWhileRunning": {
+          "allowed": false,
+          "blockers": [
+            "active_sessions"
+          ]
+        },
+        "afterStop": {
+          "allowed": true,
+          "blockers": [],
+          "removal": "succeeded",
+          "folderLeft": false
+        },
+        "projectFolderUnchanged": true
+      },
+      "status": "running",
+      "processTree": 1,
+      "memoryMiB": {
+        "agentProcesses": 185,
+        "agentBridgeDaemon": 21.6
+      },
+      "arrowKey": {
+        "quietBefore": true,
+        "applicationCursorKeys": false,
+        "screenChanged": true
+      },
+      "resizeAcknowledged": "100x30",
+      "rebuiltAfterShrink": {
+        "size": "100x30",
+        "sameSize": true,
+        "sameBuffer": true,
+        "sameCursor": true,
+        "sameModes": true,
+        "differentRows": 5,
+        "differentCells": 186,
+        "differentCellsExceptLinks": 186,
+        "differentColours": {
+          "foreground 0/-1 -> 50331648/14120791 on a blank cell": 64,
+          "foreground 50331648/5263440 -> 0/-1 on a blank cell": 1,
+          "foreground 0/-1 -> 50331648/16316658 on a blank cell": 121
+        },
+        "cellsShownDifferently": 0,
+        "differentFields": {
+          "text": 0,
+          "foreground": 186,
+          "background": 0,
+          "attributes": 0,
+          "link": 0
+        },
+        "same": false,
+        "sameExceptLinks": false,
+        "sameOnScreen": true,
+        "quiet": true,
+        "attempts": 1
+      },
+      "growAcknowledged": "120x36",
+      "rebuiltAfterGrow": {
+        "size": "120x36",
+        "sameSize": true,
+        "sameBuffer": true,
+        "sameCursor": true,
+        "sameModes": true,
+        "differentRows": 6,
+        "differentCells": 227,
+        "differentCellsExceptLinks": 227,
+        "differentColours": {
+          "foreground 0/-1 -> 50331648/14120791 on a blank cell": 64,
+          "foreground 50331648/5263440 -> 0/-1 on a blank cell": 2,
+          "foreground 0/-1 -> 50331648/16316658 on a blank cell": 161
+        },
+        "cellsShownDifferently": 0,
+        "differentFields": {
+          "text": 0,
+          "foreground": 227,
+          "background": 0,
+          "attributes": 0,
+          "link": 0
+        },
+        "same": false,
+        "sameExceptLinks": false,
+        "sameOnScreen": true,
+        "quiet": true,
+        "attempts": 1
+      },
+      "runningAfterChecks": true,
+      "sameProcess": true,
+      "firstOutputMs": 46,
+      "outputBytes": 12990,
+      "alternateScreen": false,
+      "controller": true,
+      "stopMs": 152,
+      "finalStatus": "exited",
+      "leftoverProcesses": 0,
+      "filesWrittenInIsolatedConfiguration": 3,
+      "outcome": "same on screen, colours encoded differently"
+    },
+    {
+      "agent": "opencode",
+      "command": "opencode",
+      "resolved": "~\\scoop\\shims\\opencode.exe",
+      "available": true,
+      "isolatedConfiguration": true,
+      "worktree": {
+        "sessionInWorktree": true,
+        "removalWhileRunning": {
+          "allowed": false,
+          "blockers": [
+            "active_sessions"
+          ]
+        },
+        "afterStop": {
+          "allowed": true,
+          "blockers": [],
+          "removal": "succeeded",
+          "folderLeft": false
+        },
+        "projectFolderUnchanged": true
+      },
+      "status": "running",
+      "processTree": 2,
+      "memoryMiB": {
+        "agentProcesses": 1006.8,
+        "agentBridgeDaemon": 21.8
+      },
+      "arrowKey": {
+        "quietBefore": true,
+        "applicationCursorKeys": false,
+        "screenChanged": false
+      },
+      "typedCharacter": {
+        "screenChanged": true,
+        "restoredByBackspace": true
+      },
+      "resizeAcknowledged": "100x30",
+      "rebuiltAfterShrink": {
+        "size": "100x30",
+        "sameSize": true,
+        "sameBuffer": true,
+        "sameCursor": true,
+        "sameModes": true,
+        "differentRows": 0,
+        "differentCells": 0,
+        "differentCellsExceptLinks": 0,
+        "differentColours": {},
+        "cellsShownDifferently": 0,
+        "differentFields": {
+          "text": 0,
+          "foreground": 0,
+          "background": 0,
+          "attributes": 0,
+          "link": 0
+        },
+        "same": true,
+        "sameExceptLinks": true,
+        "sameOnScreen": true,
+        "quiet": true,
+        "attempts": 1
+      },
+      "growAcknowledged": "120x36",
+      "rebuiltAfterGrow": {
+        "size": "120x36",
+        "sameSize": true,
+        "sameBuffer": true,
+        "sameCursor": true,
+        "sameModes": true,
+        "differentRows": 0,
+        "differentCells": 0,
+        "differentCellsExceptLinks": 0,
+        "differentColours": {},
+        "cellsShownDifferently": 0,
+        "differentFields": {
+          "text": 0,
+          "foreground": 0,
+          "background": 0,
+          "attributes": 0,
+          "link": 0
+        },
+        "same": true,
+        "sameExceptLinks": true,
+        "sameOnScreen": true,
+        "quiet": true,
+        "attempts": 1
+      },
+      "runningAfterChecks": true,
+      "sameProcess": true,
+      "firstOutputMs": 38,
+      "outputBytes": 36443,
+      "alternateScreen": true,
+      "controller": true,
+      "stopMs": 3016,
+      "finalStatus": "exited",
+      "leftoverProcesses": 0,
+      "filesWrittenInIsolatedConfiguration": 303,
+      "outcome": "ok"
+    },
+    {
+      "agent": "gemini-cli",
+      "command": "gemini",
+      "resolved": null,
+      "available": false,
+      "outcome": "not installed",
+      "detail": "`gemini` was not found in PATH"
+    }
+  ]
+}
