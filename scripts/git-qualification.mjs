@@ -759,9 +759,15 @@ async function manyBranchesTreesAndSessions() {
 
 // Reads, a diff, a new working tree and its removal through the API, in a
 // repository prepared with one configuration. Returns what went wrong.
+// Projects added by exerciseRepository, by label. They are not found again by
+// path: the daemon returns paths in their long form, and a temporary folder
+// can be given in its short form (RUNNER~1 on GitHub's Windows runners).
+const exercised = new Map();
+
 async function exerciseRepository(label, path, problems) {
   const project = await harness.api("POST", "/api/v1/projects", { path });
   const listed = await harness.api("GET", `/api/v1/projects/${project.id}/worktrees`);
+  exercised.set(label, { project, listed });
   const home = listed.worktrees.find((item) => item.main) ?? listed.worktrees[0];
   if (!home) {
     problems.push(
@@ -856,8 +862,7 @@ async function advancedConfigurations() {
     stdio: "pipe",
   });
   metrics.partialClone = await exerciseRepository("partial", partial, problems);
-  const project = (await harness.api("GET", "/api/v1/projects")).find((item) => same(item.path, partial));
-  const linked = await harness.api("GET", `/api/v1/projects/${project.id}/worktrees`);
+  const { listed: linked } = exercised.get("partial");
   const first = git(partial, ["rev-list", "--max-parents=0", "HEAD"]).trim();
   git(source, ["config", "uploadpack.allowFilter", "false"]);
   const before = git(partial, ["count-objects", "-v"]);
