@@ -543,6 +543,11 @@ export function RemoveWorktreeDialog({ worktree, onClose }: { worktree: Worktree
               Forget instead
             </Button>
           ) : null}
+          {check && !check.allowed ? (
+            <Button onClick={() => setAttempt((value) => value + 1)} disabled={checking}>
+              Check again
+            </Button>
+          ) : null}
           <Button onClick={onClose} disabled={busy}>
             Cancel
           </Button>
