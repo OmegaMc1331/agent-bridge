@@ -23,6 +23,15 @@ describe("project tree", () => {
     expect(tree.groups[0]?.sessions.map((item) => item.id)).toEqual(["a", "b"]);
   });
 
+  it("keeps a flat list until the working trees are known", () => {
+    const sessions = [session("a", { worktree_id: "w-home" }), session("b", { worktree_id: "w-api" })];
+    for (const unknown of [undefined, null]) {
+      const tree = groupByWorktree(sessions, unknown);
+      expect(tree.grouped).toBe(false);
+      expect(tree.groups.map((group) => group.sessions.map((item) => item.id))).toEqual([["a", "b"]]);
+    }
+  });
+
   it("groups sessions under their working tree, home first, and keeps removed ones", () => {
     const api = worktree({
       id: "w-api",

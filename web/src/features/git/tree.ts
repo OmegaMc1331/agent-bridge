@@ -14,7 +14,8 @@ export interface SessionTree {
 export const REMOVED_GROUP = "removed";
 
 export function groupByWorktree(sessions: Session[], list: WorktreeList | null | undefined): SessionTree {
-  const worktrees = list?.worktrees ?? [];
+  if (!list) return { grouped: false, groups: [{ key: "home", worktree: null, sessions }] };
+  const worktrees = list.worktrees;
   const home = worktrees.find((worktree) => worktree.home) ?? null;
   const known = new Map(worktrees.map((worktree) => [worktree.id, worktree]));
   const orphans = sessions.filter(
