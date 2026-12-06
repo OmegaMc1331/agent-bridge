@@ -15,12 +15,13 @@ use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::sync::Arc;
 use std::time::Duration;
 
+use axum::serve::{Listener, ListenerExt};
 use bridge_core::model::now_ms;
 use bridge_core::presets::builtin_profiles;
 use bridge_core::runtime::{RuntimeConfig, Supervisor};
 use bridge_git::{Git, GitVersion};
 use bridge_storage::Database;
-use tokio::net::TcpListener;
+use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{Notify, broadcast, watch};
 
 pub use discovery::DaemonInfo;
@@ -189,9 +190,11 @@ pub async fn serve(options: ServeOptions, ready: impl FnOnce(&Ready) + Send) -> 
     let mut servers = Vec::new();
     for listener in std::iter::once(listener).chain(listener_v6) {
         let mut closing = app.shutdown.subscribe();
-        let server = axum::serve(listener, router.clone()).with_graceful_shutdown(async move {
-            let _ = closing.wait_for(|closing| *closing).await;
-        });
+        let server = axum::serve(without_delay(listener), router.clone()).with_graceful_shutdown(
+            async move {
+                let _ = closing.wait_for(|closing| *closing).await;
+            },
+        );
         servers.push(tokio::spawn(server.into_future()));
     }
 
@@ -317,4 +320,27 @@ pub fn init_logging(
         .with(stderr_layer)
         .try_init()?;
     Ok(guard)
+}
+
+fn without_delay(listener: TcpListener) -> impl Listener<Io = TcpStream, Addr = SocketAddr> {
+    listener.tap_io(|stream| {
+        if let Err(error) = stream.set_nodelay(true) {
+            tracing::debug!(%error, "could not turn off delayed sending on a connection");
+        }
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn connections_send_small_writes_at_once() {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let mut listener = without_delay(listener);
+        let _client = TcpStream::connect(address).await.unwrap();
+        let (stream, _) = listener.accept().await;
+        assert!(stream.nodelay().unwrap());
+    }
 }

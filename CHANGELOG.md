@@ -26,6 +26,10 @@ Git Integration. Give each agent its own Git working tree and branch, see what e
 - Git reads run with optional locks off, so they never rewrite the index of a repository an agent is using, without the environment variables that redirect Git, and with external diff, `textconv` and `core.fsmonitor` disabled. Every Git process runs at a lower priority than terminals (below normal on Windows, niceness 10 or more on Linux and macOS). See [docs/security.md](docs/security.md#git).
 - The Runtime qualification workflow compares performance with v0.2.3, with and without an agent using Git, and the installer tests update from v0.2.3 and v0.2.2, check the migration at the first start, and check that v0.2.3 refuses an upgraded database without changing it.
 
+### Fixed
+
+- On Linux, a keystroke's echo or another small piece of terminal output could wait 40 ms for the browser to acknowledge the previous piece, because the daemon's connections delayed small writes; it showed in the 95th and 99th percentiles of keystroke latency of v0.2.3 and earlier. Connections now send at once (`TCP_NODELAY`).
+
 ### Known limitations
 
 - Agent Bridge does not watch every file of a working tree. A change made outside Agent Bridge by a program that prints nothing in one of its sessions appears within 30 seconds while the page is visible, when the window comes back to the foreground, or on Refresh.
