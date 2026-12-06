@@ -466,7 +466,20 @@ jobs:
               grep -E "^(PASS|FAIL) S-11" "measurements/s11-$build-$pair.log" || true
             done
           done
+          # A run over its limit still counts; a run that wrote no report did not measure.
+          missing=0
+          for pair in $(seq "$PAIRS"); do
+            for build in before after; do
+              if [ ! -f "measurements/s11-$build-$pair.json" ]; then
+                echo "::error::S-11 wrote no report for $build, pair $pair"
+                tail -n 5 "measurements/s11-$build-$pair.log"
+                missing=1
+              fi
+            done
+          done
+          exit "$missing"
       - name: S-11 with every Git process counted
+        if: ${{ !cancelled() }}
         run: |
           set +e -uo pipefail
           real_git="$(command -v git)"
@@ -489,6 +502,17 @@ jobs:
               grep -E "^(PASS|FAIL) S-11" "measurements/s11-counted-$build-$pair.log" || true
             done
           done
+          missing=0
+          for pair in 1 2 3; do
+            for build in before after; do
+              if [ ! -f "measurements/s11-counted-$build-$pair.json" ]; then
+                echo "::error::S-11 with counted Git processes wrote no report for $build, pair $pair"
+                tail -n 5 "measurements/s11-counted-$build-$pair.log"
+                missing=1
+              fi
+            done
+          done
+          exit "$missing"
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
