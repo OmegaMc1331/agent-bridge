@@ -70,6 +70,9 @@ impl Tracker {
 
     // One `terminal_idle` per silence, and one `terminal_resumed` when output
     // comes back, with the length of the silence measured on the monotonic clock.
+    // A silence noticed on the tick after it crossed the threshold is reported
+    // as the threshold; one noticed later, after the threshold was lowered, as
+    // measured.
     fn step(
         &self,
         key: RunKey,
@@ -81,7 +84,12 @@ impl Tracker {
         match silent.get(&key).copied() {
             None if activity.since_output >= threshold => {
                 silent.insert(key, Silence { output_at });
-                Some((EventKind::TerminalIdle, activity.since_output.as_secs()))
+                let reported = if activity.since_output < threshold + TICK * 2 {
+                    threshold
+                } else {
+                    activity.since_output
+                };
+                Some((EventKind::TerminalIdle, reported.as_secs()))
             }
             Some(previous) if output_at > previous.output_at => {
                 silent.remove(&key);
@@ -184,8 +192,9 @@ mod tests {
         let threshold = Duration::from_secs(300);
         assert_eq!(tracker.step(key, &at(100, 100), threshold), None);
         assert_eq!(
-            tracker.step(key, &at(400, 300), threshold),
-            Some((EventKind::TerminalIdle, 300))
+            tracker.step(key, &at(401, 301), threshold),
+            Some((EventKind::TerminalIdle, 300)),
+            "a silence seen on the next tick is the threshold"
         );
         assert_eq!(
             tracker.step(key, &at(500, 400), threshold),
@@ -197,6 +206,12 @@ mod tests {
             Some((EventKind::TerminalResumed, 419))
         );
         assert_eq!(tracker.step(key, &at(522, 3), threshold), None);
+        let lowered = (Uuid::new_v4(), 1);
+        assert_eq!(
+            tracker.step(lowered, &at(900, 600), threshold),
+            Some((EventKind::TerminalIdle, 600)),
+            "a silence longer than a newly lowered threshold is measured"
+        );
     }
 
     // SUP-27: the wall-clock times only label events. A clock moved forward

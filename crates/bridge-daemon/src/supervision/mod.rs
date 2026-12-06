@@ -7,7 +7,7 @@ mod resources;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock, Weak};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use bridge_core::model::{ProfileId, Session, SessionId, Worktree, WorktreeId, now_ms};
 use bridge_core::preferences::SupervisionPreferences;
@@ -32,6 +32,7 @@ pub use resources::run_sampler;
 const JOURNAL_CAPACITY: usize = 4096;
 const BATCH: usize = 256;
 const ESSENTIAL_WAIT: Duration = Duration::from_secs(5);
+const EARLY_UNREAD: Duration = Duration::from_secs(10);
 const TRIM_EVERY: Duration = Duration::from_secs(300);
 const TRIM_BATCH: i64 = 2000;
 const MAX_EVENTS: i64 = 50_000;
@@ -86,6 +87,7 @@ pub struct Supervision {
     profiles: Mutex<HashMap<SessionId, Option<ProfileId>>>,
     runs: Mutex<HashMap<RunKey, Execution>>,
     stop_reasons: Mutex<HashMap<RunKey, StopReason>>,
+    early_unread: Mutex<HashMap<SessionId, Instant>>,
     observed: Mutex<HashMap<WorktreeId, Observed>>,
     activity: activity::Tracker,
     resources: resources::Resources,
@@ -110,6 +112,7 @@ impl Supervision {
             profiles: Mutex::new(HashMap::new()),
             runs: Mutex::new(HashMap::new()),
             stop_reasons: Mutex::new(HashMap::new()),
+            early_unread: Mutex::new(HashMap::new()),
             observed: Mutex::new(HashMap::new()),
             activity: activity::Tracker::default(),
             resources: resources::Resources::default(),
@@ -299,12 +302,19 @@ impl Supervision {
             ))
             .await;
         }
+        let mut early_unread = false;
         let recorded = match outcome {
             Ok((pid, instance)) => {
                 execution.process_id = Some(pid);
-                self.runs
-                    .lock()
-                    .insert((session.id, instance), execution.clone());
+                {
+                    let mut runs = self.runs.lock();
+                    runs.insert((session.id, instance), execution.clone());
+                    early_unread = self
+                        .early_unread
+                        .lock()
+                        .remove(&session.id)
+                        .is_some_and(|at| at.elapsed() < EARLY_UNREAD);
+                }
                 event(
                     EventKind::SessionStarted,
                     subject,
@@ -331,6 +341,13 @@ impl Supervision {
             tracing::warn!(session = %session.id, %error, "could not record the run");
         }
         self.record(recorded).await;
+        if early_unread {
+            self.offer(event(
+                EventKind::TerminalUnread,
+                Subject::of_execution(&execution),
+                EventPayload::None,
+            ));
+        }
         if execution.state == ExecutionState::Running
             && let Some(worktree) = execution.worktree_id
         {
@@ -436,6 +453,7 @@ impl Supervision {
 
     pub fn forget_session(&self, session: SessionId) {
         self.profiles.lock().remove(&session);
+        self.early_unread.lock().remove(&session);
     }
 
     // Runs a previous daemon left marked as running ended unobserved.
@@ -457,8 +475,22 @@ impl Supervision {
         }
     }
 
+    // A program can print before its run is recorded; that unread output is
+    // reported when the run is.
     pub fn unread(&self, session: SessionId) {
-        if let Some(execution) = self.current_execution(session) {
+        let execution = {
+            let runs = self.runs.lock();
+            let current = runs
+                .iter()
+                .filter(|((id, _), _)| *id == session)
+                .max_by_key(|((_, instance), _)| *instance)
+                .map(|(_, execution)| execution.clone());
+            if current.is_none() {
+                self.early_unread.lock().insert(session, Instant::now());
+            }
+            current
+        };
+        if let Some(execution) = execution {
             self.offer(event(
                 EventKind::TerminalUnread,
                 Subject::of_execution(&execution),
