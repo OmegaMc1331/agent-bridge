@@ -118,3 +118,18 @@ Two Git behaviours to know:
 
 - `git worktree add` and `git checkout` run the repository's `post-checkout` hook, as they do in a terminal. Agent Bridge does not change `core.hooksPath`.
 - Git refuses repositories owned by another user unless they are listed in `safe.directory`; on exFAT, FAT32 and many network drives, files have no owner and every repository is refused. Agent Bridge reports `unsafe_repository` and never changes `safe.directory` for you.
+
+## Git configurations
+
+| Configuration | What happens |
+| --- | --- |
+| Git older than 2.36, or no Git | See [Requirements](#requirements). |
+| A repository Git considers unsafe (owned by another user, or on a file system without owners) | Refused by Git; shown as `unsafe_repository` until you add it to `safe.directory` yourself. |
+| A bare repository | It cannot be a project, since it has no working tree; the project is kept as a plain folder. Its linked working trees can be imported, and the bare entry of `git worktree list` is not shown. Reading such a list is tested; a bare repository end to end is not. |
+| Repository hooks | `post-checkout` runs when a working tree is created and when its branch is switched. |
+| `core.fsmonitor`, external diff programs, `textconv` | Never run by Agent Bridge, which shows the content Git stores. |
+| Filters from your Git configuration, such as Git LFS | Run by Git, as in a terminal, when it checks out or compares files. Not tested. |
+| A partial clone | Reads never fetch missing objects (`GIT_NO_LAZY_FETCH=1`), so a diff or commit that needs one fails with Git's message instead. Not tested. |
+| Submodules | Listed in the status as changed or not; a working tree that declares submodules is never removed by Agent Bridge. Their own working trees are not shown. |
+| Long paths on Windows, letter case, Unicode, links | Measured on each platform: see [platform-support.md](platform-support.md#git). Agent Bridge does not turn on `core.longpaths`. |
+| Not tested | SHA-256 repositories, sparse checkouts, `extensions.worktreeConfig`, repositories in WSL opened from Windows (`\\wsl$`), and Git builds other than Git for Windows on Windows. |

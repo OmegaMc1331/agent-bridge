@@ -209,6 +209,8 @@ needs Rust 1.94+, Node.js 24+ and a C compiler. [CONTRIBUTING.md](CONTRIBUTING.m
 - Git runs the repository's hooks when a working tree is created or switched, as it would in your terminal ([details](docs/security.md#git)).
 - On Windows, a working tree whose folder another program keeps open (a terminal or editor opened in it) cannot be removed completely: Git deletes its files and stops listing it, but the empty folder stays until that program closes; Agent Bridge says so and lets you forget it ([details](docs/worktrees.md#removing-a-managed-working-tree)).
 - On exFAT, FAT32 and some network drives, Git refuses repositories as owned by someone else until you add them to `safe.directory` yourself; Agent Bridge reports them as unsafe and never changes that setting.
+- On Windows, a working tree destination longer than about 260 characters fails in Git unless long paths are enabled in Windows and in Git; Agent Bridge does not enable them, and nothing is left behind ([details](docs/platform-support.md#git)).
+- A bare repository cannot be a project. Git LFS and other filters, partial clones, SHA-256 repositories, sparse checkouts and `extensions.worktreeConfig` have not been tested ([Git configurations](docs/git-integration.md#git-configurations)).
 - Sessions do not survive the daemon: after a crash or a reboot they are *interrupted* and must be restarted by hand.
 - Scrollback is limited to the number of lines chosen in the settings (5,000 by default, at most 25,000) and to about 8 MiB per session. It is not a complete record of a session: older lines are dropped.
 - A window keeps up to six hidden terminals ready; a tab hidden longer than that is rebuilt from the daemon when shown again, which takes a moment for a long scrollback.
