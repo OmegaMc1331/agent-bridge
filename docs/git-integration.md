@@ -105,9 +105,10 @@ Agent Bridge does not watch every file of a working tree. A file changed by a pr
 | References listed | 10,000 |
 | Commits listed per side of a comparison | 200 |
 | Git processes at once | 8 |
+| Priority of Git processes | below normal on Windows, niceness of at least 10 on Linux and macOS |
 | Time allowed | 15–60 s for reads, 10 minutes for `git worktree add` and `remove` |
 
-A slow or very large repository delays only its own panel: Git runs outside the daemon's terminal threads, with these limits, and terminals keep their speed (see [testing](testing.md#git-integration)).
+A slow or very large repository delays only its own panel: Git runs outside the daemon's terminal threads, with these limits and at a lower priority than the daemon and your agents, so when the processor is busy, terminals go first and Git reads wait (see [testing](testing.md#git-integration)).
 
 ## Security
 

@@ -292,6 +292,7 @@ version = "0.3.0"
 dependencies = [
  "bridge-pty",
  "dunce",
+ "libc",
  "serde",
  "tempfile",
  "thiserror 2.0.21",

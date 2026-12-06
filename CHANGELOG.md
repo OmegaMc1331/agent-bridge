@@ -23,7 +23,7 @@ Git Integration. Give each agent its own Git working tree and branch, see what e
 ### Changed
 
 - The database moves to schema 3 (repositories, working trees, Git operations, and the repository and working tree of projects and sessions), after a copy named `agent-bridge.db.schema-2.<time>.backup`. At every start, projects are linked to their repository and home working tree, and sessions to the working tree they ran in; nothing on disk changes.
-- Git reads run with optional locks off, so they never rewrite the index of a repository an agent is using, without the environment variables that redirect Git, and with external diff, `textconv` and `core.fsmonitor` disabled. See [docs/security.md](docs/security.md#git).
+- Git reads run with optional locks off, so they never rewrite the index of a repository an agent is using, without the environment variables that redirect Git, and with external diff, `textconv` and `core.fsmonitor` disabled. Every Git process runs at a lower priority than terminals (below normal on Windows, niceness 10 or more on Linux and macOS). See [docs/security.md](docs/security.md#git).
 - The Runtime qualification workflow compares performance with v0.2.3, and the installer tests update from v0.2.3 and v0.2.2, check the migration at the first start, and check that v0.2.3 refuses an upgraded database without changing it.
 
 ### Known limitations

@@ -11,6 +11,8 @@ use crate::GitError;
 
 const MAX_PROCESSES: usize = 8;
 const STDERR_LIMIT: usize = 64 * 1024;
+#[cfg(unix)]
+const NICENESS: libc::c_int = 10;
 
 const REDIRECTING_VARIABLES: &[&str] = &[
     "GIT_ALTERNATE_OBJECT_DIRECTORIES",
@@ -217,7 +219,16 @@ impl Git {
         #[cfg(windows)]
         {
             const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-            command.creation_flags(CREATE_NO_WINDOW);
+            const BELOW_NORMAL_PRIORITY_CLASS: u32 = 0x0000_4000;
+            command.creation_flags(CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS);
+        }
+        #[cfg(unix)]
+        unsafe {
+            command.pre_exec(|| {
+                let current = libc::getpriority(libc::PRIO_PROCESS, 0);
+                libc::setpriority(libc::PRIO_PROCESS, 0, current.max(NICENESS));
+                Ok(())
+            });
         }
         command
     }
@@ -275,6 +286,23 @@ mod tests {
         for name in ["GIT_SSH_COMMAND", "HOME", "PATH", "GIT_ASKPASS"] {
             assert!(!redirects_git(OsStr::new(name)), "{name}");
         }
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn git_runs_behind_the_terminals() {
+        let git = Git::locate().unwrap();
+        let output = git
+            .run(
+                None,
+                &["-c", "alias.niceness=!ps -o nice= -p $$", "niceness"],
+                Limits::read(Duration::from_secs(30), 1024),
+            )
+            .await
+            .unwrap();
+        assert!(output.success, "{}", output.stderr);
+        let niceness: i32 = output.text().trim().parse().unwrap();
+        assert!(niceness >= NICENESS, "{niceness}");
     }
 
     #[tokio::test]
