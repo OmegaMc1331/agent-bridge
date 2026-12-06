@@ -757,6 +757,139 @@ async function manyBranchesTreesAndSessions() {
   };
 }
 
+// Reads, a diff, a new working tree and its removal through the API, in a
+// repository prepared with one configuration. Returns what went wrong.
+async function exerciseRepository(label, path, problems) {
+  const project = await harness.api("POST", "/api/v1/projects", { path });
+  const listed = await harness.api("GET", `/api/v1/projects/${project.id}/worktrees`);
+  const home = listed.worktrees.find((item) => item.main) ?? listed.worktrees[0];
+  if (!home) {
+    problems.push(
+      `${label}: the project has no working tree (${listed.repository?.state ?? "no repository"})`,
+    );
+    return "not linked";
+  }
+  const status = await call("GET", `/api/v1/worktrees/${home.id}/status?refresh=true`);
+  if (status.status !== 200) problems.push(`${label}: status ${JSON.stringify(status.body)}`);
+  else if (status.body.entries.length !== 0)
+    problems.push(
+      `${label}: a clean checkout lists ${status.body.entries.map((entry) => entry.path).join(", ")}`,
+    );
+  const history = await call("GET", `/api/v1/worktrees/${home.id}/history?limit=10`);
+  if (history.status !== 200 || history.body.commits.length < 2)
+    problems.push(`${label}: history ${JSON.stringify(history.body).slice(0, 300)}`);
+  const branches = await call("GET", `/api/v1/repositories/${listed.repository.id}/branches`);
+  if (branches.status !== 200) problems.push(`${label}: branches ${JSON.stringify(branches.body)}`);
+  writeFileSync(join(path, "README.md"), "changed by the qualification\n");
+  const diff = await call("GET", `/api/v1/worktrees/${home.id}/diff?path=README.md`);
+  if (diff.status !== 200 || !diff.body.patch?.text.includes("+changed by the qualification"))
+    problems.push(`${label}: diff ${JSON.stringify(diff.body).slice(0, 300)}`);
+  git(path, ["checkout", "--quiet", "--", "README.md"]);
+  const created = await createWorktree(project, { mode: "new_branch", branch: `qualify/${label}` });
+  if (created.operation?.state !== "succeeded") {
+    problems.push(`${label}: creation ${JSON.stringify(created.refused ?? created.operation)}`);
+    return "creation failed";
+  }
+  const { worktree } = await worktreeById(project, created.operation.worktree_id);
+  const added = await call("GET", `/api/v1/worktrees/${worktree.id}/status?refresh=true`);
+  if (added.status !== 200 || added.body.entries.length !== 0)
+    problems.push(`${label}: new working tree status ${JSON.stringify(added.body).slice(0, 300)}`);
+  const removed = await removeWorktree(worktree);
+  if (removed.operation?.state !== "succeeded")
+    problems.push(`${label}: removal ${JSON.stringify(removed.check.blockers ?? removed.operation)}`);
+  return problems.some((problem) => problem.startsWith(`${label}:`)) ? "failed" : "ok";
+}
+
+function commitTwice(path, extra = () => {}) {
+  writeFileSync(join(path, "README.md"), "qualification\n");
+  mkdirSync(join(path, "src"), { recursive: true });
+  mkdirSync(join(path, "docs"), { recursive: true });
+  writeFileSync(join(path, "src", "main.txt"), "source\n");
+  writeFileSync(join(path, "docs", "guide.txt"), "documentation\n");
+  extra();
+  git(path, ["add", "."]);
+  git(path, ["commit", "--quiet", "-m", "Initial commit"]);
+  writeFileSync(join(path, "src", "main.txt"), "source, second version\n");
+  git(path, ["commit", "--quiet", "-am", "Second commit"]);
+}
+
+async function advancedConfigurations() {
+  const problems = [];
+  const metrics = {};
+  const base = join(harness.home, "configurations");
+  mkdirSync(base, { recursive: true });
+
+  const sha256 = join(base, "sha256");
+  mkdirSync(sha256);
+  git(sha256, ["init", "--quiet", "--object-format=sha256"]);
+  commitTwice(sha256);
+  metrics.sha256 = await exerciseRepository("sha256", sha256, problems);
+
+  const sparse = join(base, "sparse");
+  mkdirSync(sparse);
+  git(sparse, ["init", "--quiet"]);
+  commitTwice(sparse);
+  git(sparse, ["sparse-checkout", "set", "--cone", "src"]);
+  if (existsSync(join(sparse, "docs", "guide.txt"))) problems.push("sparse: the checkout kept docs/");
+  metrics.sparse = await exerciseRepository("sparse", sparse, problems);
+
+  const perWorktree = join(base, "worktree-config");
+  mkdirSync(perWorktree);
+  git(perWorktree, ["init", "--quiet"]);
+  commitTwice(perWorktree);
+  git(perWorktree, ["config", "extensions.worktreeConfig", "true"]);
+  git(perWorktree, ["config", "--worktree", "core.bare", "false"]);
+  metrics.worktreeConfig = await exerciseRepository("worktree-config", perWorktree, problems);
+
+  // A partial clone of a local repository: reads must not fetch, so a diff of
+  // a blob that was never downloaded fails instead of reaching the source.
+  const source = join(base, "partial-source");
+  mkdirSync(source);
+  git(source, ["init", "--quiet"]);
+  commitTwice(source, () => writeFileSync(join(source, "docs", "old.txt"), "only in history\n"));
+  git(source, ["rm", "--quiet", "docs/old.txt"]);
+  git(source, ["commit", "--quiet", "-m", "Remove old.txt"]);
+  git(source, ["config", "uploadpack.allowFilter", "true"]);
+  const partial = join(base, "partial");
+  const url = `file://${source.replaceAll("\\", "/").replace(/^([A-Za-z]):/, "/$1:")}`;
+  execFileSync("git", [...identity, "clone", "--quiet", "--filter=blob:none", url, partial], {
+    stdio: "pipe",
+  });
+  metrics.partialClone = await exerciseRepository("partial", partial, problems);
+  const project = (await harness.api("GET", "/api/v1/projects")).find((item) => same(item.path, partial));
+  const linked = await harness.api("GET", `/api/v1/projects/${project.id}/worktrees`);
+  const first = git(partial, ["rev-list", "--max-parents=0", "HEAD"]).trim();
+  git(source, ["config", "uploadpack.allowFilter", "false"]);
+  const before = git(partial, ["count-objects", "-v"]);
+  const old = await call("GET", `/api/v1/repositories/${linked.repository.id}/commits/${first}`);
+  const after = git(partial, ["count-objects", "-v"]);
+  metrics.partialOldCommit = old.status;
+  if (before !== after) problems.push("partial: reading an old commit downloaded objects");
+
+  const lfsVersion = spawnSync("git", ["lfs", "version"], { encoding: "utf8" });
+  if (lfsVersion.status !== 0) {
+    metrics.lfs = "git-lfs not installed";
+  } else {
+    metrics.lfsVersion = lfsVersion.stdout.trim().split(" ")[0];
+    const lfs = join(base, "lfs");
+    mkdirSync(lfs);
+    git(lfs, ["init", "--quiet"]);
+    git(lfs, ["lfs", "install", "--local"]);
+    git(lfs, ["lfs", "track", "*.bin"]);
+    commitTwice(lfs, () => writeFileSync(join(lfs, "src", "data.bin"), Buffer.alloc(4096, 7)));
+    const pointer = git(lfs, ["show", "HEAD:src/data.bin"]);
+    if (!pointer.startsWith("version https://git-lfs"))
+      problems.push("lfs: the file was not stored as a pointer");
+    metrics.lfs = await exerciseRepository("lfs", lfs, problems);
+  }
+  return {
+    id: "Q-08",
+    name: "SHA-256, sparse checkout, extensions.worktreeConfig, partial clone and Git LFS repositories",
+    problems,
+    metrics,
+  };
+}
+
 const SCENARIOS = [
   pathsWithSpacesAndUnicode,
   longPath,
@@ -765,6 +898,7 @@ const SCENARIOS = [
   largeRepository,
   readOnlyParent,
   manyBranchesTreesAndSessions,
+  advancedConfigurations,
 ];
 
 async function main() {
