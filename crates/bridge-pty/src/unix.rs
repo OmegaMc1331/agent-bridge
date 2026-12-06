@@ -6,6 +6,7 @@ use std::sync::{Mutex, PoisonError};
 
 use portable_pty::{Child, CommandBuilder, MasterPty, native_pty_system};
 
+use crate::usage::{self, ProcessKey, ProcessTable, TreeUsage, UsageError};
 use crate::{ExitStatus, PlatformParts, PtySize, READ_CHUNK_SIZE, SpawnError, SpawnSpec};
 
 pub(crate) fn spawn(spec: &SpawnSpec) -> Result<PlatformParts, SpawnError> {
@@ -51,6 +52,7 @@ pub(crate) fn spawn(spec: &SpawnSpec) -> Result<PlatformParts, SpawnError> {
     Ok(PlatformParts {
         pid,
         control: Control {
+            root: usage::identify(pid),
             session_id: pid,
             master: Mutex::new(Some(pair.master)),
             wake: File::from(wake_write),
@@ -107,6 +109,7 @@ fn wake_pipe() -> io::Result<(OwnedFd, OwnedFd)> {
 }
 
 pub(crate) struct Control {
+    root: Option<ProcessKey>,
     session_id: u32,
     master: Mutex<Option<Box<dyn MasterPty + Send>>>,
     wake: File,
@@ -114,6 +117,14 @@ pub(crate) struct Control {
 }
 
 impl Control {
+    pub(crate) fn root(&self) -> Option<ProcessKey> {
+        self.root
+    }
+
+    pub(crate) fn usage(&self, table: &ProcessTable) -> Result<TreeUsage, UsageError> {
+        table.tree(self.root.ok_or(UsageError::Ended)?)
+    }
+
     pub(crate) fn resize(&self, size: PtySize) -> io::Result<()> {
         let master = self.master.lock().unwrap_or_else(PoisonError::into_inner);
         match master.as_ref() {

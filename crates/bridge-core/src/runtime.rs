@@ -7,6 +7,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use bridge_pty::{ExitStatus, PtyControl, SpawnError, SpawnSpec};
+pub use bridge_pty::{ProcessTable, TreeUsage, UsageError};
 use parking_lot::Mutex;
 use serde::Serialize;
 use tokio::sync::{mpsc, watch};
@@ -188,8 +189,28 @@ pub struct SessionRuntime {
     announced_unread: Arc<AtomicBool>,
     input: Mutex<Option<mpsc::Sender<Vec<u8>>>>,
     last_output: AtomicI64,
+    origin: Instant,
+    output_at: AtomicU64,
+    printed: AtomicBool,
+    last_input: AtomicI64,
+    input_at: AtomicU64,
     counters: Counters,
 }
+
+// Wall-clock times are for display and records; the monotonic offsets from
+// `origin` are what durations and silence thresholds are measured with, so a
+// change of the system clock does not move them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Activity {
+    pub started_at: i64,
+    pub last_output_at: Option<i64>,
+    pub since_output: Duration,
+    pub last_input_at: Option<i64>,
+    pub since_input: Option<Duration>,
+    pub running_for: Duration,
+}
+
+const NEVER: u64 = u64::MAX;
 
 impl SessionRuntime {
     fn start(
@@ -224,6 +245,11 @@ impl SessionRuntime {
             announced_unread: Arc::new(AtomicBool::new(false)),
             input: Mutex::new(Some(input_tx)),
             last_output: AtomicI64::new(now_ms()),
+            origin: Instant::now(),
+            output_at: AtomicU64::new(0),
+            printed: AtomicBool::new(false),
+            last_input: AtomicI64::new(0),
+            input_at: AtomicU64::new(NEVER),
             counters: Counters::default(),
         });
         let label = id.simple().to_string();
@@ -275,6 +301,12 @@ impl SessionRuntime {
 
     pub fn id(&self) -> SessionId {
         self.id
+    }
+
+    // CPU time and resident memory of the processes the terminal's program
+    // started; see `bridge_pty::usage` for how each platform finds them.
+    pub fn usage(&self, table: &ProcessTable) -> Result<TreeUsage, UsageError> {
+        self.control.usage(table)
     }
 
     pub fn instance(&self) -> u64 {
@@ -557,7 +589,30 @@ impl SessionRuntime {
             return Err(InputError::NotController);
         }
         let sender = self.input.lock().clone().ok_or(InputError::Closed)?;
-        sender.send(bytes).await.map_err(|_| InputError::Closed)
+        sender.send(bytes).await.map_err(|_| InputError::Closed)?;
+        self.last_input.store(now_ms(), Ordering::Relaxed);
+        self.input_at.store(self.elapsed_ms(), Ordering::Relaxed);
+        Ok(())
+    }
+
+    fn elapsed_ms(&self) -> u64 {
+        u64::try_from(self.origin.elapsed().as_millis()).unwrap_or(NEVER - 1)
+    }
+
+    pub fn activity(&self) -> Activity {
+        let now = self.elapsed_ms();
+        let output_at = self.output_at.load(Ordering::Relaxed);
+        let input_at = self.input_at.load(Ordering::Relaxed);
+        let printed = self.printed.load(Ordering::Relaxed);
+        Activity {
+            started_at: self.started_at,
+            last_output_at: printed.then(|| self.last_output.load(Ordering::Relaxed)),
+            since_output: Duration::from_millis(now.saturating_sub(output_at)),
+            last_input_at: (input_at != NEVER).then(|| self.last_input.load(Ordering::Relaxed)),
+            since_input: (input_at != NEVER)
+                .then(|| Duration::from_millis(now.saturating_sub(input_at))),
+            running_for: Duration::from_millis(now),
+        }
     }
 
     fn resize(&self, id: ClientId, size: TerminalSize) -> Result<TerminalSize, InputError> {
@@ -644,6 +699,8 @@ impl SessionRuntime {
             tracing::debug!(session = %self.id, offset = end, "output unread");
         }
         self.last_output.store(now_ms(), Ordering::Relaxed);
+        self.output_at.store(self.elapsed_ms(), Ordering::Relaxed);
+        self.printed.store(true, Ordering::Relaxed);
         self.output.send_replace(end);
         if !replies.is_empty()
             && let Some(input) = self.input.lock().as_ref()

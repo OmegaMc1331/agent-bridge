@@ -23,6 +23,7 @@ use windows_sys::Win32::System::Threading::{
     UpdateProcThreadAttribute, WaitForSingleObject,
 };
 
+use crate::usage::{ProcessKey, ProcessTable, TreeUsage, UsageError};
 use crate::{ExitStatus, PlatformParts, PtySize, READ_CHUNK_SIZE, SpawnError, SpawnSpec};
 use conpty::PseudoConsole;
 use job::Job;
@@ -67,6 +68,7 @@ pub(crate) fn spawn(spec: &SpawnSpec) -> Result<PlatformParts, SpawnError> {
     Ok(PlatformParts {
         pid: created.pid,
         control: Control {
+            root: job::creation_key(process.as_raw_handle(), created.pid),
             console,
             job,
             process: Arc::clone(&process),
@@ -204,6 +206,7 @@ fn create_pipe() -> io::Result<(OwnedHandle, OwnedHandle)> {
 }
 
 pub(crate) struct Control {
+    root: Option<ProcessKey>,
     console: PseudoConsole,
     job: Option<Job>,
     process: Arc<OwnedHandle>,
@@ -211,6 +214,15 @@ pub(crate) struct Control {
 }
 
 impl Control {
+    pub(crate) fn root(&self) -> Option<ProcessKey> {
+        self.root
+    }
+
+    pub(crate) fn usage(&self, _table: &ProcessTable) -> Result<TreeUsage, UsageError> {
+        let job = self.job.as_ref().ok_or(UsageError::Unsupported)?;
+        Ok(job.usage()?)
+    }
+
     pub(crate) fn resize(&self, size: PtySize) -> io::Result<()> {
         self.console.resize(size)
     }

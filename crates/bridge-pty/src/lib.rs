@@ -1,6 +1,7 @@
 mod resolve;
 #[cfg(unix)]
 mod unix;
+pub mod usage;
 #[cfg(windows)]
 mod windows;
 
@@ -9,6 +10,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 pub use resolve::{ProgramKind, ResolveError, ResolvedProgram, resolve_program};
+pub use usage::{ProcessKey, ProcessTable, ProcessUsage, TreeUsage, UsageError};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PtySize {
@@ -163,6 +165,14 @@ impl PtyControl {
 
     pub fn close(&self) {
         self.inner.close();
+    }
+
+    pub fn root(&self) -> Option<ProcessKey> {
+        self.inner.root()
+    }
+
+    pub fn usage(&self, table: &ProcessTable) -> Result<TreeUsage, UsageError> {
+        self.inner.usage(table)
     }
 }
 
