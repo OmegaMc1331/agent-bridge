@@ -2,9 +2,11 @@ import type { AppNotification, ServerEvent } from "../../api/types";
 import { useApp } from "../../stores/app";
 import { useSupervision } from "../../stores/supervision";
 import { claimDesktopNotifications, showDesktop } from "./desktop";
+import { anyTabInView, startPresence } from "./presence";
 import { openFromNotification } from "./NotificationCenter";
 
 export function startSupervision(): void {
+  startPresence();
   claimDesktopNotifications();
   void useSupervision.getState().loadNotifications();
 }
@@ -16,8 +18,8 @@ const announced = new Set<string>();
 const ANNOUNCED_KEPT = 500;
 
 // Every tab receives each notification once from the daemon. A toast shows it
-// in a tab that is in view; a desktop notification, from one tab only, when
-// none is.
+// in every visible tab; a desktop notification, from one tab only, when no tab
+// is in view as far as the tabs have told each other.
 export function notificationArrived(notification: AppNotification): void {
   useSupervision.getState().notificationCreated(notification);
   if (announced.has(notification.id) || notification.read_at !== null) return;
@@ -26,10 +28,9 @@ export function notificationArrived(notification: AppNotification): void {
     const oldest = announced.values().next().value;
     if (oldest !== undefined) announced.delete(oldest);
   }
-  const inView = document.visibilityState === "visible" && document.hasFocus();
   const shown = showDesktop(notification, {
     enabled: useApp.getState().preferences.supervision.desktop_notifications,
-    pageVisible: inView,
+    anyTabInView: anyTabInView(),
     onOpen: openFromNotification,
   });
   if (!shown && document.visibilityState === "visible") {

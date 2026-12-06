@@ -723,6 +723,130 @@ test("desktop notifications follow the browser's permission", async ({
   if (real !== browser) await real.close();
 });
 
+// EXT-14: several tabs show at most one desktop notification, and none while
+// any of them is in view; every visible tab shows its toast.
+test("tabs agree on where a notification appears", async ({ browserName, playwright }) => {
+  test.skip(browserName !== "chromium", "Playwright grants notifications in Chromium only");
+  test.setTimeout(120_000);
+  const signedIn = await context.storageState();
+  const real = await playwright.chromium.launch({
+    channel: process.env.PLAYWRIGHT_CHANNEL || "chromium",
+  });
+  const shared = await real.newContext({
+    viewport: { width: 1280, height: 800 },
+    storageState: signedIn,
+    permissions: ["notifications"],
+  });
+  await shared.addInitScript(() => {
+    let inView = true;
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      get: () => (inView ? "visible" : "hidden"),
+    });
+    Object.defineProperty(document, "hidden", { configurable: true, get: () => !inView });
+    document.hasFocus = () => inView;
+    const Real = window.Notification;
+    const shown: string[] = [];
+    class Recorded extends Real {
+      constructor(title: string, options?: NotificationOptions) {
+        super(title, options);
+        shown.push(options?.body ?? title);
+      }
+    }
+    Object.defineProperty(Recorded, "permission", { get: () => Real.permission });
+    window.Notification = Recorded;
+    Object.assign(window, {
+      agentBridgeShown: shown,
+      agentBridgeView(value: boolean) {
+        inView = value;
+        document.dispatchEvent(new Event("visibilitychange"));
+        window.dispatchEvent(new Event(value ? "focus" : "blur"));
+      },
+    });
+  });
+  async function open() {
+    const page = watch(await shared.newPage());
+    await page.goto(state().url);
+    await expect(page.getByRole("complementary", { name: "Projects" })).toBeVisible();
+    return page;
+  }
+  const view = (page: Page, inView: boolean) =>
+    page.evaluate(
+      (value) => (window as unknown as { agentBridgeView: (v: boolean) => void }).agentBridgeView(value),
+      inView,
+    );
+  const desktop = (page: Page) =>
+    page.evaluate(() => (window as unknown as { agentBridgeShown: string[] }).agentBridgeShown);
+  const toast = (page: Page, text: string) => page.getByRole("status").filter({ hasText: text });
+  const failing = `tabs-${browserName}`;
+  await api(token, "POST", "/api/v1/agents", {
+    id: failing,
+    name: "Failing fixture",
+    command: state().fixture,
+    args: ["exit", "0"],
+    env: {},
+  });
+  const sessions: Session[] = [];
+  async function exitWith(code: number): Promise<string> {
+    await api(token, "PUT", `/api/v1/agents/${failing}`, {
+      name: "Failing fixture",
+      command: state().fixture,
+      args: ["exit", String(code)],
+      env: {},
+    });
+    sessions.push(
+      await api<Session>(token, "POST", "/api/v1/sessions", {
+        project_id: project.id,
+        profile_id: failing,
+        name: `tabs check ${code}`,
+        cols: 80,
+        rows: 24,
+      }),
+    );
+    return `Process exited with code ${code}`;
+  }
+  await api(token, "PATCH", "/api/v1/preferences", { supervision: { desktop_notifications: true } });
+  const leader = await open();
+  const follower = await open();
+
+  await test.step("a hidden tab shows nothing on the desktop while another tab is in view", async () => {
+    await view(leader, false);
+    await view(follower, true);
+    await follower.waitForTimeout(500);
+    const body = await exitWith(11);
+    await expect(toast(follower, body)).toBeVisible();
+    await follower.waitForTimeout(1_000);
+    expect(await desktop(leader)).not.toContain(body);
+    expect(await desktop(follower)).not.toContain(body);
+    await expect(toast(leader, body)).toHaveCount(0);
+  });
+
+  await test.step("with every tab out of view, one tab shows it once", async () => {
+    await view(follower, false);
+    await leader.waitForTimeout(500);
+    const body = await exitWith(12);
+    await expect.poll(async () => (await desktop(leader)).filter((text) => text === body).length).toBe(1);
+    await leader.waitForTimeout(1_000);
+    expect((await desktop(leader)).filter((text) => text === body)).toHaveLength(1);
+    expect(await desktop(follower)).not.toContain(body);
+  });
+
+  await test.step("when that tab closes, another one takes over", async () => {
+    await leader.close();
+    await follower.waitForTimeout(500);
+    const body = await exitWith(13);
+    await expect.poll(async () => (await desktop(follower)).filter((text) => text === body).length).toBe(1);
+  });
+
+  for (const session of sessions) {
+    await api(token, "DELETE", `/api/v1/sessions/${session.id}`).catch(() => undefined);
+  }
+  await api(token, "DELETE", `/api/v1/agents/${failing}`).catch(() => undefined);
+  await api(token, "PATCH", "/api/v1/preferences", { supervision: { desktop_notifications: false } });
+  await shared.close();
+  await real.close();
+});
+
 test("the supervision pages logged no errors", () => {
   expect(pageErrors).toEqual([]);
 });

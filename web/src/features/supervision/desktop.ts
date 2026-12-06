@@ -50,18 +50,19 @@ export function resetForTests(): void {
 
 export interface DesktopOptions {
   enabled: boolean;
-  pageVisible: boolean;
+  // Whether a tab of Agent Bridge, this one or another, is in view.
+  anyTabInView: boolean;
   onOpen: (notification: AppNotification) => void;
 }
 
 // A desktop notification is shown only when the user asked for them, the
-// browser allows them, the rule asked for one and this page is not in view;
-// otherwise the notification center and a toast are enough.
+// browser allows them, the rule asked for one and no tab of Agent Bridge is in
+// view; otherwise the notification center and a toast are enough.
 export function shouldShowDesktop(notification: AppNotification, options: DesktopOptions): boolean {
   return (
     options.enabled &&
     notification.desktop &&
-    !options.pageVisible &&
+    !options.anyTabInView &&
     permission() === "granted" &&
     isDesktopLeader()
   );

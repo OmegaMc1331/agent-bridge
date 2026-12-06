@@ -41,7 +41,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const hidden = { enabled: true, pageVisible: false, onOpen: () => undefined };
+const hidden = { enabled: true, anyTabInView: false, onOpen: () => undefined };
 
 describe("desktop notification permission", () => {
   it("is unsupported without the API or outside a secure context", () => {
@@ -75,7 +75,7 @@ describe("showing a desktop notification", () => {
     const item = notification("n-1");
     expect(shouldShowDesktop(item, hidden)).toBe(true);
     expect(shouldShowDesktop(item, { ...hidden, enabled: false })).toBe(false);
-    expect(shouldShowDesktop(item, { ...hidden, pageVisible: true })).toBe(false);
+    expect(shouldShowDesktop(item, { ...hidden, anyTabInView: true })).toBe(false);
     expect(shouldShowDesktop({ ...item, desktop: false }, hidden)).toBe(false);
     install("denied");
     expect(shouldShowDesktop(item, hidden)).toBe(false);
