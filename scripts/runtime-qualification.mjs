@@ -1318,6 +1318,35 @@ async function supervisedOutput() {
   }
 }
 
+// The first session of a daemon makes the system load what it then keeps for
+// the life of the process: on Windows, the pseudo-console, sockets and job
+// objects take tens of handles. One session started, watched, read through
+// supervision and Git, then deleted, keeps that out of the comparison, so the
+// check measures what the scenarios leave behind, not the first use.
+async function warmUp() {
+  const opened = [];
+  const clients = [];
+  const problems = [];
+  try {
+    const session = await start("ascii", 1000, opened);
+    const main = await new TerminalClient(session.id).open();
+    clients.push(main);
+    await begin(main, "ascii");
+    await main.waitFor("ascii DONE 1000", budget(1000));
+    await api("GET", "/api/v1/supervision");
+    await api("GET", `/api/v1/supervision/sessions/${session.id}/metrics?range=5m`);
+    await api("GET", "/api/v1/supervision/events?limit=50");
+    const listed = await api("GET", `/api/v1/projects/${project.id}/worktrees`);
+    await api("GET", `/api/v1/worktrees/${listed.worktrees[0].id}/status?refresh=true`);
+    main.close();
+  } catch (error) {
+    problems.push(String(error.message ?? error));
+  } finally {
+    await finish(opened, clients, problems);
+  }
+  if (problems.length > 0) throw new Error(`warming the daemon up failed: ${problems.join("; ")}`);
+}
+
 const RUNNERS = {
   "S-01": singleBurst,
   "S-02": concurrentBursts,
@@ -1341,6 +1370,9 @@ async function main() {
   token = await harness.browserToken();
   project = await api("POST", "/api/v1/projects", { path: harness.gitRepository() });
   await sleep(1000);
+  const cold = processSample(daemonPid, { handles: true });
+  await warmUp();
+  await sleep(SETTLED_MS);
   const baseline = processSample(daemonPid, { handles: true });
   const results = [];
   const record = (result) => {
@@ -1365,6 +1397,7 @@ async function main() {
   await sleep(SETTLED_MS);
   const end = processSample(daemonPid, { handles: true });
   const resources = {
+    handlesCold: cold.handles,
     handlesBefore: baseline.handles,
     handlesAfter: end.handles,
     rssBeforeMiB: mib(baseline.rss),
@@ -1375,19 +1408,19 @@ async function main() {
   const resourceProblems = [];
   if (resources.leftoverAgents > 0)
     resourceProblems.push(`${resources.leftoverAgents} agent processes outlived their sessions`);
-  // The first sessions warm the daemon up (on Windows by tens of handles); once cycles have run,
-  // the end is compared with the level they settled at instead of the cold start.
+  // The baseline is taken after one session warmed the daemon up (see warmUp); once cycles have
+  // run, the end is compared with the level they settled at instead.
   const settled = cycles?.settledHandles ?? null;
   resources.handlesSettled = settled;
   const reference = settled ?? baseline.handles;
   const allowance = settled === null ? 32 : CYCLE_HANDLE_SLACK;
   if (reference !== null && end.handles !== null && end.handles - reference > allowance) {
     resourceProblems.push(
-      `the daemon holds ${end.handles - reference} more handles than ${settled === null ? "before the scenarios" : "after the first round of session cycles"}`,
+      `the daemon holds ${end.handles - reference} more handles than ${settled === null ? "after warming up, before the scenarios" : "after the first round of session cycles"}`,
     );
   }
   console.log(
-    `${resourceProblems.length === 0 ? "PASS" : "FAIL"} resources | handles ${resources.handlesBefore} -> ${resources.handlesAfter}${settled === null ? "" : ` (${settled} after the first cycle round)`}, RSS ${resources.rssBeforeMiB} -> ${resources.rssAfterMiB} MiB, ${resources.leftoverAgents} leftover agents`,
+    `${resourceProblems.length === 0 ? "PASS" : "FAIL"} resources | handles ${resources.handlesCold} cold, ${resources.handlesBefore} -> ${resources.handlesAfter}${settled === null ? "" : ` (${settled} after the first cycle round)`}, RSS ${resources.rssBeforeMiB} -> ${resources.rssAfterMiB} MiB, ${resources.leftoverAgents} leftover agents`,
   );
   for (const problem of resourceProblems) console.log(`     ${problem}`);
   return {
