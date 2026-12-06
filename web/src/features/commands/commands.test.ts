@@ -100,6 +100,24 @@ describe("commands", () => {
     expect(conflicts(bindingsFor({}, list)).size).toBe(0);
   });
 
+  it("give supervision shortcuts that no browser keeps", () => {
+    const list = commands().filter((command) => command.category === "Supervision" && command.shortcut);
+    expect(list.map((command) => command.id)).toEqual(["supervision.show", "supervision.activity"]);
+    for (const command of list) {
+      expect(bindingProblem(command.shortcut ?? "", false), command.id).toBeNull();
+      expect(bindingProblem(command.shortcut ?? "", true), command.id).toBeNull();
+    }
+    expect(bindingProblem("Mod+Alt+U", true)?.kind).toBe("browser");
+    expect(bindingProblem("Mod+Alt+U", false)).toBeNull();
+  });
+
+  it("recognise reserved combinations whatever the modifier order", () => {
+    expect(bindingProblem("Meta+Alt+I", true)?.kind).toBe("browser");
+    expect(bindingProblem("Alt+Meta+I", true)?.kind).toBe("browser");
+    expect(bindingProblem("Mod+Shift+N", true)?.kind).toBe("browser");
+    expect(bindingProblem("Mod+Shift+P", true)?.kind).toBe("browser");
+  });
+
   it("follow overrides and report conflicts", () => {
     const bindings = bindingsFor({ "group.split-right": "", "tab.close": "Mod+Alt+N" });
     expect(bindings.has("group.split-right")).toBe(false);

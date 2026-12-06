@@ -104,9 +104,12 @@ export function formatBinding(binding: string, mac = IS_MAC): string {
     .join("+");
 }
 
-const TERMINAL_COPY_PASTE = new Set(["Ctrl+Shift+C", "Ctrl+Shift+V", "Meta+C", "Meta+V"]);
+// Written as people write them; compared in canonical modifier order.
+const combinations = (list: string[]) => new Set(list.map((binding) => canonical(binding, false)));
 
-const BROWSER_RESERVED = new Set([
+const TERMINAL_COPY_PASTE = combinations(["Ctrl+Shift+C", "Ctrl+Shift+V", "Meta+C", "Meta+V"]);
+
+const BROWSER_RESERVED = combinations([
   "Ctrl+T",
   "Ctrl+W",
   "Ctrl+N",
@@ -130,10 +133,15 @@ const BROWSER_RESERVED = new Set([
   "Meta+Shift+N",
   "Meta+Shift+T",
   "Meta+Alt+I",
+  "Meta+Alt+J",
+  "Meta+Alt+C",
+  "Meta+Alt+U",
+  "Meta+Alt+B",
+  "Meta+Alt+L",
   "Alt+F4",
 ]);
 
-const FIREFOX_RESERVED = new Set(["Ctrl+Shift+P", "Meta+Shift+P"]);
+const FIREFOX_RESERVED = combinations(["Ctrl+Shift+P", "Meta+Shift+P"]);
 
 export type BindingProblem =
   { kind: "terminal"; message: string } | { kind: "browser"; message: string } | null;
