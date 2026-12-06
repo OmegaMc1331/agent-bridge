@@ -851,6 +851,41 @@ fn sup26_supervision_requires_an_authenticated_client() {
         let (status, _) = daemon.call(method, &path, Some("not-a-token"), None);
         assert_eq!(status, 401, "{method} {path} with a wrong token");
     }
+    // With the right token, a page of another site, or a name that resolves
+    // to this computer by DNS rebinding, is still refused.
+    let agent = daemon.agent();
+    for (header, value) in [
+        ("Origin", "http://attacker.example".to_owned()),
+        ("Host", format!("attacker.example:{}", daemon.info.port)),
+    ] {
+        for path in [
+            "/api/v1/supervision/events/export?format=json",
+            "/api/v1/notifications",
+        ] {
+            let response = agent
+                .get(&daemon.url(path))
+                .header("Authorization", format!("Bearer {}", daemon.info.token))
+                .header(header, value.as_str())
+                .call()
+                .expect("response");
+            assert_eq!(
+                response.status().as_u16(),
+                403,
+                "{path} with {header} {value}"
+            );
+        }
+        let response = agent
+            .post(&daemon.url("/api/v1/notifications/read"))
+            .header("Authorization", format!("Bearer {}", daemon.info.token))
+            .header(header, value.as_str())
+            .send_empty()
+            .expect("response");
+        assert_eq!(
+            response.status().as_u16(),
+            403,
+            "marking read with {header} {value}"
+        );
+    }
 }
 
 #[test]

@@ -1207,6 +1207,32 @@ async fn sup17_retention_removes_the_oldest_records_and_nothing_else() {
             .await
             .unwrap();
     }
+    // The oldest run is still going: it is never removed, whatever its age.
+    database
+        .insert_execution(&Execution {
+            id: Uuid::new_v4(),
+            session_id: session.id,
+            number: 0,
+            session_name: session.name.clone(),
+            project_id: Some(project.id),
+            repository_id: None,
+            worktree_id: None,
+            worktree_path: None,
+            branch: None,
+            profile_id: Some(profile.id.clone()),
+            profile_name: profile.name.clone(),
+            program: "retained".into(),
+            process_id: Some(4242),
+            state: ExecutionState::Running,
+            stop_reason: None,
+            exit_code: None,
+            exit_signal: None,
+            error: None,
+            started_at: now - 60 * day,
+            ended_at: None,
+        })
+        .await
+        .unwrap();
 
     let mut total = 0;
     loop {
@@ -1243,7 +1269,8 @@ async fn sup17_retention_removes_the_oldest_records_and_nothing_else() {
     let runs = database.session_executions(session.id, 10).await.unwrap();
     assert_eq!(
         runs.iter().map(|run| run.number).collect::<Vec<_>>(),
-        vec![4, 3]
+        vec![4, 3, 0],
+        "the two newest finished runs and the run still going"
     );
     assert!(
         database.get_session(session.id).await.unwrap().is_some(),
