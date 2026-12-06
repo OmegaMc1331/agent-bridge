@@ -1,0 +1,412 @@
+{
+  "machine": {
+    "os": "Windows_NT 10.0.26300",
+    "arch": "x64"
+  },
+  "version": "0.4.0",
+  "git": "git version 2.55.0.windows.5",
+  "worktrees": true,
+  "isolated": true,
+  "supervision": true,
+  "daemonIdleMiB": 19.4,
+  "results": [
+    {
+      "agent": "codex",
+      "command": "codex",
+      "resolved": "~\\AppData\\Local\\Programs\\OpenAI\\Codex\\bin\\codex.exe",
+      "available": true,
+      "isolatedConfiguration": true,
+      "worktree": {
+        "sessionInWorktree": true,
+        "removalWhileRunning": {
+          "allowed": false,
+          "blockers": [
+            "active_sessions"
+          ]
+        },
+        "afterStop": {
+          "allowed": true,
+          "blockers": [],
+          "removal": "succeeded",
+          "folderLeft": false
+        },
+        "projectFolderUnchanged": true
+      },
+      "status": "running",
+      "supervision": {
+        "whileRunning": {
+          "status": "running",
+          "activity": "active",
+          "agentState": "unknown",
+          "unread": false,
+          "run": 1,
+          "method": "job_object",
+          "reading": "measured",
+          "cpuPercent": 43.910617334592864,
+          "memoryMiB": 61.5,
+          "processes": 1
+        },
+        "runs": [
+          {
+            "number": 1,
+            "state": "exited",
+            "stopReason": "user_stop",
+            "exitCode": 3221225786,
+            "exitSignal": null,
+            "seconds": 16.4
+          }
+        ],
+        "eventKinds": {
+          "session_exited": 1,
+          "session_stopping": 1,
+          "session_started": 1
+        }
+      },
+      "processTree": 1,
+      "memoryMiB": {
+        "agentProcesses": 61.5,
+        "agentBridgeDaemon": 21.9
+      },
+      "arrowKey": {
+        "quietBefore": true,
+        "applicationCursorKeys": false,
+        "screenChanged": true
+      },
+      "resizeAcknowledged": "100x30",
+      "rebuiltAfterShrink": {
+        "size": "100x30",
+        "sameSize": true,
+        "sameBuffer": true,
+        "sameCursor": true,
+        "sameModes": true,
+        "differentRows": 2,
+        "differentCells": 91,
+        "differentCellsExceptLinks": 91,
+        "differentColours": {
+          "foreground 33554432/6 -> 16777216/6": 73,
+          "foreground 33554432/6 -> 16777216/6 on a blank cell": 18
+        },
+        "cellsShownDifferently": 0,
+        "differentFields": {
+          "text": 0,
+          "foreground": 91,
+          "background": 0,
+          "attributes": 0,
+          "link": 0
+        },
+        "same": false,
+        "sameExceptLinks": false,
+        "sameOnScreen": true,
+        "quiet": true,
+        "attempts": 1
+      },
+      "growAcknowledged": "120x36",
+      "rebuiltAfterGrow": {
+        "size": "120x36",
+        "sameSize": true,
+        "sameBuffer": true,
+        "sameCursor": true,
+        "sameModes": true,
+        "differentRows": 2,
+        "differentCells": 91,
+        "differentCellsExceptLinks": 91,
+        "differentColours": {
+          "foreground 33554432/6 -> 16777216/6": 73,
+          "foreground 33554432/6 -> 16777216/6 on a blank cell": 18
+        },
+        "cellsShownDifferently": 0,
+        "differentFields": {
+          "text": 0,
+          "foreground": 91,
+          "background": 0,
+          "attributes": 0,
+          "link": 0
+        },
+        "same": false,
+        "sameExceptLinks": false,
+        "sameOnScreen": true,
+        "quiet": true,
+        "attempts": 1
+      },
+      "runningAfterChecks": true,
+      "sameProcess": true,
+      "firstOutputMs": 54,
+      "outputBytes": 4204,
+      "alternateScreen": true,
+      "controller": true,
+      "stopMs": 49,
+      "finalStatus": "exited",
+      "leftoverProcesses": 0,
+      "filesWrittenInIsolatedConfiguration": 74,
+      "outcome": "same on screen, colours encoded differently"
+    },
+    {
+      "agent": "claude-code",
+      "command": "claude",
+      "resolved": "~\\.local\\bin\\claude.exe",
+      "available": true,
+      "isolatedConfiguration": true,
+      "worktree": {
+        "sessionInWorktree": true,
+        "removalWhileRunning": {
+          "allowed": false,
+          "blockers": [
+            "active_sessions"
+          ]
+        },
+        "afterStop": {
+          "allowed": true,
+          "blockers": [],
+          "removal": "succeeded",
+          "folderLeft": false
+        },
+        "projectFolderUnchanged": true
+      },
+      "status": "running",
+      "supervision": {
+        "whileRunning": {
+          "status": "running",
+          "activity": "active",
+          "agentState": "unknown",
+          "unread": false,
+          "run": 1,
+          "method": "job_object",
+          "reading": "measured",
+          "cpuPercent": 0,
+          "memoryMiB": 184.5,
+          "processes": 1
+        },
+        "runs": [
+          {
+            "number": 1,
+            "state": "exited",
+            "stopReason": "user_stop",
+            "exitCode": 129,
+            "exitSignal": null,
+            "seconds": 14.2
+          }
+        ],
+        "eventKinds": {
+          "session_exited": 1,
+          "session_stopping": 1,
+          "session_started": 1
+        }
+      },
+      "processTree": 1,
+      "memoryMiB": {
+        "agentProcesses": 184.5,
+        "agentBridgeDaemon": 22.9
+      },
+      "arrowKey": {
+        "quietBefore": true,
+        "applicationCursorKeys": false,
+        "screenChanged": true
+      },
+      "resizeAcknowledged": "100x30",
+      "rebuiltAfterShrink": {
+        "size": "100x30",
+        "sameSize": true,
+        "sameBuffer": true,
+        "sameCursor": true,
+        "sameModes": true,
+        "differentRows": 5,
+        "differentCells": 186,
+        "differentCellsExceptLinks": 186,
+        "differentColours": {
+          "foreground 0/-1 -> 50331648/14120791 on a blank cell": 64,
+          "foreground 50331648/5263440 -> 0/-1 on a blank cell": 1,
+          "foreground 0/-1 -> 50331648/16316658 on a blank cell": 121
+        },
+        "cellsShownDifferently": 0,
+        "differentFields": {
+          "text": 0,
+          "foreground": 186,
+          "background": 0,
+          "attributes": 0,
+          "link": 0
+        },
+        "same": false,
+        "sameExceptLinks": false,
+        "sameOnScreen": true,
+        "quiet": true,
+        "attempts": 1
+      },
+      "growAcknowledged": "120x36",
+      "rebuiltAfterGrow": {
+        "size": "120x36",
+        "sameSize": true,
+        "sameBuffer": true,
+        "sameCursor": true,
+        "sameModes": true,
+        "differentRows": 6,
+        "differentCells": 227,
+        "differentCellsExceptLinks": 227,
+        "differentColours": {
+          "foreground 0/-1 -> 50331648/14120791 on a blank cell": 64,
+          "foreground 50331648/5263440 -> 0/-1 on a blank cell": 2,
+          "foreground 0/-1 -> 50331648/16316658 on a blank cell": 161
+        },
+        "cellsShownDifferently": 0,
+        "differentFields": {
+          "text": 0,
+          "foreground": 227,
+          "background": 0,
+          "attributes": 0,
+          "link": 0
+        },
+        "same": false,
+        "sameExceptLinks": false,
+        "sameOnScreen": true,
+        "quiet": true,
+        "attempts": 1
+      },
+      "runningAfterChecks": true,
+      "sameProcess": true,
+      "firstOutputMs": 109,
+      "outputBytes": 12990,
+      "alternateScreen": false,
+      "controller": true,
+      "stopMs": 186,
+      "finalStatus": "exited",
+      "leftoverProcesses": 0,
+      "filesWrittenInIsolatedConfiguration": 3,
+      "outcome": "same on screen, colours encoded differently"
+    },
+    {
+      "agent": "opencode",
+      "command": "opencode",
+      "resolved": "~\\scoop\\shims\\opencode.exe",
+      "available": true,
+      "isolatedConfiguration": true,
+      "worktree": {
+        "sessionInWorktree": true,
+        "removalWhileRunning": {
+          "allowed": false,
+          "blockers": [
+            "active_sessions"
+          ]
+        },
+        "afterStop": {
+          "allowed": true,
+          "blockers": [],
+          "removal": "succeeded",
+          "folderLeft": false
+        },
+        "projectFolderUnchanged": true
+      },
+      "status": "running",
+      "supervision": {
+        "whileRunning": {
+          "status": "running",
+          "activity": "active",
+          "agentState": "unknown",
+          "unread": false,
+          "run": 1,
+          "method": "job_object",
+          "reading": "measured",
+          "cpuPercent": 111.15874336679244,
+          "memoryMiB": 664.6,
+          "processes": 2
+        },
+        "runs": [
+          {
+            "number": 1,
+            "state": "exited",
+            "stopReason": "user_stop",
+            "exitCode": 1,
+            "exitSignal": null,
+            "seconds": 18
+          }
+        ],
+        "eventKinds": {
+          "session_exited": 1,
+          "session_stopping": 1,
+          "session_started": 1
+        }
+      },
+      "processTree": 2,
+      "memoryMiB": {
+        "agentProcesses": 749.8,
+        "agentBridgeDaemon": 23.2
+      },
+      "arrowKey": {
+        "quietBefore": true,
+        "applicationCursorKeys": false,
+        "screenChanged": false
+      },
+      "typedCharacter": {
+        "screenChanged": true,
+        "restoredByBackspace": true
+      },
+      "resizeAcknowledged": "100x30",
+      "rebuiltAfterShrink": {
+        "size": "100x30",
+        "sameSize": true,
+        "sameBuffer": true,
+        "sameCursor": true,
+        "sameModes": true,
+        "differentRows": 0,
+        "differentCells": 0,
+        "differentCellsExceptLinks": 0,
+        "differentColours": {},
+        "cellsShownDifferently": 0,
+        "differentFields": {
+          "text": 0,
+          "foreground": 0,
+          "background": 0,
+          "attributes": 0,
+          "link": 0
+        },
+        "same": true,
+        "sameExceptLinks": true,
+        "sameOnScreen": true,
+        "quiet": true,
+        "attempts": 1
+      },
+      "growAcknowledged": "120x36",
+      "rebuiltAfterGrow": {
+        "size": "120x36",
+        "sameSize": true,
+        "sameBuffer": true,
+        "sameCursor": true,
+        "sameModes": true,
+        "differentRows": 0,
+        "differentCells": 0,
+        "differentCellsExceptLinks": 0,
+        "differentColours": {},
+        "cellsShownDifferently": 0,
+        "differentFields": {
+          "text": 0,
+          "foreground": 0,
+          "background": 0,
+          "attributes": 0,
+          "link": 0
+        },
+        "same": true,
+        "sameExceptLinks": true,
+        "sameOnScreen": true,
+        "quiet": true,
+        "attempts": 1
+      },
+      "runningAfterChecks": true,
+      "sameProcess": true,
+      "firstOutputMs": 34,
+      "outputBytes": 35748,
+      "alternateScreen": true,
+      "controller": true,
+      "stopMs": 3018,
+      "finalStatus": "exited",
+      "leftoverProcesses": 0,
+      "filesWrittenInIsolatedConfiguration": 408,
+      "outcome": "ok"
+    },
+    {
+      "agent": "gemini-cli",
+      "command": "gemini",
+      "resolved": null,
+      "available": false,
+      "outcome": "not installed",
+      "detail": "`gemini` was not found in PATH"
+    }
+  ]
+}

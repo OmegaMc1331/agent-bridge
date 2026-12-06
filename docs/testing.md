@@ -11,7 +11,7 @@ Every test in this repository runs real code against real processes: real pseudo
 | Interface check | a real shell, Vim and optionally a built-in agent started and used from the interface, including Ctrl+C | `node scripts/interface-check.mjs`, CI on Windows, Linux and macOS |
 | Clone check | a public GitHub repository cloned through the API and used by a session | `node scripts/clone-check.mjs`, CI on Windows, Linux and macOS |
 | Installers | 40 Node tests run against `install.sh` with several shells and against `install.ps1` with Windows PowerShell 5.1 and PowerShell 7 | `node --test tests/installers/installers.test.mjs`, CI on Windows, Linux and macOS, and the release workflow before publishing |
-| Real agents | Codex, Claude Code, OpenCode, Gemini CLI | `node scripts/real-agents.mjs`, on demand |
+| Real agents | Codex, Claude Code, OpenCode, Gemini CLI, in working trees and under supervision | `node scripts/real-agents.mjs`, on demand |
 | Runtime qualification | terminal scenarios S-01 to S-12 from 1,000 to 1,000,000 lines (S-11 reads Git and S-12 reads supervision during heavy output), session cycles, repeated activity, reload and resize tests | `node scripts/runtime-qualification.mjs` and the Runtime qualification workflow, on demand ([details](runtime-qualification.md)) |
 | Git qualification | paths with spaces, accents, CJK and decomposed Unicode, long paths, letter case, links and junctions, read-only folders, 1,000 branches with 20 working trees and 10 sessions, timings on a 50,000-file, 10,300-commit repository, and SHA-256, sparse, per-worktree configuration, partial clone and Git LFS repositories | `node scripts/git-qualification.mjs` and the Git job of the Runtime qualification workflow on the five targets ([details](#git-integration)) |
 | Performance | latency, throughput, memory, CPU, reconnection, snapshots, slow clients, clean-up | `node scripts/measure.mjs`, on demand, and against the previous release in the Runtime qualification workflow |
@@ -340,6 +340,21 @@ Results on Windows 11 with the v0.3.0 release candidate built by CI and Git 2.55
 | Gemini CLI | not installed on the test machine | | | | | | | | |
 
 Each agent wrote only in its isolated folder (74, 3 and 303 files). The colour differences are not new: the published v0.2.3 binary gives exactly the same counts on the same screens. At its first-run screen OpenCode did not exit on hang-up and was ended after the three-second grace period (it stopped in 52 ms when signed in, with v0.2.0); nothing was left behind. These runs show the agents starting, drawing, resizing and stopping inside working trees; they do not exercise an agent signed in and working, which was last done with v0.2.0 above.
+
+### v0.4.0: real agents under supervision
+
+`--supervision` also reads, while the agent runs, its row in `GET /api/v1/supervision` until its resources are measured, then, once it is stopped, its runs and the kinds of its events. The run is counted as healthy only if the agent was reported running, with an unknown agent state and measured resources, and left exactly one run ended by `user_stop`, one `session_started` and one `session_exited`.
+
+Results on Windows 11 with the v0.4.0 release candidate built by CI (commit `c7471e8`) and Git 2.55 (`docs/measurements/real-agents-v0.4.0-windows-x64.json`, `node scripts/real-agents.mjs --worktrees --isolated --supervision`). The daemon used 19.4 MiB before any session was created.
+
+| Agent | Supervision while running | CPU, memory, processes (job object) | Run after stop | Events | Working tree checks | First output | Rebuilt after each resize | Stop | Left over |
+|---|---|---|---|---|---|---|---|---|---|
+| Codex | running, output now, agent state unknown | 43.9%, 61.5 MiB, 1 | 1 run, `user_stop`, exit code 0xC000013A | started, stop requested, exited | as v0.3.0: runs in it, removal refused while running, removed after | 54 ms | same on screen; the same 91 cells as v0.3.0 | 49 ms | 0 |
+| Claude Code | running, output now, agent state unknown | 0%, 184.5 MiB, 1 | 1 run, `user_stop`, exit code 129 | started, stop requested, exited | as v0.3.0 | 109 ms | same on screen; the same 186 and 227 blank cells as v0.3.0 | 186 ms | 0 |
+| OpenCode | running, output now, agent state unknown | 111.2%, 664.6 MiB, 2 | 1 run, `user_stop`, exit code 1 | started, stop requested, exited | as v0.3.0 | 34 ms | identical | 3,018 ms | 0 |
+| Gemini CLI | not installed on the test machine | | | | | | | | |
+
+Each agent's exit after a stop you asked for is recorded as `user_stop` whatever code it returned (0xC000013A is Windows' code for a program ended by Ctrl+C), so none is reported as a crash. The figures are one sample taken while each agent drew its first-run screen; the script's own reading of the agent's process tree, a moment later, gave 61.5, 184.5 and 749.8 MiB. Each agent wrote only in its isolated folder (74, 3 and 408 files). As with v0.3.0, these runs show agents starting, drawing, resizing and stopping under supervision; no model was called, so they do not show an agent working.
 
 ## Performance
 
