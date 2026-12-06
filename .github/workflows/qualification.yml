@@ -403,6 +403,20 @@ jobs:
             --before "$(ls measurements/before-*.json | paste -sd, -)" \
             --after "$(ls measurements/after-*.json | paste -sd, -)" \
             --out "measurements/comparison-${{ matrix.os }}.json"
+      - name: Interleaved measurements while an agent uses Git in the repository
+        run: |
+          set -euo pipefail
+          for pair in $(seq "$PAIRS"); do
+            if [ $((pair % 2)) -eq 1 ]; then order="before after"; else order="after before"; fi
+            for build in $order; do
+              if [ "$build" = before ]; then bin="$BEFORE_BIN"; else bin="$AFTER_BIN"; fi
+              AGENT_BRIDGE_BIN="$bin" node scripts/measure.mjs --git-load --out "measurements/git-$build-$pair.json" > /dev/null
+            done
+          done
+          node scripts/compare-measurements.mjs \
+            --before "$(ls measurements/git-before-*.json | paste -sd, -)" \
+            --after "$(ls measurements/git-after-*.json | paste -sd, -)" \
+            --out "measurements/git-comparison-${{ matrix.os }}.json"
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:

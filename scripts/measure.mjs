@@ -1,7 +1,9 @@
 #!/usr/bin/env node
+import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { writeFileSync } from "node:fs";
 import { connect } from "node:net";
+import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
 import {
@@ -27,6 +29,7 @@ const { values: options } = parseArgs({
     "idle-seconds": { type: "string", default: "10" },
     "burst-lines": { type: "string", default: "100000" },
     repeats: { type: "string", default: "5" },
+    "git-load": { type: "boolean", default: false },
     out: { type: "string" },
   },
 });
@@ -200,6 +203,44 @@ async function burstSession(project, token, { stalled = false, lateAfter = 0 } =
   };
 }
 
+function startGitLoad(repository, token) {
+  const { port } = daemonInfo();
+  const child = spawn(
+    process.execPath,
+    [
+      fileURLToPath(new URL("./git-load.mjs", import.meta.url)),
+      repository,
+      "--port",
+      String(port),
+      "--token",
+      token,
+    ],
+    { stdio: ["pipe", "pipe", "inherit"] },
+  );
+  let output = "";
+  child.stdout.on("data", (chunk) => (output += chunk));
+  const exited = new Promise((done) => child.on("exit", (code) => done(code)));
+  return new Promise((ready, fail) => {
+    const check = setInterval(() => {
+      if (output.includes("READY")) {
+        clearInterval(check);
+        ready({
+          async stop() {
+            child.stdin.end();
+            const code = await exited;
+            if (code !== 0) throw new Error(`the Git load ended with code ${code}`);
+            return JSON.parse(output.trim().split("\n").pop());
+          },
+        });
+      }
+    }, 50);
+    exited.then((code) => {
+      clearInterval(check);
+      fail(new Error(`the Git load ended before it was ready (code ${code})`));
+    });
+  });
+}
+
 async function main() {
   const results = {
     machine: machine(),
@@ -250,6 +291,7 @@ async function main() {
     args: ["stream", String(BURST_LINES), "ascii", "burst"],
   });
   const token = await browserToken();
+  const load = options["git-load"] ? await startGitLoad(project.path, token) : null;
 
   const sessions = [];
   const clients = [];
@@ -386,6 +428,7 @@ async function main() {
     leftoverProcesses: cyclePids.filter(alive).length,
   };
 
+  if (load) results.gitLoad = await load.stop();
   for (const client of clients) client.close();
   const agentPids = sessions.map((session) => session.process_id);
   const stopStarted = now();
