@@ -20,13 +20,17 @@ import {
   splitGroup,
   toggleMaximize,
 } from "../../stores/layout";
+import { removable, forgettable } from "../git/actions";
+import { focusWorktreePicker } from "../git/GitPanel";
+import { commandTarget, openPanelFor } from "../git/target";
 import { focusSidebarSearch } from "../projects/Sidebar";
+import { type GitTab, useGit } from "../../stores/git";
 import { sessionActions } from "../sessions/actions";
 import { registry as terminals } from "../terminals/registry";
 import { useTerminalSearch } from "../terminals/search";
 import { canonical } from "./keys";
 
-export type Category = "General" | "Session" | "Tab" | "Group" | "Layout" | "Terminal";
+export type Category = "General" | "Session" | "Tab" | "Group" | "Layout" | "Terminal" | "Git";
 
 export interface Command {
   id: string;
@@ -90,6 +94,184 @@ function preset(value: Preset, title: string, key: string): Command {
     run: () => app().changeLayout((current) => applyPreset(current, value)),
     disabled: () => (shapeOf(layout()) === value ? `The ${title} layout is already in place.` : null),
   };
+}
+
+function gitUnavailable(): string | null {
+  const status = app().status;
+  if (!status?.git.available) return "Git was not found on this computer.";
+  if (!status.git.worktrees)
+    return `Git ${status.git.minimum_for_worktrees} or later is needed. This computer has ${status.git.version ?? "an older version"}.`;
+  if (app().projects.length === 0) return "Add a project first.";
+  return null;
+}
+
+function needsWorktree(
+  check?: (worktree: NonNullable<ReturnType<typeof commandTarget>["worktree"]>) => string | null,
+) {
+  return () => {
+    const blocked = gitUnavailable();
+    if (blocked) return blocked;
+    const target = commandTarget();
+    if (!target.project) return "Select a project first.";
+    if (!target.list) {
+      void useGit.getState().loadWorktrees(target.project.id);
+      return "Reading the working trees of the project…";
+    }
+    if (!target.worktree) return "This project has no working tree Agent Bridge can use.";
+    return check ? check(target.worktree) : null;
+  };
+}
+
+function withWorktree(
+  run: (worktree: NonNullable<ReturnType<typeof commandTarget>["worktree"]>) => void,
+): () => void {
+  return () => {
+    const worktree = commandTarget().worktree;
+    if (worktree) run(worktree);
+  };
+}
+
+function showGit(tab: GitTab): () => void {
+  return () => {
+    const target = commandTarget();
+    openPanelFor({ tab, projectId: target.project?.id ?? null, worktreeId: target.worktree?.id ?? null });
+  };
+}
+
+function gitCommands(): Command[] {
+  return [
+    {
+      id: "git.panel",
+      title: "Show or hide the Git panel",
+      category: "Git",
+      shortcut: "Mod+Alt+G",
+      keywords: "git changes diff branches history worktrees",
+      run: () => (useGit.getState().panel.open ? useGit.getState().closePanel() : openPanelFor()),
+      disabled: gitUnavailable,
+    },
+    {
+      id: "git.show-changes",
+      title: "Show changes",
+      category: "Git",
+      keywords: "git status diff modified staged",
+      run: showGit("changes"),
+      disabled: needsWorktree(),
+    },
+    {
+      id: "git.show-history",
+      title: "Show history",
+      category: "Git",
+      keywords: "git log commits",
+      run: showGit("history"),
+      disabled: needsWorktree(),
+    },
+    {
+      id: "git.compare",
+      title: "Compare branches",
+      category: "Git",
+      keywords: "git diff branch compare ahead behind",
+      run: showGit("branches"),
+      disabled: needsWorktree(),
+    },
+    {
+      id: "git.switch-view",
+      title: "Switch worktree view",
+      category: "Git",
+      keywords: "git working tree panel choose",
+      run: () => {
+        openPanelFor({ tab: useGit.getState().panel.tab });
+        setTimeout(() => focusWorktreePicker(), 0);
+      },
+      disabled: gitUnavailable,
+    },
+    {
+      id: "git.refresh",
+      title: "Refresh Git status",
+      category: "Git",
+      keywords: "git reload status",
+      run: withWorktree((worktree) => {
+        void useGit.getState().loadStatus(worktree.id, true);
+        void useGit.getState().loadWorktrees(worktree.project_id);
+        app().notify(`Refreshing ${worktree.branch ?? worktree.name}.`);
+      }),
+      disabled: needsWorktree((worktree) =>
+        worktree.state === "available" ? null : "This working tree is not available.",
+      ),
+    },
+    {
+      id: "git.create-worktree",
+      title: "Create worktree",
+      category: "Git",
+      keywords: "git working tree new branch",
+      run: withWorktree((worktree) =>
+        openDialog({ kind: "create-worktree", projectId: worktree.project_id }),
+      ),
+      disabled: needsWorktree(),
+    },
+    {
+      id: "git.import-worktree",
+      title: "Import worktree",
+      category: "Git",
+      keywords: "git working tree existing track",
+      run: withWorktree((worktree) =>
+        openDialog({ kind: "import-worktree", projectId: worktree.project_id }),
+      ),
+      disabled: needsWorktree(),
+    },
+    {
+      id: "git.new-session",
+      title: "New session in worktree",
+      category: "Git",
+      keywords: "git agent start working tree",
+      run: withWorktree((worktree) =>
+        openDialog({ kind: "new-session", projectId: worktree.project_id, worktreeId: worktree.id }),
+      ),
+      disabled: needsWorktree((worktree) =>
+        worktree.state === "available" ? null : "This working tree is not available.",
+      ),
+    },
+    {
+      id: "git.create-branch",
+      title: "Create branch",
+      category: "Git",
+      keywords: "git new branch",
+      run: withWorktree((worktree) =>
+        openDialog({
+          kind: "create-branch",
+          projectId: worktree.project_id,
+          repositoryId: worktree.repository_id,
+          start: worktree.branch ?? worktree.head ?? "HEAD",
+        }),
+      ),
+      disabled: needsWorktree(),
+    },
+    {
+      id: "git.switch-branch",
+      title: "Switch branch",
+      category: "Git",
+      keywords: "git checkout switch",
+      run: withWorktree((worktree) => openDialog({ kind: "switch-branch", worktree })),
+      disabled: needsWorktree((worktree) =>
+        worktree.state === "available" ? null : "This working tree is not available.",
+      ),
+    },
+    {
+      id: "git.remove-worktree",
+      title: "Remove managed worktree",
+      category: "Git",
+      keywords: "git delete working tree",
+      run: withWorktree((worktree) => openDialog({ kind: "remove-worktree", worktree })),
+      disabled: needsWorktree(removable),
+    },
+    {
+      id: "git.forget-worktree",
+      title: "Forget imported worktree",
+      category: "Git",
+      keywords: "git untrack working tree",
+      run: withWorktree((worktree) => openDialog({ kind: "forget-worktree", worktree })),
+      disabled: needsWorktree(forgettable),
+    },
+  ];
 }
 
 export function commands(): Command[] {
@@ -382,6 +564,7 @@ export function commands(): Command[] {
       run: () => app().changeLayout((current) => resetSizes(current)),
       disabled: () => (layout().root.type === "split" || layout().maximized_group ? null : ONE_GROUP),
     },
+    ...gitCommands(),
   ];
 }
 

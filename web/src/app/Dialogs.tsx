@@ -3,6 +3,16 @@ import { DeleteProfileDialog, ProfileEditorDialog } from "../features/agents/Pro
 import { SettingsDialog } from "../features/agents/SettingsDialog";
 import { CommandPalette } from "../features/commands/Palette";
 import {
+  CreateBranchDialog,
+  CreateWorktreeDialog,
+  ForgetWorktreeDialog,
+  ImportWorktreeDialog,
+  RelocateWorktreeDialog,
+  RemoveWorktreeDialog,
+  RestartInWorktreeDialog,
+  SwitchBranchDialog,
+} from "../features/git/GitDialogs";
+import {
   CloneProjectDialog,
   ImportProjectDialog,
   RemoveProjectDialog,
@@ -37,7 +47,13 @@ function DialogFor({ dialog, onClose }: { dialog: OpenDialog; onClose: () => voi
     case "clone-project":
       return <CloneProjectDialog onClose={onClose} />;
     case "new-session":
-      return <NewSessionDialog projectId={dialog.projectId} onClose={onClose} />;
+      return (
+        <NewSessionDialog
+          projectId={dialog.projectId}
+          worktreeId={dialog.worktreeId ?? null}
+          onClose={onClose}
+        />
+      );
     case "rename-project":
       return (
         <RenameDialog
@@ -82,5 +98,37 @@ function DialogFor({ dialog, onClose }: { dialog: OpenDialog; onClose: () => voi
       return <CommandPalette onClose={onClose} />;
     case "layouts":
       return <LayoutsDialog onClose={onClose} />;
+    case "create-worktree":
+      return (
+        <CreateWorktreeDialog
+          projectId={dialog.projectId}
+          mode={dialog.mode}
+          branch={dialog.branch}
+          start={dialog.start}
+          thenSession={dialog.thenSession}
+          onClose={onClose}
+        />
+      );
+    case "import-worktree":
+      return <ImportWorktreeDialog projectId={dialog.projectId} path={dialog.path} onClose={onClose} />;
+    case "remove-worktree":
+      return <RemoveWorktreeDialog worktree={dialog.worktree} onClose={onClose} />;
+    case "forget-worktree":
+      return <ForgetWorktreeDialog worktree={dialog.worktree} onClose={onClose} />;
+    case "switch-branch":
+      return <SwitchBranchDialog worktree={dialog.worktree} branch={dialog.branch} onClose={onClose} />;
+    case "create-branch":
+      return (
+        <CreateBranchDialog
+          projectId={dialog.projectId}
+          repositoryId={dialog.repositoryId}
+          start={dialog.start}
+          onClose={onClose}
+        />
+      );
+    case "relocate-worktree":
+      return <RelocateWorktreeDialog worktree={dialog.worktree} onClose={onClose} />;
+    case "restart-in-worktree":
+      return <RestartInWorktreeDialog session={dialog.session} onClose={onClose} />;
   }
 }

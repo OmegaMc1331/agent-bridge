@@ -1,4 +1,12 @@
-import { Bookmark, Columns2, Command as CommandIcon, Grid2x2, Plus, SquareTerminal } from "lucide-react";
+import {
+  Bookmark,
+  Columns2,
+  Command as CommandIcon,
+  GitBranch,
+  Grid2x2,
+  Plus,
+  SquareTerminal,
+} from "lucide-react";
 import {
   type KeyboardEvent,
   type PointerEvent as ReactPointerEvent,
@@ -13,6 +21,8 @@ import { Button, IconButton } from "../../components/Button";
 import { usePageVisible } from "../../hooks/usePageVisible";
 import { useApp } from "../../stores/app";
 import { openDialog } from "../../stores/dialogs";
+import { useGit } from "../../stores/git";
+import { openPanelFor } from "../git/target";
 import { holdResizes } from "./resizeGate";
 import {
   MAX_RATIO,
@@ -56,6 +66,11 @@ export function Toolbar() {
   const paletteHint = useApp((state) =>
     formatBinding(bindingsFor(state.preferences.shortcuts).get("palette.open") ?? ""),
   );
+  const gitHint = useApp((state) =>
+    formatBinding(bindingsFor(state.preferences.shortcuts).get("git.panel") ?? ""),
+  );
+  const worktrees = useApp((state) => state.status?.git.worktrees ?? false);
+  const gitOpen = useGit((state) => state.panel.open);
 
   return (
     <header className="flex h-12 shrink-0 items-center gap-3 border-b border-line px-3">
@@ -97,6 +112,15 @@ export function Toolbar() {
       <IconButton label="Saved layouts" onClick={() => openDialog({ kind: "layouts" })}>
         <Bookmark size={14} />
       </IconButton>
+      {worktrees ? (
+        <IconButton
+          label={`${gitOpen ? "Hide" : "Show"} the Git panel${gitHint ? ` (${gitHint})` : ""}`}
+          aria-pressed={gitOpen}
+          onClick={() => (gitOpen ? useGit.getState().closePanel() : openPanelFor())}
+        >
+          <GitBranch size={14} className={gitOpen ? "text-accent" : undefined} />
+        </IconButton>
+      ) : null}
       <IconButton
         label={`Show all commands${paletteHint ? ` (${paletteHint})` : ""}`}
         onClick={() => openPalette()}

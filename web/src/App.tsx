@@ -1,6 +1,7 @@
 import { Dialogs } from "./app/Dialogs";
 import { BootScreen, SignedOutScreen, StoppedOverlay, UnreachableScreen, Welcome } from "./app/Screens";
 import { Toaster } from "./components/Toaster";
+import { GitPanel } from "./features/git/GitPanel";
 import { Sidebar } from "./features/projects/Sidebar";
 import { Toolbar, Workspace } from "./features/terminals/Workspace";
 import { useBoot } from "./hooks/useBoot";
@@ -8,6 +9,7 @@ import { useEventStream } from "./hooks/useEventStream";
 import { useShortcuts } from "./hooks/useShortcuts";
 import { useWorkspaceSync } from "./hooks/useWorkspaceSync";
 import { useApp } from "./stores/app";
+import { useGit } from "./stores/git";
 
 export function App() {
   const phase = useApp((state) => state.phase);
@@ -38,6 +40,8 @@ export function App() {
 function Shell() {
   const hasProjects = useApp((state) => state.projects.length > 0);
   const gitAvailable = useApp((state) => state.status?.git.available ?? true);
+  const worktrees = useApp((state) => state.status?.git.worktrees ?? false);
+  const panelOpen = useGit((state) => state.panel.open);
   return (
     <div className="flex h-full">
       <Sidebar />
@@ -51,6 +55,7 @@ function Shell() {
           <Welcome gitAvailable={gitAvailable} />
         )}
       </main>
+      {hasProjects && worktrees && panelOpen ? <GitPanel /> : null}
       <Dialogs />
       <Toaster />
     </div>

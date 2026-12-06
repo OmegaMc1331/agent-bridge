@@ -1,13 +1,13 @@
 import { create } from "zustand";
 
-import type { AgentProfile, Preset, Project, Session } from "../api/types";
+import type { AgentProfile, CreateMode, Preset, Project, Session, Worktree } from "../api/types";
 
-export type SettingsTab = "terminal" | "shortcuts" | "agents" | "about";
+export type SettingsTab = "terminal" | "shortcuts" | "agents" | "git" | "about";
 
 export type DialogRequest =
   | { kind: "import-project" }
   | { kind: "clone-project" }
-  | { kind: "new-session"; projectId: string | null }
+  | { kind: "new-session"; projectId: string | null; worktreeId?: string | null }
   | { kind: "rename-project"; project: Project }
   | { kind: "remove-project"; project: Project }
   | { kind: "rename-session"; session: Session }
@@ -18,7 +18,22 @@ export type DialogRequest =
   | { kind: "edit-profile"; profile: AgentProfile | null; preset: Preset | null }
   | { kind: "delete-profile"; profile: AgentProfile }
   | { kind: "palette" }
-  | { kind: "layouts" };
+  | { kind: "layouts" }
+  | {
+      kind: "create-worktree";
+      projectId: string;
+      mode?: CreateMode;
+      branch?: string;
+      start?: string;
+      thenSession?: boolean;
+    }
+  | { kind: "import-worktree"; projectId: string; path?: string }
+  | { kind: "remove-worktree"; worktree: Worktree }
+  | { kind: "forget-worktree"; worktree: Worktree }
+  | { kind: "switch-branch"; worktree: Worktree; branch?: string }
+  | { kind: "create-branch"; projectId: string; repositoryId: string; start?: string }
+  | { kind: "relocate-worktree"; worktree: Worktree }
+  | { kind: "restart-in-worktree"; session: Session };
 
 export type OpenDialog = DialogRequest & { key: number };
 

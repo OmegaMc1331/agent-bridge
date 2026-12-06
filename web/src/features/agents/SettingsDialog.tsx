@@ -8,6 +8,7 @@ import { Dialog } from "../../components/Dialog";
 import { Code } from "../../components/Field";
 import { useApp } from "../../stores/app";
 import { type SettingsTab, openDialog, useDialogs } from "../../stores/dialogs";
+import { GitSettings } from "../settings/GitSettings";
 import { ShortcutSettings } from "../settings/ShortcutSettings";
 import { TerminalSettings } from "../settings/TerminalSettings";
 
@@ -15,6 +16,7 @@ const TABS: { id: SettingsTab; label: string }[] = [
   { id: "terminal", label: "Terminal" },
   { id: "shortcuts", label: "Shortcuts" },
   { id: "agents", label: "Agents" },
+  { id: "git", label: "Git" },
   { id: "about", label: "About" },
 ];
 
@@ -45,6 +47,8 @@ export function SettingsDialog({ tab: initial, onClose }: { tab: SettingsTab; on
             <ShortcutSettings />
           ) : tab === "agents" ? (
             <AgentSettings />
+          ) : tab === "git" ? (
+            <GitSettings />
           ) : (
             <About />
           )}
