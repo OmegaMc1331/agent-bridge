@@ -130,8 +130,8 @@ impl EventKind {
         }
     }
 
-    // Lifecycle transitions are never dropped when the journal is full; the
-    // producer waits for room instead.
+    // Lifecycle transitions are not dropped when the journal is full; they wait
+    // in a bounded overflow instead.
     pub const fn essential(self) -> bool {
         matches!(self.category(), Category::Process | Category::Supervision)
             || matches!(

@@ -4,7 +4,7 @@ mod handlers;
 pub mod notifications;
 mod resources;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock, Weak};
 use std::time::{Duration, Instant};
@@ -14,13 +14,13 @@ use bridge_core::model::{
 };
 use bridge_core::preferences::SupervisionPreferences;
 use bridge_core::supervision::{
-    EventKind, EventPayload, Execution, ExecutionState, MAX_DETAIL_CHARS, StopReason,
+    EventKind, EventPayload, Execution, ExecutionState, MAX_DETAIL_CHARS, Notification, StopReason,
     SupervisionEvent, bounded, program_name,
 };
 use bridge_storage::Database;
 use parking_lot::{Mutex, RwLock};
 use serde::Serialize;
-use tokio::sync::{broadcast, mpsc, watch};
+use tokio::sync::{Notify, broadcast, mpsc, watch};
 use uuid::Uuid;
 
 use crate::App;
@@ -33,7 +33,7 @@ pub use resources::run_sampler;
 
 const JOURNAL_CAPACITY: usize = 4096;
 const BATCH: usize = 256;
-const ESSENTIAL_WAIT: Duration = Duration::from_secs(5);
+const ESSENTIAL_OVERFLOW: usize = 1024;
 const EARLY_UNREAD: Duration = Duration::from_secs(10);
 const TRIM_EVERY: Duration = Duration::from_secs(300);
 const TRIM_BATCH: i64 = 2000;
@@ -47,6 +47,7 @@ struct Counters {
     offered: AtomicU64,
     persisted: AtomicU64,
     dropped: AtomicU64,
+    overflowed: AtomicU64,
     lost: AtomicU64,
     notifications: AtomicU64,
     deduplicated: AtomicU64,
@@ -57,9 +58,12 @@ struct Counters {
 pub struct JournalStats {
     pub capacity: usize,
     pub pending: usize,
+    pub overflow_capacity: usize,
+    pub overflow_pending: usize,
     pub offered: u64,
     pub persisted: u64,
     pub dropped: u64,
+    pub overflowed: u64,
     pub lost: u64,
     pub notifications: u64,
     pub deduplicated: u64,
@@ -82,6 +86,8 @@ pub struct Supervision {
     database: Database,
     events: broadcast::Sender<Event>,
     journal: mpsc::Sender<SupervisionEvent>,
+    overflow: Mutex<VecDeque<SupervisionEvent>>,
+    overflow_ready: Notify,
     counters: Arc<Counters>,
     unreported: AtomicU64,
     preferences: RwLock<SupervisionPreferences>,
@@ -107,6 +113,8 @@ impl Supervision {
             database,
             events,
             journal,
+            overflow: Mutex::new(VecDeque::new()),
+            overflow_ready: Notify::new(),
             counters: Arc::default(),
             unreported: AtomicU64::new(0),
             preferences: RwLock::new(SupervisionPreferences::default()),
@@ -170,22 +178,15 @@ impl Supervision {
     }
 
     // Events that are not essential never wait: when the journal is full they
-    // are counted, and one `events_dropped` event later reports how many. An
-    // essential event waits for room, up to a limit, without blocking its caller.
+    // are counted, and one `events_dropped` event later reports how many.
     pub fn offer(&self, event: SupervisionEvent) {
         self.counters.offered.fetch_add(1, Ordering::Relaxed);
+        if event.kind.essential() {
+            self.offer_essential(event);
+            return;
+        }
         match self.journal.try_send(event) {
             Ok(()) => {}
-            Err(mpsc::error::TrySendError::Full(event)) if event.kind.essential() => {
-                let journal = self.journal.clone();
-                let counters = Arc::clone(&self.counters);
-                tokio::spawn(async move {
-                    let sent = tokio::time::timeout(ESSENTIAL_WAIT, journal.send(event)).await;
-                    if !matches!(sent, Ok(Ok(()))) {
-                        counters.lost.fetch_add(1, Ordering::Relaxed);
-                    }
-                });
-            }
             Err(mpsc::error::TrySendError::Full(_)) => {
                 self.counters.dropped.fetch_add(1, Ordering::Relaxed);
                 self.unreported.fetch_add(1, Ordering::Relaxed);
@@ -196,12 +197,43 @@ impl Supervision {
         }
     }
 
-    async fn record(&self, event: SupervisionEvent) {
-        self.counters.offered.fetch_add(1, Ordering::Relaxed);
-        let sent = tokio::time::timeout(ESSENTIAL_WAIT, self.journal.send(event)).await;
-        if !matches!(sent, Ok(Ok(()))) {
+    // An essential event that finds the journal full waits in a bounded
+    // overflow that the journal writer drains. Once one waits there, the next
+    // essential events queue behind it, so they are saved in the order they
+    // happened. Nothing here waits, so no caller and no task is held up.
+    fn offer_essential(&self, event: SupervisionEvent) {
+        let mut overflow = self.overflow.lock();
+        let event = if overflow.is_empty() {
+            match self.journal.try_send(event) {
+                Ok(()) => return,
+                Err(mpsc::error::TrySendError::Full(event)) => event,
+                Err(mpsc::error::TrySendError::Closed(_)) => {
+                    self.counters.lost.fetch_add(1, Ordering::Relaxed);
+                    return;
+                }
+            }
+        } else {
+            event
+        };
+        if overflow.len() >= ESSENTIAL_OVERFLOW {
+            drop(overflow);
             self.counters.lost.fetch_add(1, Ordering::Relaxed);
-            tracing::warn!("a supervision event was lost: the journal stayed full");
+            tracing::warn!("a supervision event was lost: the journal and its overflow are full");
+            return;
+        }
+        overflow.push_back(event);
+        drop(overflow);
+        self.counters.overflowed.fetch_add(1, Ordering::Relaxed);
+        self.overflow_ready.notify_one();
+    }
+
+    fn take_overflow(&self, batch: &mut Vec<SupervisionEvent>) {
+        let mut overflow = self.overflow.lock();
+        while batch.len() < BATCH {
+            match overflow.pop_front() {
+                Some(event) => batch.push(event),
+                None => break,
+            }
         }
     }
 
@@ -209,9 +241,12 @@ impl Supervision {
         JournalStats {
             capacity: JOURNAL_CAPACITY,
             pending: JOURNAL_CAPACITY - self.journal.capacity(),
+            overflow_capacity: ESSENTIAL_OVERFLOW,
+            overflow_pending: self.overflow.lock().len(),
             offered: self.counters.offered.load(Ordering::Relaxed),
             persisted: self.counters.persisted.load(Ordering::Relaxed),
             dropped: self.counters.dropped.load(Ordering::Relaxed),
+            overflowed: self.counters.overflowed.load(Ordering::Relaxed),
             lost: self.counters.lost.load(Ordering::Relaxed),
             notifications: self.counters.notifications.load(Ordering::Relaxed),
             deduplicated: self.counters.deduplicated.load(Ordering::Relaxed),
@@ -223,7 +258,8 @@ impl Supervision {
     pub async fn flush(&self, limit: Duration) -> bool {
         let deadline = tokio::time::Instant::now() + limit;
         loop {
-            let queued = self.journal.capacity() < JOURNAL_CAPACITY;
+            let queued =
+                self.journal.capacity() < JOURNAL_CAPACITY || !self.overflow.lock().is_empty();
             if !queued && *self.busy.borrow() == 0 {
                 return true;
             }
@@ -297,12 +333,11 @@ impl Supervision {
             .insert(session.id, launch.profile_id.clone());
         let subject = Subject::of_execution(&execution);
         if restarted {
-            self.record(event(
+            self.offer(event(
                 EventKind::SessionRestarted,
                 subject.clone(),
                 EventPayload::None,
-            ))
-            .await;
+            ));
         }
         let mut early_unread = false;
         let recorded = match outcome {
@@ -342,7 +377,7 @@ impl Supervision {
         if let Err(error) = self.database.insert_execution(&execution).await {
             tracing::warn!(session = %session.id, %error, "could not record the run");
         }
-        self.record(recorded).await;
+        self.offer(recorded);
         if early_unread {
             self.offer(event(
                 EventKind::TerminalUnread,
@@ -397,12 +432,11 @@ impl Supervision {
         if reason == StopReason::UserStop
             && let Some(execution) = execution
         {
-            self.record(event(
+            self.offer(event(
                 EventKind::SessionStopping,
                 Subject::of_execution(&execution),
                 EventPayload::None,
-            ))
-            .await;
+            ));
         }
     }
 
@@ -441,7 +475,7 @@ impl Supervision {
         if let Err(error) = self.database.finish_execution(&execution).await {
             tracing::warn!(session = %session, %error, "could not record the end of a run");
         }
-        self.record(event(
+        self.offer(event(
             EventKind::SessionExited,
             Subject::of_execution(&execution),
             EventPayload::Exit {
@@ -449,8 +483,7 @@ impl Supervision {
                 signal,
                 reason,
             },
-        ))
-        .await;
+        ));
     }
 
     pub fn forget_session(&self, session: SessionId) {
@@ -463,12 +496,11 @@ impl Supervision {
         match self.database.interrupt_running_executions().await {
             Ok(executions) => {
                 for execution in executions {
-                    self.record(event(
+                    self.offer(event(
                         EventKind::SessionInterrupted,
                         Subject::of_execution(&execution),
                         EventPayload::None,
-                    ))
-                    .await;
+                    ));
                 }
             }
             Err(error) => {
@@ -729,12 +761,14 @@ pub async fn run_journal(
     let mut trim = tokio::time::interval(TRIM_EVERY);
     trim.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     let mut batch = Vec::with_capacity(BATCH);
+    let supervision = &app.supervision;
     loop {
         tokio::select! {
             received = receiver.recv() => match received {
                 Some(first) => batch.push(first),
                 None => return,
             },
+            () = supervision.overflow_ready.notified() => {}
             _ = trim.tick() => {
                 trim_supervision(&app).await;
                 continue;
@@ -746,7 +780,6 @@ pub async fn run_journal(
                 continue;
             }
         }
-        let supervision = &app.supervision;
         supervision.busy.send_modify(|busy| *busy += 1);
         while batch.len() < BATCH {
             match receiver.try_recv() {
@@ -754,6 +787,7 @@ pub async fn run_journal(
                 Err(_) => break,
             }
         }
+        supervision.take_overflow(&mut batch);
         let dropped = supervision.unreported.swap(0, Ordering::Relaxed);
         if dropped > 0 {
             batch.push(event(
@@ -762,63 +796,66 @@ pub async fn run_journal(
                 EventPayload::Dropped { count: dropped },
             ));
         }
-        match supervision.database.insert_events(&mut batch).await {
-            Ok(()) => {
-                supervision
-                    .counters
-                    .persisted
-                    .fetch_add(batch.len() as u64, Ordering::Relaxed);
-                for recorded in batch.drain(..) {
-                    notify(&app, &recorded).await;
-                    let _ = supervision.events.send(Event::Supervision {
-                        event: Box::new(recorded),
-                    });
-                }
-            }
-            Err(error) => {
-                tracing::warn!(%error, count = batch.len(), "could not save supervision events");
-                supervision
-                    .counters
-                    .lost
-                    .fetch_add(batch.len() as u64, Ordering::Relaxed);
-                batch.clear();
-            }
+        if !batch.is_empty() {
+            save(supervision, &mut batch).await;
         }
         supervision.busy.send_modify(|busy| *busy -= 1);
     }
 }
 
-async fn notify(app: &Arc<App>, recorded: &SupervisionEvent) {
-    let supervision = &app.supervision;
+// Events and the notifications their rules ask for are saved in one
+// transaction, so an interruption leaves both or neither. Clients hear of them
+// only after the commit; one that misses the announcement reads them again
+// from the journal when it reconnects.
+async fn save(supervision: &Supervision, batch: &mut Vec<SupervisionEvent>) {
     let desktop = supervision.preferences.read().desktop_notifications;
-    let profile = supervision.profile_of(recorded.session_id);
-    let Some(decision) = supervision
-        .rules
-        .decide(recorded, profile.as_ref(), desktop)
-    else {
-        return;
-    };
-    match supervision
+    let mut decided = 0u64;
+    let saved = supervision
         .database
-        .insert_notification(&decision.notification, &decision.dedupe_key)
-        .await
-    {
-        Ok(true) => {
-            supervision
-                .counters
+        .insert_journal(batch, |recorded| {
+            let profile = supervision.profile_of(recorded.session_id);
+            let decision = supervision
+                .rules
+                .decide(recorded, profile.as_ref(), desktop)?;
+            decided += 1;
+            Some((decision.notification, decision.dedupe_key))
+        })
+        .await;
+    match saved {
+        Ok(created) => {
+            let counters = &supervision.counters;
+            counters
+                .persisted
+                .fetch_add(batch.len() as u64, Ordering::Relaxed);
+            counters
                 .notifications
-                .fetch_add(1, Ordering::Relaxed);
-            let _ = supervision.events.send(Event::NotificationCreated {
-                notification: Box::new(decision.notification),
-            });
+                .fetch_add(created.len() as u64, Ordering::Relaxed);
+            counters
+                .deduplicated
+                .fetch_add(decided - created.len() as u64, Ordering::Relaxed);
+            let mut created: HashMap<Uuid, Notification> = created
+                .into_iter()
+                .filter_map(|notification| Some((notification.event_id?, notification)))
+                .collect();
+            for recorded in batch.drain(..) {
+                if let Some(notification) = created.remove(&recorded.id) {
+                    let _ = supervision.events.send(Event::NotificationCreated {
+                        notification: Box::new(notification),
+                    });
+                }
+                let _ = supervision.events.send(Event::Supervision {
+                    event: Box::new(recorded),
+                });
+            }
         }
-        Ok(false) => {
+        Err(error) => {
+            tracing::warn!(%error, count = batch.len(), "could not save supervision events");
             supervision
                 .counters
-                .deduplicated
-                .fetch_add(1, Ordering::Relaxed);
+                .lost
+                .fetch_add(batch.len() as u64, Ordering::Relaxed);
+            batch.clear();
         }
-        Err(error) => tracing::warn!(%error, "could not save a notification"),
     }
 }
 
@@ -890,7 +927,7 @@ mod tests {
 
     #[tokio::test]
     async fn sup22_a_full_journal_drops_activity_but_keeps_lifecycle_transitions() {
-        let (supervision, mut receiver, _dir) = supervision().await;
+        let (supervision, receiver, _dir) = supervision().await;
         for _ in 0..JOURNAL_CAPACITY + 500 {
             supervision.offer(git_change());
         }
@@ -909,19 +946,82 @@ mod tests {
         );
         let id = exit.id;
         supervision.offer(exit);
-        assert_eq!(supervision.stats().dropped, 500, "an exit is never dropped");
-        let mut found = false;
-        for _ in 0..JOURNAL_CAPACITY + 1 {
-            let received = tokio::time::timeout(Duration::from_secs(5), receiver.recv())
-                .await
-                .expect("the exit waits for room")
-                .expect("event");
-            if received.id == id {
-                found = true;
+        let stats = supervision.stats();
+        assert_eq!(stats.dropped, 500, "an exit is never dropped");
+        assert_eq!(stats.overflow_pending, 1, "it waits in the overflow");
+        let mut batch = Vec::new();
+        supervision.take_overflow(&mut batch);
+        assert_eq!(batch.iter().map(|event| event.id).collect::<Vec<_>>(), [id]);
+        assert_eq!(receiver.len(), JOURNAL_CAPACITY);
+        assert_eq!(supervision.stats().lost, 0);
+    }
+
+    fn exit(code: i64) -> SupervisionEvent {
+        event(
+            EventKind::SessionExited,
+            Subject::default(),
+            EventPayload::Exit {
+                code: Some(code),
+                signal: None,
+                reason: StopReason::ProcessExit,
+            },
+        )
+    }
+
+    #[tokio::test]
+    async fn f01_essential_events_beyond_the_overflow_are_counted_not_queued_in_tasks() {
+        let (supervision, mut receiver, _dir) = supervision().await;
+        for _ in 0..JOURNAL_CAPACITY {
+            supervision.offer(git_change());
+        }
+        let tasks = tokio::runtime::Handle::current()
+            .metrics()
+            .num_alive_tasks();
+        let offered = ESSENTIAL_OVERFLOW + 976;
+        let exits: Vec<SupervisionEvent> = (0..offered).map(|code| exit(code as i64)).collect();
+        let ids: Vec<Uuid> = exits.iter().map(|event| event.id).collect();
+        for exit in exits {
+            supervision.offer(exit);
+        }
+        assert_eq!(
+            tokio::runtime::Handle::current()
+                .metrics()
+                .num_alive_tasks(),
+            tasks,
+            "waiting essential events hold no task"
+        );
+        let stats = supervision.stats();
+        assert_eq!(stats.pending, JOURNAL_CAPACITY);
+        assert_eq!(stats.overflow_pending, ESSENTIAL_OVERFLOW);
+        assert_eq!(stats.overflowed, ESSENTIAL_OVERFLOW as u64);
+        assert_eq!(stats.lost, 976, "what does not fit is counted as lost");
+        assert_eq!(stats.dropped, 0);
+
+        let mut first = Vec::new();
+        supervision.take_overflow(&mut first);
+        assert_eq!(first.len(), BATCH);
+        let mut saved: Vec<Uuid> = first.into_iter().map(|event| event.id).collect();
+        receiver.recv().await.expect("room for one");
+        let late = exit(-1);
+        let late_id = late.id;
+        supervision.offer(late);
+        assert_eq!(
+            receiver.len(),
+            JOURNAL_CAPACITY - 1,
+            "with events waiting in the overflow, a new essential event queues behind them"
+        );
+        loop {
+            let mut batch = Vec::new();
+            supervision.take_overflow(&mut batch);
+            if batch.is_empty() {
                 break;
             }
+            assert!(batch.len() <= BATCH);
+            saved.extend(batch.into_iter().map(|event| event.id));
         }
-        assert!(found);
-        assert_eq!(supervision.stats().lost, 0);
+        let mut expected = ids[..ESSENTIAL_OVERFLOW].to_vec();
+        expected.push(late_id);
+        assert_eq!(saved, expected, "essential events keep their order");
+        assert_eq!(supervision.stats().overflow_pending, 0);
     }
 }

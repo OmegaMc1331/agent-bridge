@@ -1338,3 +1338,88 @@ async fn reads_then_writes_do_not_fail_while_events_are_written() {
     }
     journal.await.unwrap();
 }
+
+#[tokio::test]
+async fn f04_events_and_their_notifications_are_saved_together_or_not_at_all() {
+    use bridge_core::supervision::{
+        Category, EventKind, EventPayload, EventSource, Notification, Severity, StopReason,
+        SupervisionEvent,
+    };
+    use bridge_storage::{EventQuery, NotificationQuery};
+    let (database, _dir) = open().await;
+    let exit = || SupervisionEvent {
+        id: Uuid::new_v4(),
+        sequence: 0,
+        occurred_at: bridge_core::model::now_ms(),
+        kind: EventKind::SessionExited,
+        category: Category::Process,
+        source: EventSource::Runtime,
+        severity: Severity::Warning,
+        project_id: None,
+        repository_id: None,
+        worktree_id: None,
+        session_id: None,
+        execution_id: None,
+        subject: Some("agent".into()),
+        summary: "Exited with code 3".into(),
+        payload: EventPayload::Exit {
+            code: Some(3),
+            signal: None,
+            reason: StopReason::ProcessExit,
+        },
+    };
+    let notify = |event: &SupervisionEvent| {
+        Some((
+            Notification {
+                id: Uuid::new_v4(),
+                event_id: Some(event.id),
+                event_sequence: Some(event.sequence),
+                rule_id: None,
+                kind: event.kind,
+                severity: event.severity,
+                title: "agent".into(),
+                body: event.summary.clone(),
+                project_id: None,
+                worktree_id: None,
+                session_id: None,
+                execution_id: None,
+                desktop: false,
+                created_at: event.occurred_at,
+                read_at: None,
+            },
+            format!("event:{}", event.id),
+        ))
+    };
+    let mut saved = vec![exit(), exit()];
+    let created = database.insert_journal(&mut saved, notify).await.unwrap();
+    assert_eq!(created.len(), 2);
+    for (event, notification) in saved.iter().zip(&created) {
+        assert!(event.sequence > 0);
+        assert_eq!(notification.event_sequence, Some(event.sequence));
+    }
+
+    let repeated = saved[0].clone();
+    let mut failing = vec![exit(), repeated];
+    let error = database.insert_journal(&mut failing, notify).await;
+    assert!(error.is_err(), "the second event repeats an id that exists");
+    let events = database
+        .list_events(&EventQuery {
+            limit: 100,
+            ..EventQuery::default()
+        })
+        .await
+        .unwrap();
+    assert_eq!(events.len(), 2, "the batch was rolled back as a whole");
+    let notifications = database
+        .list_notifications(&NotificationQuery {
+            limit: 100,
+            ..NotificationQuery::default()
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        notifications.len(),
+        2,
+        "the notification of the first event went with it"
+    );
+}

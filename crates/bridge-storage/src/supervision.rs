@@ -4,7 +4,7 @@ use bridge_core::supervision::{
     NotificationId, NotificationRule, RuleId, Severity, StopReason, SupervisionEvent,
 };
 use sqlx::sqlite::SqliteRow;
-use sqlx::{QueryBuilder, Row, Sqlite};
+use sqlx::{QueryBuilder, Row, Sqlite, Transaction};
 
 use crate::{Database, StorageError, optional_uuid, parse_uuid};
 
@@ -188,7 +188,19 @@ impl Database {
     }
 
     pub async fn insert_events(&self, events: &mut [SupervisionEvent]) -> Result<(), StorageError> {
+        self.insert_journal(events, |_| None).await.map(drop)
+    }
+
+    /// Saves events and, in the same transaction, the notification `decide`
+    /// returns for each of them once it has its sequence. Returns the
+    /// notifications that were created; one whose key already exists is not.
+    pub async fn insert_journal(
+        &self,
+        events: &mut [SupervisionEvent],
+        mut decide: impl FnMut(&SupervisionEvent) -> Option<(Notification, String)> + Send,
+    ) -> Result<Vec<Notification>, StorageError> {
         let mut transaction = self.write().await?;
+        let mut created = Vec::new();
         for event in events.iter_mut() {
             event.sequence = sqlx::query_scalar(
                 "INSERT INTO supervision_events (id, occurred_at, kind, category, source, severity,
@@ -213,9 +225,14 @@ impl Database {
             .bind(serde_json::to_string(&event.payload)?)
             .fetch_one(&mut *transaction)
             .await?;
+            if let Some((notification, dedupe_key)) = decide(event)
+                && insert_notification(&mut transaction, &notification, &dedupe_key).await?
+            {
+                created.push(notification);
+            }
         }
         transaction.commit().await?;
-        Ok(())
+        Ok(created)
     }
 
     pub async fn get_event(&self, id: &str) -> Result<Option<SupervisionEvent>, StorageError> {
@@ -318,32 +335,10 @@ impl Database {
         notification: &Notification,
         dedupe_key: &str,
     ) -> Result<bool, StorageError> {
-        let result = sqlx::query(
-            "INSERT INTO notifications (id, dedupe_key, event_id, event_sequence, rule_id, kind,
-                severity, title, body, project_id, worktree_id, session_id, execution_id, desktop,
-                created_at, read_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-             ON CONFLICT (dedupe_key) DO NOTHING",
-        )
-        .bind(notification.id.to_string())
-        .bind(dedupe_key)
-        .bind(notification.event_id.map(|id| id.to_string()))
-        .bind(notification.event_sequence)
-        .bind(notification.rule_id.map(|id| id.to_string()))
-        .bind(notification.kind.as_str())
-        .bind(notification.severity.as_str())
-        .bind(&notification.title)
-        .bind(&notification.body)
-        .bind(notification.project_id.map(|id| id.to_string()))
-        .bind(notification.worktree_id.map(|id| id.to_string()))
-        .bind(notification.session_id.map(|id| id.to_string()))
-        .bind(notification.execution_id.map(|id| id.to_string()))
-        .bind(notification.desktop)
-        .bind(notification.created_at)
-        .bind(notification.read_at)
-        .execute(&self.pool)
-        .await?;
-        Ok(result.rows_affected() == 1)
+        let mut transaction = self.write().await?;
+        let created = insert_notification(&mut transaction, notification, dedupe_key).await?;
+        transaction.commit().await?;
+        Ok(created)
     }
 
     pub async fn list_notifications(
@@ -738,4 +733,37 @@ fn rule_from_row(row: &SqliteRow) -> Result<NotificationRule, StorageError> {
         created_at: row.try_get("created_at")?,
         updated_at: row.try_get("updated_at")?,
     })
+}
+
+async fn insert_notification(
+    transaction: &mut Transaction<'static, Sqlite>,
+    notification: &Notification,
+    dedupe_key: &str,
+) -> Result<bool, StorageError> {
+    let result = sqlx::query(
+        "INSERT INTO notifications (id, dedupe_key, event_id, event_sequence, rule_id, kind,
+            severity, title, body, project_id, worktree_id, session_id, execution_id, desktop,
+            created_at, read_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT (dedupe_key) DO NOTHING",
+    )
+    .bind(notification.id.to_string())
+    .bind(dedupe_key)
+    .bind(notification.event_id.map(|id| id.to_string()))
+    .bind(notification.event_sequence)
+    .bind(notification.rule_id.map(|id| id.to_string()))
+    .bind(notification.kind.as_str())
+    .bind(notification.severity.as_str())
+    .bind(&notification.title)
+    .bind(&notification.body)
+    .bind(notification.project_id.map(|id| id.to_string()))
+    .bind(notification.worktree_id.map(|id| id.to_string()))
+    .bind(notification.session_id.map(|id| id.to_string()))
+    .bind(notification.execution_id.map(|id| id.to_string()))
+    .bind(notification.desktop)
+    .bind(notification.created_at)
+    .bind(notification.read_at)
+    .execute(&mut **transaction)
+    .await?;
+    Ok(result.rows_affected() == 1)
 }
