@@ -120,6 +120,20 @@ The browser names working trees by their id, never by a path. A file path it sen
 
 Clone URLs must use `https`, `http`, `ssh`, `git` or `file` (or the `user@host:path` SSH form). Credentials embedded in a URL are removed before the URL is displayed, stored or written to an error message. Removing a project never deletes files.
 
+## Supervision (v0.4.0)
+
+Supervision ([supervision.md](supervision.md)) observes sessions from the outside: process state from the operating system, terminal activity from the time of the last output, resources from the process table, Git changes from the repository monitor. It does not read what a terminal shows.
+
+- **What is stored.** Runs, events, notifications and rules hold names (session, profile, project, working tree, branch), ids, times, exit codes and signals, the program's file name, counts and the error text of a failed launch, cut to 300 characters. They **never hold terminal output, typed input, prompts, model responses, environment variables or their names, command-line arguments, tokens, file contents or diffs**. Summaries are built by the daemon from these fields only; nothing an agent prints can reach an event.
+- **Tests with a synthetic secret.** A daemon test (SUP-25) starts a session whose environment holds a unique marker, passes the variable's name on its command line and prints the marker; the end-to-end scenario types a marker into a shell that echoes it. Both check that the marker, and the variable name, are absent from events, notifications, runs, the overview, the JSON and CSV exports and the daemon's logs.
+- **Same authentication.** Every supervision, notification and rule route needs a signed-in browser or the CLI token, and the event stream carries supervision messages only to authenticated sockets (SUP-26). They go through the same host and origin checks as the rest of the API.
+- **Rules cannot act.** A notification rule only creates a notification. No rule, threshold or event stops, restarts, types into or answers a session, and no supervision code calls those paths.
+- **Exports.** The JSON and CSV exports are produced only when you ask, for the filters you chose, at most 10,000 events, and returned as a download. CSV cells that a spreadsheet would read as a formula (starting with `=`, `+`, `-`, `@`, a tab or a carriage return) are prefixed with `'`.
+- **Desktop notifications** are shown by the browser from the page's origin with the session or working tree name and the event summary, which is what a lock screen may show; they are off until you turn them on, and nothing goes through a push service.
+- **Bounded.** The event queue, the batch size, page sizes, the export, the number of rules, the in-memory histories and the stored history are all bounded, and old history is removed by age and count ([supervision-events.md](supervision-events.md#guarantees)), so a noisy session cannot fill the disk or the daemon's memory.
+- **Process reading** uses the operating system's process table or the session's job object, limited to the session's own process tree; it never opens another process's memory, command line or environment.
+- **No outside service.** Supervision sends nothing anywhere: no telemetry, no AI service, no remote notification service.
+
 ## Directory browsing
 
 The folder picker lists directory names and whether each is a Git repository. It never returns file names or contents.

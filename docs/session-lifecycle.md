@@ -36,6 +36,10 @@ A session is one run of an agent profile inside a project. It has a UUID, a name
 
 `exited`, `failed` and `interrupted` sessions can be restarted or deleted. Active sessions (`starting`, `running`, `stopping`) cannot be deleted; stop them first.
 
+## Runs
+
+Since v0.4.0, each start of a session is recorded as a **run**, numbered from 1 per session, with why it ended: `user_stop`, `restart`, `daemon_shutdown`, `process_exit`, `launch_failed` or `daemon_lost`. A session's state above is its latest run's; earlier runs stay in its history, shown in **Supervision → details** and through `GET /api/v1/supervision/sessions/{id}/executions`. An exit you asked for (stop, restart, `agent-bridge stop`) is never reported as a crash, whatever code the process returns; a run whose end Agent Bridge could not observe (a crash or a kill of the daemon) becomes *interrupted* with no exit code. Runs and their events are kept after the session is deleted. See [supervision.md](supervision.md#runs).
+
 ## Starting
 
 The command is resolved before anything runs: a bare name is looked up on `PATH` (with `PATHEXT` on Windows) and never in the session's folder; a command with a path separator is resolved relative to that folder. The process starts in that folder with the user's environment, plus:
@@ -72,7 +76,7 @@ Renaming changes only the display name. Deleting removes the session, its launch
 ## When Agent Bridge stops
 
 - **`agent-bridge stop`** stops every session in parallel with the sequence above, saves each terminal, and exits. If sessions are running, it asks first (or requires `--yes` when not run from a terminal).
-- **Crash or kill.** On Windows, every session's process tree is in a Job Object marked *kill on close*, so the agents die with the daemon. On Unix, the pseudo-terminal's master side closes with the daemon and the kernel sends `SIGHUP` to the session leader and the terminal's foreground process group; a program that ignores `SIGHUP`, a background job or a process that left the session can survive a crash there, and Agent Bridge does not look for it afterwards ([details](platform-support.md#after-a-crash-on-linux-and-macos)). On the next start, every session that was `starting`, `running` or `stopping` is marked `interrupted` with the reason "Agent Bridge stopped unexpectedly while this session was running". It keeps the last terminal snapshot that was saved (at most 15 seconds old) and is **never relaunched automatically**. You can restart it yourself.
+- **Crash or kill.** On Windows, every session's process tree is in a Job Object marked *kill on close*, so the agents die with the daemon. On Unix, the pseudo-terminal's master side closes with the daemon and the kernel sends `SIGHUP` to the session leader and the terminal's foreground process group; a program that ignores `SIGHUP`, a background job or a process that left the session can survive a crash there, and Agent Bridge does not look for it afterwards ([details](platform-support.md#after-a-crash-on-linux-and-macos)). On the next start, every session that was `starting`, `running` or `stopping` is marked `interrupted` with the reason "Agent Bridge stopped unexpectedly while this session was running". It keeps the last terminal snapshot that was saved (at most 15 seconds old) and is **never relaunched automatically**. You can restart it yourself. Its run is marked *interrupted* (`daemon_lost`), ended at the time of that snapshot, and a `session_interrupted` event is recorded.
 
 ## Terminals and viewers
 

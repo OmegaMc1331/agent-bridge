@@ -22,8 +22,12 @@ Every shortcut can be changed or removed in **Settings → Shortcuts**, and ever
 | `Ctrl+Alt+←` `→` `↑` `↓` | Focus the group on that side |
 | `Ctrl+Alt+1` / `2` / `3` | Single / Split / Quad layout |
 | `Ctrl+Alt+G` | Show or hide the Git panel |
+| `Ctrl+Alt+O` | Show supervision (again: back to the terminals) |
+| `Ctrl+Alt+Y` | Show activity |
 
-Commands without a default shortcut (rename, stop, restart, delete, export, saved layouts, focus next or previous group, reset group sizes, settings, close other tabs, move a tab to a new group, and the Git commands: show changes, show history, compare branches, switch worktree view, refresh Git status, create, import, remove or forget a worktree, new session in worktree, create or switch a branch) can be given one in the settings.
+Commands without a default shortcut (rename, stop, restart, delete, export, saved layouts, focus next or previous group, reset group sizes, settings, close other tabs, move a tab to a new group, and the Git commands: show changes, show history, compare branches, switch worktree view, refresh Git status, create, import, remove or forget a worktree, new session in worktree, create or switch a branch; and the supervision commands: show terminals, show session details, show execution history, filter sessions, refresh resource metrics, show notifications, mark all notifications read, export activity as JSON or CSV, open notification settings) can be given one in the settings.
+
+The supervision shortcuts avoid combinations that browsers keep on macOS: `Cmd+Option+U` shows the page source in Chrome and Safari, and `Cmd+Option+B` opens Chrome's bookmarks.
 
 In the find bar: `Enter` and `Shift+Enter` go to the next and previous match, `Alt+C`, `Alt+W` and `Alt+R` toggle case sensitivity, whole words and regular expressions, and `Escape` closes it.
 
@@ -49,7 +53,7 @@ The settings refuse combinations that would take keys from terminal programs:
 - a combination with a single modifier (`Ctrl+X`, `Alt+X`, `Shift+X`) or with only `Alt+Shift`; use two modifiers, such as `Ctrl+Alt` or `Ctrl+Shift`, a function key, or `Cmd` on macOS;
 - `Ctrl+Shift+C` and `Ctrl+Shift+V`.
 
-They accept, with a warning, combinations that the browser usually keeps for itself, such as `Ctrl+Shift+T`, `Ctrl+Shift+N`, `Ctrl+Shift+W`, `Ctrl+Shift+Tab`, `Ctrl+Shift+I`, `Cmd+T`, `Cmd+W` and `Cmd+Q` on macOS, and `Ctrl+Shift+P` in Firefox. Such a shortcut may never reach the page. (Single-modifier combinations the browser keeps, such as `Ctrl+T` or `Ctrl+Tab`, are already refused by the first rule.)
+They accept, with a warning, combinations that the browser usually keeps for itself, such as `Ctrl+Shift+T`, `Ctrl+Shift+N`, `Ctrl+Shift+W`, `Ctrl+Shift+Tab`, `Ctrl+Shift+I`, `Cmd+T`, `Cmd+W`, `Cmd+Q`, `Cmd+Shift+N`, `Cmd+Option+I`, `J`, `C`, `U`, `B` and `L` on macOS, and `Ctrl+Shift+P` in Firefox. (Before v0.4.0 the macOS combinations with `Shift` or `Option` were not recognised, because they were compared in a different modifier order.) Such a shortcut may never reach the page. (Single-modifier combinations the browser keeps, such as `Ctrl+T` or `Ctrl+Tab`, are already refused by the first rule.)
 
 If two commands end up with the same combination, both are marked *Also assigned to …* and the key runs the one listed first until you change one of them. Shortcuts are stored with the other preferences, so they are the same in every window.
 

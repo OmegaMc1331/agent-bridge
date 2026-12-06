@@ -17,6 +17,7 @@ Each agent runs exactly as it would in your own terminal: its own process, its o
 - **Find and export.** Search a terminal's scrollback (plain text, case, whole word or regular expression) and save it as plain or coloured text.
 - **Your terminal settings.** Theme, font, size, spacing, cursor and how much scrollback Agent Bridge keeps, applied at once to every terminal and window.
 - **Git working trees.** Projects are Git repositories you import from disk or clone. Give each agent its own working tree and branch, created, switched and removed safely from the interface, with the sessions grouped under the working tree they run in. A Git panel shows each working tree's changes and diffs, branches, history and comparisons, and keeps up when an agent edits files. Agent Bridge never commits, merges, pushes, resets or deletes your work. See [Git integration](docs/git-integration.md).
+- **Supervision.** One view shows every session: whether its process runs, when its terminal last printed, its processor and memory use, its runs and how each ended, and the Git changes of its working tree. A timeline records what happened, even with no window open, and notifications (in the page, or on the desktop if you allow them) tell you when an agent exits with an error or prints in a session nobody is watching. Supervision only observes: it never stops, restarts or types into an agent, and never reads what agents print. See [supervision](docs/supervision.md).
 - **One controller per session.** Any number of windows can watch; one types and sizes the terminal. Taking control is explicit.
 - **Clean stops.** Stopping a session ends the agent and everything it started. After a crash, sessions are marked *interrupted* and are never relaunched behind your back.
 - **Local and locked down.** One small native binary with the interface built in. No account, no cloud service, no telemetry, nothing loaded from the internet. It listens on `localhost` only, needs a sign-in token for every request, and checks Host and Origin headers against DNS rebinding and cross-site requests. See [security](docs/security.md).
@@ -93,9 +94,13 @@ irm https://raw.githubusercontent.com/OmegaMc1331/agent-bridge/main/uninstall.ps
 curl -fsSL https://raw.githubusercontent.com/OmegaMc1331/agent-bridge/main/uninstall.sh | sh   # Linux and macOS
 ```
 
+### Upgrading from v0.3.0
+
+Stop Agent Bridge and run the installation command again. The first start of v0.4.0 makes a full copy of the database (`agent-bridge.db.schema-3.<time>.backup`) and adds the supervision tables; nothing existing changes, and the installer itself never touches the database. See [migration](docs/migration-v0.4.0.md), including how to go back.
+
 ### Upgrading from v0.2.x
 
-Stop Agent Bridge and run the installation command again. The first start of v0.3.0 makes a full copy of the database (`agent-bridge.db.schema-2.<time>.backup`), upgrades it, and links your projects and sessions to their Git working tree; nothing else changes, and the installer itself never touches the database. See [migration](docs/migration-v0.3.0.md), including how to go back.
+Stop Agent Bridge and run the installation command again. The first start makes a full copy of the database (`agent-bridge.db.schema-2.<time>.backup`), upgrades it, and links your projects and sessions to their Git working tree, then continues with the upgrade from v0.3.0 above; nothing else changes, and the installer itself never touches the database. See [migration](docs/migration-v0.3.0.md), including how to go back.
 
 ### Upgrading from v0.1.0
 
@@ -182,6 +187,11 @@ needs Rust 1.94+, Node.js 24+ and a C compiler. [CONTRIBUTING.md](CONTRIBUTING.m
 - [Git integration: working trees, the Git panel, diffs, history, compare](docs/git-integration.md)
 - [Working trees: creating, importing, switching, removing](docs/worktrees.md)
 - [Git operations: what changes a repository, locks, recovery, API](docs/git-operations.md)
+- [Supervision: sessions, runs, activity, resources, agent integrations](docs/supervision.md)
+- [Supervision events: catalog, guarantees, API](docs/supervision-events.md)
+- [Resource monitoring: units, process attribution, sampling](docs/resource-monitoring.md)
+- [Notifications: center, rules, desktop notifications](docs/notifications.md)
+- [Migrating from v0.3.0](docs/migration-v0.4.0.md)
 - [Migrating from v0.2.x](docs/migration-v0.3.0.md)
 - [Migrating from v0.1.0](docs/migration-v0.2.0.md)
 - [Architecture](docs/architecture.md)
@@ -213,6 +223,9 @@ needs Rust 1.94+, Node.js 24+ and a C compiler. [CONTRIBUTING.md](CONTRIBUTING.m
 - On Windows, creating a working tree with a new branch in a folder you cannot write to fails after Git created the branch; the branch stays, and Agent Bridge does not delete it.
 - On Windows, Git reads made without pause slow a terminal that prints heavily (4.9 to 9.6 times as long in the qualification's worst case); the interface's own reads do not ([audit F-10](docs/v0.3.0-audit.md#f-10-git-reads-competing-with-a-terminal-on-windows)).
 - A bare repository cannot be a project. Git LFS and other filters, partial clones, SHA-256 repositories, sparse checkouts and `extensions.worktreeConfig` have not been tested ([Git configurations](docs/git-integration.md#git-configurations)).
+- Supervision cannot tell what an agent is doing: no agent reports its state to Agent Bridge, so it is shown as *unknown*, and *no output* only means the terminal printed nothing, not that the agent is stuck or waiting ([details](docs/supervision.md#agent-integrations)).
+- Resource figures cover the processes a session started on this computer; a helper that leaves the session's job (Windows), session (Linux) or process group (macOS) is not counted, and memory shared between processes is counted in each ([details](docs/resource-monitoring.md)).
+- Desktop notifications need the browser's permission and an open Agent Bridge page; without one, notifications wait in the notification center.
 - Sessions do not survive the daemon: after a crash or a reboot they are *interrupted* and must be restarted by hand.
 - Scrollback is limited to the number of lines chosen in the settings (5,000 by default, at most 25,000) and to about 8 MiB per session. It is not a complete record of a session: older lines are dropped.
 - A window keeps up to six hidden terminals ready; a tab hidden longer than that is rebuilt from the daemon when shown again, which takes a moment for a long scrollback.
