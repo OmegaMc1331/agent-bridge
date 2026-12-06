@@ -93,7 +93,7 @@ All routes are under `/api/v1` and need the same authentication as the rest of t
 | `GET /repositories/{id}/compare?base=&head=&mode=&path=&patch=` | `mode` is `merge_base` (three dots, default) or `direct` (two dots). Commits on each side, ahead and behind, merge base, files, and optionally the patch. |
 | `GET /git/operations/{id}` | One operation. |
 
-`GET /status` includes `git: { available, version, worktrees, minimum_for_worktrees }`. With Git older than 2.36, the routes above answer `503 unsupported_git_version`.
+`GET /status` includes `git: { available, version, worktrees, minimum_for_worktrees, processes }`, where `processes` is the number of Git processes the daemon is running at that moment (at most 8). With Git older than 2.36, the routes above answer `503 unsupported_git_version`.
 
 ### Sessions
 

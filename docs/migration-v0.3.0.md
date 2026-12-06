@@ -43,7 +43,7 @@ The upgrade is covered by:
 The changes are additions; existing requests and responses keep their meaning.
 
 - Session views include `repository_id` and `worktree_id` (both may be `null`). `POST /api/v1/sessions` accepts `worktree_id`; `POST /api/v1/sessions/{id}/restart` accepts `?worktree_id=`.
-- `GET /api/v1/status` includes `git.worktrees` and `git.minimum_for_worktrees`; `agent-bridge status` says when Git is too old for working trees.
+- `GET /api/v1/status` includes `git.worktrees`, `git.minimum_for_worktrees` and `git.processes`; `agent-bridge status` says when Git is too old for working trees.
 - New routes for working trees, status, diffs, history, branches, commits, comparisons and operations, and new events on `/ws/v1/events`: see [git-operations.md](git-operations.md#api).
 
 ## Going back to v0.2.x

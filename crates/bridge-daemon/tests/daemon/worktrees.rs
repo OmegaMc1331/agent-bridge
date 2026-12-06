@@ -1819,8 +1819,18 @@ fn g20_terminals_stay_faithful_while_git_is_read() {
     }
     let stop = std::sync::atomic::AtomicBool::new(false);
     let reads = std::sync::atomic::AtomicUsize::new(0);
+    let peak = std::sync::atomic::AtomicU64::new(0);
     std::thread::scope(|scope| {
         let _stop = StopOnDrop(&stop);
+        scope.spawn(|| {
+            while !stop.load(std::sync::atomic::Ordering::Relaxed) {
+                let (_, body) = daemon.call("GET", "/api/v1/status", Some(&token), None);
+                if let Some(running) = body["git"]["processes"].as_u64() {
+                    peak.fetch_max(running, std::sync::atomic::Ordering::Relaxed);
+                }
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        });
         for _ in 0..3 {
             scope.spawn(|| {
                 let id = home["id"].as_str().unwrap();
@@ -1873,6 +1883,20 @@ fn g20_terminals_stay_faithful_while_git_is_read() {
         );
     }
     assert!(reads.load(std::sync::atomic::Ordering::Relaxed) > 6);
+    let peak = peak.into_inner();
+    assert!((1..=8).contains(&peak), "{peak} Git processes at once");
+    let released = Instant::now();
+    loop {
+        let (_, body) = daemon.call("GET", "/api/v1/status", Some(&token), None);
+        if body["git"]["processes"] == 0 {
+            break;
+        }
+        assert!(
+            released.elapsed() < Duration::from_secs(10),
+            "Git processes are released: {body}"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
     close_gracefully(&mut socket);
 }
 

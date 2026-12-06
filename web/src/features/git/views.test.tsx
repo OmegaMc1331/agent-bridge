@@ -51,6 +51,7 @@ function daemonStatus(worktrees = true): DaemonStatus {
       version: worktrees ? "2.55.0" : "2.30.0",
       worktrees,
       minimum_for_worktrees: "2.36.0",
+      processes: 0,
     },
     sessions: { active: 0, total: 0 },
   };

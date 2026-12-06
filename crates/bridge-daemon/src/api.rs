@@ -104,6 +104,7 @@ struct GitStatus {
     version: Option<String>,
     worktrees: bool,
     minimum_for_worktrees: String,
+    processes: usize,
 }
 
 #[derive(Serialize)]
@@ -129,6 +130,7 @@ pub async fn status(State(app): State<Arc<App>>) -> ApiResult<Status> {
             version: app.git_version.clone(),
             worktrees: app.git.is_some() && app.repos.supported(),
             minimum_for_worktrees: bridge_git::GitVersion::WORKTREES.to_string(),
+            processes: app.git.as_ref().map_or(0, bridge_git::Git::running),
         },
         sessions: SessionCounts {
             active: app.supervisor.live_count(),

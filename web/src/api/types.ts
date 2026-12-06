@@ -221,7 +221,13 @@ export interface DaemonStatus {
   log_dir: string;
   os: string;
   arch: string;
-  git: { available: boolean; version: string | null; worktrees: boolean; minimum_for_worktrees: string };
+  git: {
+    available: boolean;
+    version: string | null;
+    worktrees: boolean;
+    minimum_for_worktrees: string;
+    processes: number;
+  };
   sessions: { active: number; total: number };
 }
 
