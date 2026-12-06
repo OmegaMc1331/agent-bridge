@@ -4,6 +4,46 @@ All notable changes to Agent Bridge are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-06
+
+Agent Supervision. See what every session is doing, how much processor time and memory it uses, how each of its runs ended, and what happened while you were away, and be told when an agent exits with an error or prints in a session nobody is watching. Supervision only observes: it never stops, restarts, answers or types into an agent, and never reads what agents print. It works the same for every terminal program, because it relies on the operating system and the terminal, not on the agent. The database moves to schema 4 at the first start, after a backup. See [docs/supervision.md](docs/supervision.md), the [migration guide](docs/migration-v0.4.0.md) and the [audit](docs/v0.4.0-audit.md).
+
+### Added
+
+- **Supervision view** (`Ctrl+Alt+O`): every session with its process state (starting, running, stopping, exited with its code or signal, failed to start, interrupted), terminal activity measured on the monotonic clock (output now, quiet, no output for the silence threshold, not running), CPU and memory, current run and branch, sorted and filtered, with counts above. A session's details show when it last printed and received input, its CPU and memory over five minutes or an hour, and its runs; **Open terminal** shows its existing terminal and never creates a session. The agent's own state is reported as *unknown*: no agent tells Agent Bridge what it is doing, and nothing is guessed from what it prints.
+- **Runs.** Each start of a session is a numbered run that records the profile and program names (never the arguments), working tree, branch, process id, start and end, and why it ended: stopped by you, restarted, Agent Bridge shut down, the process exited by itself, it failed to start, or Agent Bridge was killed before the end was seen (*interrupted*, with no exit code made up). A stop you asked for is never reported as a crash, whatever code the process returns.
+- **Resource monitoring.** CPU as a percentage of one logical processor and resident memory, for the processes Agent Bridge started and their descendants: the session's job object on Windows, its process session on Linux, its process group and descendants on macOS. Processes are matched by id and start time, so a reused process id never adds another program's time. Figures that cannot be measured are shown as such, never as zero. Sampling every 2 seconds while someone looks, every 10 seconds otherwise; can be turned off. See [docs/resource-monitoring.md](docs/resource-monitoring.md).
+- **Activity** (`Ctrl+Alt+Y`): a timeline of 21 kinds of typed events (process, terminal, resources, Git, supervision), recorded by the daemon with or without a window open, kept across restarts, filtered by category, severity, session and text, paged, and exported as JSON or CSV (cells a spreadsheet would read as formulas are escaped). A window that reconnects reads what it missed by sequence, without duplicates. Git changes name the working tree, never a session or an agent. See [docs/supervision-events.md](docs/supervision-events.md).
+- **Notifications.** A notification center behind a bell with the unread count, toasts in a window that is in view, and desktop notifications from the browser when you allow them and no window is in view (one tab shows them). Seven rules by default (unexpected exit or failed start, output nobody is viewing, a missing working tree, a failed Git operation on; silence, CPU and memory thresholds off), editable in **Settings → Supervision** with a scope and a cooldown, plus rules of your own. Rules only create notifications. The daemon creates one notification per event whatever the number of windows, and never twice for the same event. See [docs/notifications.md](docs/notifications.md).
+- **Settings → Supervision**: silence threshold (30 seconds to 30 minutes, 5 minutes by default), resource measurement, desktop notifications, history kept 7, 14, 30 or 90 days, and the rules.
+- Palette commands for every supervision action: show supervision, activity or terminals, show session details and execution history, filter sessions, refresh resource metrics, show notifications, mark all notifications read, export activity as JSON or CSV, open notification settings.
+- REST routes under `/api/v1/supervision`, `/api/v1/notifications` and `/api/v1/notification-rules`; event stream messages `supervision_event`, `notification_created`, `notifications_changed` and `notification_rules_changed`; `supervision` in the preferences; `GET /api/v1/git/activity` with the counters of Git processes and shared reads.
+- Tests for the 28 supervision scenarios (SUP-01 to SUP-28, listed in [docs/testing.md](docs/testing.md#supervision)), a 26-step end-to-end scenario in Chromium and Firefox with an accessibility audit of every supervision view, desktop notification permissions tested in the browser, runtime scenario S-12 (terminals while three clients read supervision without pause), Git scenario Q-08 (SHA-256, sparse checkout, `extensions.worktreeConfig`, partial clone and Git LFS repositories), and `scripts/real-agents.mjs --supervision`.
+
+### Changed
+
+- **Shared Git reads.** Identical status, diff, history, branch, commit and comparison requests share one Git process while it runs and reuse its result for a second (30 seconds for a history page); `?refresh=true` asks for a result read after the request; a change seen by the repository monitor makes earlier results stale at once. Git processes are admitted by class (at most 8, of which 6 reads and 3 background reads), so the panel's periodic refresh and supervision never take the place of a read you asked for or of an operation. In S-11, three clients reading Git without pause now start 0.56 to 0.80 Git processes per read instead of 2.75 to 2.88.
+- On Windows, a terminal burst while three clients read Git without pause takes 2.56 times as long as alone on the hosted runner, at the median of five runs (v0.3.0: 8.96 times).
+- The database moves to schema 4 (runs, events, notifications and rules), after a copy named `agent-bridge.db.schema-3.<time>.backup`. Nothing existing changes.
+- The faint text colour is slightly lighter, so secondary text reaches a contrast of 4.5:1 on every background.
+- The Runtime qualification workflow compares performance with v0.3.0, and the installer tests update from v0.3.0 and v0.2.3 and check the migration to schema 4 at the first start. Short runtime runs take the daemon's starting handle count after one session warmed it up.
+
+### Fixed
+
+- On Windows, creating a working tree with a new branch in a folder you cannot write to left the new branch behind (v0.3.0 limitation L-08): the folder is now checked before Git runs, as on Linux and macOS, and Q-06 covers it on Windows.
+- macOS browser shortcuts on `Cmd+Option` and combinations such as `Meta+Shift+N` were not recognised as reserved when assigning a shortcut.
+
+### Known limitations
+
+- The agent's own state (working, waiting for you, waiting for an approval) is unknown for every agent. The structured sources of Claude Code, Codex, OpenCode and Gemini CLI were studied; each needs a change to the agent's own configuration, and several send conversation content, so no adapter is shipped.
+- *No output* means only that nothing was printed: a silent agent may be working, waiting for a model, or waiting for you.
+- Resource figures cover the processes Agent Bridge started and their descendants on this computer; a process that leaves the session's job, session or process group is not counted. Resource histories are kept in memory only.
+- Desktop notifications need a page of Agent Bridge open and the browser's permission; with no page open, notifications wait in the center.
+- On Windows, Git reads made without pause still slow a terminal that prints heavily, less than in v0.3.0: 2.4 to 3.4 times as long on the hosted runner, against 4.9 to 9.2 times ([audit L-06](docs/v0.4.0-audit.md#known-limitations)).
+- The daemon uses 0.4 to 2.4 MiB more memory than v0.3.0 with up to ten sessions, and creating, stopping and deleting a session takes 1.5 to 9.1 ms more at the median on Linux and macOS ([comparison](docs/runtime-qualification.md#v040-against-v030)).
+- Real agents (Codex, Claude Code, OpenCode) were supervised on Windows only; Gemini CLI was not installed on the test machine.
+- The limitations of v0.3.0 remain, apart from L-08: Agent Bridge does not watch every file of a working tree, Git runs the repository's hooks, a folder held open on Windows is left behind after removal, exFAT and FAT32 repositories need `safe.directory`, and the ConPTY limitations of v0.2.3.
+
 ## [0.3.0] - 2026-12-06
 
 Git Integration. Give each agent its own Git working tree and branch, see what every working tree changed, and keep sessions, branches and folders consistent, without Agent Bridge ever committing, merging, pushing or deleting your work. Git 2.36 or later is needed for working trees; Agent Bridge uses the Git already installed and never downloads it. The database moves to schema 3 at the first start, after a backup; updating from v0.2.x keeps all data. See [docs/git-integration.md](docs/git-integration.md), [docs/migration-v0.3.0.md](docs/migration-v0.3.0.md) and the [audit](docs/v0.3.0-audit.md).
@@ -180,7 +220,8 @@ First release.
 - Documentation: architecture, agent profiles, session lifecycle, terminal protocol and REST API, security, platform support, testing and performance.
 - Test suites: Rust unit and integration tests, web unit tests, Playwright end-to-end tests in Chromium and Firefox, terminal fidelity checks against recordings of real programs, a real-agent check and performance measurements.
 
-[Unreleased]: https://github.com/OmegaMc1331/agent-bridge/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/OmegaMc1331/agent-bridge/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/OmegaMc1331/agent-bridge/releases/tag/v0.4.0
 [0.3.0]: https://github.com/OmegaMc1331/agent-bridge/releases/tag/v0.3.0
 [0.2.3]: https://github.com/OmegaMc1331/agent-bridge/releases/tag/v0.2.3
 [0.2.2]: https://github.com/OmegaMc1331/agent-bridge/releases/tag/v0.2.2

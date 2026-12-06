@@ -167,10 +167,10 @@ All of it is stored locally in `%LOCALAPPDATA%\AgentBridge` on Windows, `~/Libra
 | Platform | Status |
 |---|---|
 | Windows 10 1809+ / 11, x64 | Tested on a real machine (all suites, real agents, performance) and in CI. |
-| Linux x64 | Tested in CI (Rust, end-to-end, terminal fidelity, release binary). |
-| macOS, Apple silicon | Tested in CI (Rust, end-to-end, release binary). |
-| Linux arm64 | Release binary built and smoke-tested on an arm64 runner. |
-| macOS, Intel | Release binary cross-compiled; not run. |
+| Linux x64 | Tested in CI (Rust, end-to-end, terminal fidelity, release binary) and in the runtime qualification. |
+| macOS, Apple silicon | Tested in CI (Rust, end-to-end, release binary) and in the runtime qualification, also with Apple's Git. |
+| Linux arm64 | Release binary built and smoke-tested on an arm64 runner; the runtime qualification runs there natively: Git, supervision and resource sampling, PTY, runtime scenarios, performance, installers. |
+| macOS, Intel | Release binary cross-compiled on Apple silicon and smoke-tested on an Intel runner; the runtime qualification runs there natively: Git (also with Apple's Git), supervision and resource sampling, PTY, runtime scenarios, performance, installers. |
 
 Browsers: tested with Microsoft Edge, Chromium and Firefox. See [platform support](docs/platform-support.md).
 
@@ -224,8 +224,8 @@ needs Rust 1.94+, Node.js 24+ and a C compiler. [CONTRIBUTING.md](CONTRIBUTING.m
 - On Windows, a working tree whose folder another program keeps open (a terminal or editor opened in it) cannot be removed completely: Git deletes its files and stops listing it, but the empty folder stays until that program closes; Agent Bridge says so and lets you forget it ([details](docs/worktrees.md#removing-a-managed-working-tree)).
 - On exFAT, FAT32 and some network drives, Git refuses repositories as owned by someone else until you add them to `safe.directory` yourself; Agent Bridge reports them as unsafe and never changes that setting.
 - On Windows, a working tree destination longer than about 260 characters fails in Git unless long paths are enabled in Windows and in Git; Agent Bridge does not enable them, and nothing is left behind ([details](docs/platform-support.md#git)).
-- On Windows, Git reads made without pause slow a terminal that prints heavily (4.9 to 9.6 times as long in the qualification's worst case); the interface's own reads do not ([audit F-10](docs/v0.3.0-audit.md#f-10-git-reads-competing-with-a-terminal-on-windows)).
-- A bare repository cannot be a project. Git LFS and other filters, partial clones, SHA-256 repositories, sparse checkouts and `extensions.worktreeConfig` have not been tested ([Git configurations](docs/git-integration.md#git-configurations)).
+- On Windows, Git reads made without pause slow a terminal that prints heavily: 2.4 to 3.4 times as long in the qualification, against 4.9 to 9.2 times with v0.3.0 ([audit L-06](docs/v0.4.0-audit.md#known-limitations)).
+- A bare repository cannot be a project. SHA-256 repositories, cone-mode sparse checkouts, `extensions.worktreeConfig`, partial clones and Git LFS are qualified; Git filters other than LFS, non-cone sparse checkouts and repositories in WSL opened from Windows are not tested ([Git configurations](docs/git-integration.md#git-configurations)).
 - Supervision cannot tell what an agent is doing: no agent reports its state to Agent Bridge, so it is shown as *unknown*, and *no output* only means the terminal printed nothing, not that the agent is stuck or waiting ([details](docs/supervision.md#agent-integrations)).
 - Resource figures cover the processes a session started on this computer; a helper that leaves the session's job (Windows), session (Linux) or process group (macOS) is not counted, and memory shared between processes is counted in each ([details](docs/resource-monitoring.md)).
 - Desktop notifications need the browser's permission and an open Agent Bridge page; without one, notifications wait in the notification center.
