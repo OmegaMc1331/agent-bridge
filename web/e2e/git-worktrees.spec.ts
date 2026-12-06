@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
+import AxeBuilder from "@axe-core/playwright";
 import { type BrowserContext, type Locator, type Page, expect, test } from "@playwright/test";
 
 import { api, git, processAlive, signInLink, state } from "./env";
@@ -233,6 +234,16 @@ async function expectProcessesUnchanged() {
   }
 }
 
+async function expectAccessible(target: Page, include: string) {
+  const results = await new AxeBuilder({ page: target }).include(include).analyze();
+  expect(
+    results.violations.map(
+      (violation) =>
+        `${violation.id}: ${violation.nodes.map((node) => `${node.target.join(" ")} (${node.failureSummary ?? ""})`).join("; ")}`,
+    ),
+  ).toEqual([]);
+}
+
 async function openRemoval(name: Name): Promise<Locator> {
   await worktreeRow(page, worktrees[name].id)
     .getByRole("button", { name: `${label(name)} actions` })
@@ -413,6 +424,7 @@ test("steps 1-23: worktrees, sessions, status, diffs, history, compare, reopenin
     await chooseWorktree("main");
     await expect(changes.getByRole("region", { name: "Untracked" })).toContainText("notes.txt");
     await expect(changes).not.toContainText("ui.txt");
+    await expectAccessible(page, '[data-testid="git-panel"]');
   });
 
   await test.step("10. diffs of a modified and an untracked file", async () => {
@@ -461,6 +473,7 @@ test("steps 1-23: worktrees, sessions, status, diffs, history, compare, reopenin
     await chooseWorktree("api");
     await expect(commits.getByRole("button").first()).toContainText("Add API endpoint");
     await expect(commits).not.toContainText("Add UI screen");
+    await expectAccessible(page, '[data-testid="git-panel"]');
   });
 
   await test.step("13. compare branches from their common ancestor", async () => {
