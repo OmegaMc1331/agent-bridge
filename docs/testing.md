@@ -143,6 +143,35 @@ On macOS, the workflow runs the daemon's working tree tests and the Git qualific
 
 Locally on Windows 11 (debug build, 5,000 files and 1,250 commits) Q-01 to Q-05 passed with Git 2.55, and Q-06 and Q-08 with Git 2.55 and Git LFS 3.7.1. Results for the five targets are in [platform-support.md](platform-support.md#git) and the [v0.3.0 audit](v0.3.0-audit.md).
 
+## Supervision
+
+Each scenario of the v0.4.0 brief (SUP-01 to SUP-28) has at least one automated test. The daemon tests start the real binary with a fresh data directory and run on Windows, Linux and macOS in CI.
+
+| Scenario | What is checked | Where |
+|---|---|---|
+| SUP-01, SUP-03 | Create, start, stop and restart: one run per start, `user_stop` and `restart` recorded whatever code the process returns, no crash reported for a stop you asked for. | `tests/daemon/supervision.rs` `sup01_sup03_…`; end-to-end steps 12 and 21–22 |
+| SUP-02 | An unexpected exit keeps its code, is a warning, and creates exactly one notification. | `sup02_…`; end-to-end steps 13–14 |
+| SUP-04, SUP-05 | Last output and input times, the transitions from output to quiet to no output; a silent live process is *No output*, still running, never exited or blocked. | `sup04_sup05_…`; `supervision/activity.rs` |
+| SUP-06 | Output in a hidden session is unread in the session, the overview and one notification, and all three clear when it is viewed. | `sup06_…`; end-to-end steps 7–8 |
+| SUP-07, SUP-08 | A fixture keeping one processor busy with a child and a grandchild doing the same, and one holding a known amount of memory: CPU, memory and process counts on each system. | `sup07_sup08_…` |
+| SUP-09 | A process id reused by another process never adds that process's time. | `supervision/resources.rs` `a_reused_process_id_does_not_count_another_process_time` |
+| SUP-10 | Measurement off, or a session that ended: no figures, never zeros. | `sup10_…` |
+| SUP-11 | A threshold is crossed once after holding for its duration, recovers once below 90%, and respects the cooldown. | `sup11_…`; `resources.rs`; end-to-end steps 10–11 |
+| SUP-12, SUP-23 | Events and runs survive a daemon restart; a run whose end was not observed (daemon killed) is *interrupted* with no exit code. | `sup12_sup23_…`; end-to-end steps 25–26 |
+| SUP-13, SUP-14, SUP-15 | Events are collected with no client; several clients reconnecting read what they missed with no duplicate; one notification per event whatever the number of clients. | `sup13_sup14_sup15_…`; `stores/supervision.test.ts`; end-to-end steps 15–18 |
+| SUP-16 | Desktop notifications unavailable, allowed and refused: the center keeps working and says which applies; allowed, one desktop notification appears while the page is out of view. | `e2e/supervision.spec.ts` (Chromium for permissions, Chromium and Firefox without the API); `features/supervision/desktop.test.ts` |
+| SUP-17 | Retention removes what is older than the setting and beyond the limits, in batches, and keeps running runs and recent records. | `tests/storage.rs` `sup17_…` |
+| SUP-18 | A change in a working tree shared by two sessions is an event of the working tree, with no session. | `sup18_…`; end-to-end step 9 |
+| SUP-19 | Twelve identical concurrent status reads start Git once (three processes: status and two line counts). | `tests/daemon/worktrees.rs` `sup19_…` |
+| SUP-20 | Cached reads never stand in for the checks made before removing or switching. | `worktrees.rs` `sup20_…` |
+| SUP-21 | Terminal fidelity, throughput and typed input while supervision is read without pause. | S-12 in the [runtime qualification](runtime-qualification.md), on the five targets |
+| SUP-22 | A full journal drops activity events, counts them, and still keeps an exit. | `supervision/mod.rs` `sup22_…` |
+| SUP-24 | A database written by the published v0.3.0 is upgraded with every row kept and a backup identical to the original. | `tests/storage.rs` `sup24_…`; the installer tests |
+| SUP-25 | A synthetic secret given to an agent (environment, command line, output) appears in no event, notification, overview, run, export or log. | `sup25_…`; end-to-end steps 7 and 23–24 (a secret typed into a shell and printed, absent from both exports) |
+| SUP-26 | Supervision, event, notification and rule routes refuse requests without a token or from another origin. | `sup26_…` |
+| SUP-27 | Moving the computer's clock neither creates nor stretches a silence, so no extra event or notification. | `supervision/activity.rs` `a_clock_change_does_not_create_or_stretch_a_silence` |
+| SUP-28 | A deleted session and a removed working tree keep their names and ids in events and runs, and their runs can still be read. | `sup28_history_keeps_its_references_after_a_session_is_deleted`; `worktrees.rs` `sup28_history_keeps_its_references_after_a_working_tree_is_removed` |
+
 ## Terminal fidelity
 
 A reconnecting browser receives a snapshot instead of the full output history, so the snapshot must rebuild exactly the screen the agent drew. `tests/fidelity/` holds raw output recorded from real programs (vim, less, nano, tmux, top, whiptail and a Python curses program using colours, line drawing and wide characters) at 100 × 30 with `tests/fidelity/record-linux.sh`. `truecolor.bin` is the output of `truecolor_demo.py`, which writes 24-bit colours into the scrollback, on the main screen and on an alternate screen erased with a colour, as agents such as OpenCode do; none of the recorded programs uses 24-bit colour. `styles.bin` is the output of `styles_demo.py`: bold and faint text next to each other, underlined inverse selections, and synchronized updates (`?2026`), one of them left unfinished, as Codex draws its screen.
