@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { connect } from "node:net";
 import { join } from "node:path";
@@ -15,6 +15,7 @@ import {
   machine,
   mib,
   now,
+  percentile,
   processSample,
   root,
   round,
@@ -25,7 +26,7 @@ const require = createRequire(join(root, "web", "package.json"));
 const { Terminal } = require("@xterm/headless");
 const { Unicode11Addon } = require("@xterm/addon-unicode11");
 
-const SCENARIOS = ["S-01", "S-02", "S-03", "S-04", "S-05", "S-06", "S-07", "S-08", "S-09", "S-10"];
+const SCENARIOS = ["S-01", "S-02", "S-03", "S-04", "S-05", "S-06", "S-07", "S-08", "S-09", "S-10", "S-11"];
 const KINDS = ["ascii", "unicode", "ansi", "long", "cursor", "nonewline", "alt"];
 const { values: options } = parseArgs({
   options: {
@@ -1026,6 +1027,89 @@ async function boundedMemory() {
   return [result];
 }
 
+function commitMany(repo, files) {
+  for (let index = 0; index < files; index++) {
+    const dir = join(repo, "src", `part-${index % 50}`);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, `file-${index}.txt`), `line ${index}\n`.repeat(20));
+  }
+  const git = (...args) =>
+    execFileSync(
+      "git",
+      [
+        "-c",
+        "user.name=Agent Bridge Qualification",
+        "-c",
+        "user.email=qualification@agent-bridge.invalid",
+        "-c",
+        "commit.gpgsign=false",
+        "-C",
+        repo,
+        ...args,
+      ],
+      { stdio: "pipe" },
+    );
+  git("add", ".");
+  git("commit", "--quiet", "-m", `${files} files`);
+  writeFileSync(join(repo, "README.md"), "changed while a terminal prints\n".repeat(200));
+}
+
+let gitPrepared = false;
+
+async function gitDuringOutput() {
+  if (!gitPrepared) commitMany(project.path, 2000);
+  gitPrepared = true;
+  const listed = await api("GET", `/api/v1/projects/${project.id}/worktrees`);
+  const worktree = listed.worktrees[0].id;
+  const reads = [
+    `/api/v1/worktrees/${worktree}/status?refresh=true`,
+    `/api/v1/worktrees/${worktree}/diff?path=README.md`,
+    `/api/v1/worktrees/${worktree}/history?limit=50`,
+    `/api/v1/repositories/${listed.repository.id}/branches`,
+  ];
+  const quietRun = await burst("ascii", heaviest, {
+    id: "S-11",
+    name: `${heaviest} lines without Git reads`,
+  });
+  const loaded = await burst("ascii", heaviest, {
+    id: "S-11",
+    name: `${heaviest} lines while three clients read Git`,
+    during: async ({ main, problems, metrics, done }) => {
+      const latencies = [];
+      let running = true;
+      const reader = async (offset) => {
+        for (let turn = offset; running; turn++) {
+          const started = now();
+          try {
+            await api("GET", reads[turn % reads.length]);
+            latencies.push(now() - started);
+          } catch (error) {
+            problems.push(`a Git read failed: ${error.message}`);
+            running = false;
+          }
+        }
+      };
+      const readers = [0, 1, 2].map(reader);
+      try {
+        await main.waitFor(done, budget(heaviest));
+      } finally {
+        running = false;
+        await Promise.all(readers);
+      }
+      metrics.gitReads = latencies.length;
+      metrics.gitReadP95Ms = latencies.length > 0 ? round(percentile(latencies, 95)) : null;
+      if (latencies.length === 0) problems.push("no Git read finished while the terminal printed");
+    },
+  });
+  loaded.metrics.withoutGitMs = quietRun.metrics.ms;
+  if (quietRun.ok && loaded.metrics.ms > quietRun.metrics.ms * 3 + 5000) {
+    loaded.problems.push(
+      `the output took ${loaded.metrics.ms} ms while Git was read, ${quietRun.metrics.ms} ms without`,
+    );
+  }
+  return [quietRun, loaded];
+}
+
 const RUNNERS = {
   "S-01": singleBurst,
   "S-02": concurrentBursts,
@@ -1037,6 +1121,7 @@ const RUNNERS = {
   "S-08": resizeUnderLoad,
   "S-09": inputUnderLoad,
   "S-10": boundedMemory,
+  "S-11": gitDuringOutput,
 };
 
 async function main() {
