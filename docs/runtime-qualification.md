@@ -123,15 +123,15 @@ Other differences above 10% did not hold up statistically: keystroke echo p95 on
 
 ## Platform coverage
 
-| Target | Build and smoke test | Rust tests | Runtime scenarios | Browser end-to-end | Reload repetitions | Performance | Installers |
-|---|---|---|---|---|---|---|---|
-| Linux x86_64 | Yes | Yes | Yes | Chromium, Firefox | Chromium, Firefox | Yes | Yes |
-| Linux ARM64 | Yes | — | Yes | — | — | Yes | Yes |
-| macOS Apple silicon | Yes | Yes | Yes | Chromium, Firefox | Chromium, Firefox | Yes | Yes |
-| macOS Intel | Yes | — | Yes | — | — | Yes | Yes |
-| Windows x86_64 | Yes | Yes | Yes | Chromium, Firefox | Chromium, Firefox, and Chromium under load | Yes | Yes |
+| Target | Build and smoke test | Rust tests | Git tests and Q-01 to Q-07 | Runtime scenarios | Browser end-to-end | Reload repetitions | Performance | Installers |
+|---|---|---|---|---|---|---|---|---|
+| Linux x86_64 | Yes | Yes | Yes | Yes | Chromium, Firefox | Chromium, Firefox | Yes | Yes |
+| Linux ARM64 | Yes | Git crate and daemon working tree tests | Yes | Yes | — | — | Yes | Yes |
+| macOS Apple silicon | Yes | Yes | Yes, also with Apple's Git | Yes | Chromium, Firefox | Chromium, Firefox | Yes | Yes |
+| macOS Intel | Yes | Git crate and daemon working tree tests | Yes, also with Apple's Git | Yes | — | — | Yes | Yes |
+| Windows x86_64 | Yes | Yes | Yes | Yes | Chromium, Firefox | Chromium, Firefox, and Chromium under load | Yes | Yes |
 
-Every cell marked yes runs natively on that target. All runs are on GitHub's hosted runners: four processors (three on Apple silicon), no GPU, shared hardware. Terminal fidelity recordings are checked on Linux only. Linux ARM64 and macOS Intel are qualified for the release binary, the runtime scenarios, performance and installation, but the Rust test suite and the browser are not run there.
+Every cell marked yes runs natively on that target. All runs are on GitHub's hosted runners: four processors (three to five on Apple silicon), no GPU, shared hardware. Terminal fidelity recordings are checked on Linux only. Linux ARM64 and macOS Intel are qualified for the release binary, Git, the runtime scenarios, performance and installation; the rest of the Rust test suite and the browser are not run there.
 
 ## Platform differences
 
@@ -141,7 +141,8 @@ Every cell marked yes runs natively on that target. All runs are on GitHub's hos
 
 ## Limitations
 
-- Real agents were not part of the qualification; paid model calls are not repeated to test a terminal.
+- Real agents are not part of this workflow; paid model calls are not repeated to test a terminal. For v0.3.0 they were run separately, in working trees on Windows ([results](measurements/real-agents-v0.3.0-windows-x64.json)).
+- On the hosted Windows runner, S-11's burst takes 4.9 to 9.6 times as long with Git reads (1.8 to 2.4 times on the other targets); see [audit F-10](v0.3.0-audit.md#f-10-git-reads-competing-with-a-terminal-on-windows).
 - Hosted runners have no GPU. The WebGL renderer is exercised by Firefox on macOS, not on Windows.
 - An intermittent fault rarer than the number of repetitions can still exist.
 - After the heavy scenarios, the daemon's resident memory does not return to its starting level. On Linux it rose in steps of about 1.5 MiB during session cycles, then levelled off: 67.7 MiB on x86_64 and 63.2 MiB on ARM64 over the last 14 of 40 rounds, with the handle count flat (run 47547698957). It fell during the cycles on Windows and macOS Apple silicon. The cause of the steps was not determined.
