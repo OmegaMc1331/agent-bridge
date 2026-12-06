@@ -440,9 +440,12 @@ jobs:
             --before "$(ls measurements/git-before-*.json | paste -sd, -)" \
             --after "$(ls measurements/git-after-*.json | paste -sd, -)" \
             --out "measurements/git-comparison-${{ matrix.os }}.json"
+      - name: Install the terminal emulator used to check screens
+        working-directory: web
+        run: npm ci
       - name: S-11, 100,000 lines while three clients read Git, interleaved
         run: |
-          set -uo pipefail
+          set +e -uo pipefail
           for pair in $(seq "$PAIRS"); do
             if [ $((pair % 2)) -eq 1 ]; then order="before after"; else order="after before"; fi
             for build in $order; do
@@ -455,7 +458,7 @@ jobs:
           done
       - name: S-11 with every Git process counted
         run: |
-          set -uo pipefail
+          set +e -uo pipefail
           real_git="$(command -v git)"
           if [ "${{ runner.os }}" = "Windows" ]; then real_git="$(cygpath -w "$real_git")"; fi
           counted="$RUNNER_TEMP/counted-git"
