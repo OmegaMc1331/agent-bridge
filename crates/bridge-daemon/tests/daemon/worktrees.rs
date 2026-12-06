@@ -1210,6 +1210,60 @@ fn g13_concurrent_creations_of_one_branch_stay_consistent() {
 }
 
 #[test]
+fn g13_an_operation_sent_twice_runs_once() {
+    let daemon = Daemon::start();
+    let token = daemon.browser_token();
+    let root = daemon.home.path();
+    let main = git_repository(root, "repo");
+    let project = project_at(&daemon, &token, &main);
+    let operation_id = "6f1c2a7e-3b4d-4c5e-8f90-1a2b3c4d5e6f";
+    let body = json!({
+        "mode": "new_branch",
+        "branch": "once",
+        "path": root.join("once").to_string_lossy(),
+        "operation_id": operation_id,
+    });
+    let first = create_worktree(&daemon, &token, &project, body.clone());
+    assert_eq!(first["state"], "succeeded", "{first}");
+    assert_eq!(first["id"], operation_id);
+    let (status, again) = daemon.call(
+        "POST",
+        &format!(
+            "/api/v1/projects/{}/worktrees",
+            project["id"].as_str().unwrap()
+        ),
+        Some(&token),
+        Some(body),
+    );
+    assert_eq!(status, 200, "{again}");
+    assert_eq!(again["id"], operation_id);
+    assert_eq!(again["state"], "succeeded");
+    assert_eq!(again["worktree_id"], first["worktree_id"]);
+    let listed = git_in(&main, &["worktree", "list", "--porcelain"]);
+    assert_eq!(
+        listed.matches("branch refs/heads/once").count(),
+        1,
+        "{listed}"
+    );
+    let view = worktrees(&daemon, &token, &project);
+    assert_eq!(view["worktrees"].as_array().unwrap().len(), 2);
+    let (status, reused) = daemon.call(
+        "POST",
+        &format!(
+            "/api/v1/worktrees/{}/switch-branch",
+            first["worktree_id"].as_str().unwrap()
+        ),
+        Some(&token),
+        Some(json!({"branch": "other", "operation_id": operation_id})),
+    );
+    assert_eq!(
+        (status, reused["error"]["code"].as_str()),
+        (409, Some("operation_conflict")),
+        "{reused}"
+    );
+}
+
+#[test]
 fn g15_an_interrupted_creation_is_reconciled_after_a_restart() {
     let daemon = Daemon::start();
     let token = daemon.browser_token();
