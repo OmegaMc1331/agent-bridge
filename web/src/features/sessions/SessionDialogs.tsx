@@ -8,9 +8,23 @@ import { Dialog } from "../../components/Dialog";
 import { Callout, Code, FieldShell, TextField } from "../../components/Field";
 import { useApp } from "../../stores/app";
 import { openDialog } from "../../stores/dialogs";
+import { branchLabel, worktreeLabel } from "../../stores/git";
+import { selectClass } from "../git/GitDialogs";
+import { useWorktreeList } from "../git/hooks";
 import { deleteSession, restartSession, stopSession } from "./actions";
 
-export function NewSessionDialog({ projectId, onClose }: { projectId: string | null; onClose: () => void }) {
+const CREATE_WORKTREE = "create";
+
+export function NewSessionDialog({
+  projectId,
+  worktreeId = null,
+  onClose,
+}: {
+  projectId: string | null;
+  worktreeId?: string | null;
+  onClose: () => void;
+}) {
+  const worktreesSupported = useApp((state) => state.status?.git.worktrees ?? false);
   const projects = useApp((state) => state.projects);
   const profiles = useApp((state) => state.profiles);
   const sortedProjects = useMemo(
@@ -30,6 +44,15 @@ export function NewSessionDialog({ projectId, onClose }: { projectId: string | n
   const [error, setError] = useState<string | null>(null);
   const chosen = profiles.find((candidate) => candidate.id === profile);
   const chosenProject = projects.find((candidate) => candidate.id === project);
+  const list = useWorktreeList(worktreesSupported && project ? project : null);
+  const worktrees = list.data?.worktrees ?? [];
+  const [worktree, setWorktree] = useState<string>(worktreeId ?? "");
+  const home = worktrees.find((candidate) => candidate.home);
+  const selectedWorktree = worktrees.find((candidate) => candidate.id === worktree) ?? home;
+  const worktreeProblem =
+    selectedWorktree && selectedWorktree.state !== "available"
+      ? "This working tree is not available. Choose another one."
+      : null;
 
   const submit = async () => {
     if (!project || !chosen) return;
@@ -39,6 +62,7 @@ export function NewSessionDialog({ projectId, onClose }: { projectId: string | n
       const session = await api.sessions.create({
         project_id: project,
         profile_id: chosen.id,
+        worktree_id: selectedWorktree?.id,
         name: name.trim() || undefined,
       });
       const app = useApp.getState();
@@ -72,7 +96,7 @@ export function NewSessionDialog({ projectId, onClose }: { projectId: string | n
   return (
     <Dialog
       title="New session"
-      description="Starts the agent in a new terminal, inside the project folder."
+      description="Starts the agent in a new terminal, inside the folder you choose."
       onClose={onClose}
       onSubmit={() => void submit()}
       dismissible={!busy}
@@ -85,7 +109,9 @@ export function NewSessionDialog({ projectId, onClose }: { projectId: string | n
             type="submit"
             variant="primary"
             busy={busy}
-            disabled={!chosen || chosen.availability.status !== "available" || !project}
+            disabled={
+              !chosen || chosen.availability.status !== "available" || !project || Boolean(worktreeProblem)
+            }
           >
             Start session
           </Button>
@@ -98,7 +124,10 @@ export function NewSessionDialog({ projectId, onClose }: { projectId: string | n
             <select
               id={id}
               value={project}
-              onChange={(event) => setProject(event.target.value)}
+              onChange={(event) => {
+                setProject(event.target.value);
+                setWorktree("");
+              }}
               className="h-8.5 rounded-md border border-line-strong bg-canvas px-2.5 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-accent/40"
             >
               {sortedProjects.map((candidate) => (
@@ -111,6 +140,51 @@ export function NewSessionDialog({ projectId, onClose }: { projectId: string | n
         </FieldShell>
         {chosenProject && !chosenProject.git.available ? (
           <Callout tone="warn">{chosenProject.git.error ?? "This project folder is not available."}</Callout>
+        ) : null}
+        {worktreesSupported && chosenProject && chosenProject.git.available ? (
+          <FieldShell
+            label="Working tree"
+            hint={
+              selectedWorktree ? (
+                <span className="break-all font-mono">
+                  {selectedWorktree.home ? chosenProject.path : selectedWorktree.path}
+                </span>
+              ) : list.loading ? (
+                "Reading the working trees…"
+              ) : (
+                (list.error?.message ?? "The agent starts in the project folder.")
+              )
+            }
+            error={worktreeProblem}
+          >
+            {({ id, describedBy }) => (
+              <select
+                id={id}
+                aria-describedby={describedBy}
+                value={selectedWorktree?.id ?? ""}
+                onChange={(event) => {
+                  if (event.target.value === CREATE_WORKTREE) {
+                    onClose();
+                    openDialog({ kind: "create-worktree", projectId: project, thenSession: true });
+                    return;
+                  }
+                  setWorktree(event.target.value);
+                }}
+                className={selectClass}
+              >
+                {worktrees.length === 0 ? <option value="">Project folder</option> : null}
+                {worktrees.map((candidate) => (
+                  <option key={candidate.id} value={candidate.id} disabled={candidate.state !== "available"}>
+                    {worktreeLabel(candidate)} — {branchLabel(candidate)}
+                    {candidate.state !== "available" ? " (unavailable)" : ""}
+                  </option>
+                ))}
+                {list.data?.repository ? (
+                  <option value={CREATE_WORKTREE}>Create a new worktree…</option>
+                ) : null}
+              </select>
+            )}
+          </FieldShell>
         ) : null}
 
         <fieldset className="flex flex-col gap-1.5">

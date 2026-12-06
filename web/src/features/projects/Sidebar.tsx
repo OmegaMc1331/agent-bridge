@@ -7,7 +7,9 @@ import {
   Download,
   FolderGit2,
   FolderInput,
+  FolderTree,
   GitBranch,
+  GitFork,
   MoreHorizontal,
   Pencil,
   Play,
@@ -24,13 +26,18 @@ import {
 } from "lucide-react";
 import { type DragEvent, type ReactNode, forwardRef, useEffect, useMemo, useRef, useState } from "react";
 
-import { type Project, type Session, isActive } from "../../api/types";
+import { type Project, type Session, type Worktree, isActive } from "../../api/types";
 import { IconButton } from "../../components/Button";
 import { Menu, type MenuEntry } from "../../components/Menu";
 import { useApp } from "../../stores/app";
 import { openDialog } from "../../stores/dialogs";
 import { startSessionDrag, useDrag } from "../../stores/drag";
+import { branchLabel, useGit, worktreeLabel } from "../../stores/git";
 import { focusedGroup, openSessions, visibleSessions } from "../../stores/layout";
+import { worktreeActions } from "../git/actions";
+import { useWorktreeList } from "../git/hooks";
+import { openPanelFor } from "../git/target";
+import { REMOVED_GROUP, type WorktreeGroup, groupByWorktree } from "../git/tree";
 import { sessionActions } from "../sessions/actions";
 import { STATUS_LABELS, StatusDot } from "../sessions/status";
 
@@ -392,6 +399,25 @@ function ProjectItem({
   const toggle = useApp((state) => state.toggleProject);
   const setFavorite = useApp((state) => state.setFavorite);
   const reorderSessions = useApp((state) => state.reorderSessions);
+  const worktreesSupported = useApp((state) => state.status?.git.worktrees ?? false);
+  const list = useWorktreeList(worktreesSupported && !collapsed && project.git.available ? project.id : null);
+  const collapsedWorktrees = useGit((state) => state.collapsed);
+  const toggleWorktree = useGit((state) => state.toggleWorktree);
+  const tree = groupByWorktree(sessions, list.data);
+  const groups = tree.groups.filter((group) => !searching || group.sessions.length > 0);
+  const groupClosed = (group: WorktreeGroup) =>
+    tree.grouped && !searching && collapsedWorktrees.includes(group.key);
+  const order = tree.grouped ? tree.groups.flatMap((group) => group.sessions) : sessions;
+  const shownSessions = tree.grouped
+    ? groups.flatMap((group) => (groupClosed(group) ? [] : group.sessions))
+    : sessions;
+  const reorderTo = (id: string, visibleIndex: number) => {
+    const ids = order.map((session) => session.id);
+    const target = shownSessions[visibleIndex];
+    const last = shownSessions[shownSessions.length - 1];
+    const index = target ? ids.indexOf(target.id) : last ? ids.indexOf(last.id) + 1 : ids.length;
+    void reorderSessions(project.id, moved(ids, id, index));
+  };
   const [dropEdge, setDropEdge] = useState<"before" | "after" | null>(null);
   const [sessionDrop, setSessionDrop] = useState<number | null>(null);
   const problem = project.git.available ? null : project.git.error;
@@ -424,6 +450,20 @@ function ProjectItem({
       icon: <Play size={14} />,
       onSelect: () => openDialog({ kind: "new-session", projectId: project.id }),
     },
+    ...(worktreesSupported && project.git.available
+      ? ([
+          {
+            label: "New working tree…",
+            icon: <GitFork size={14} />,
+            onSelect: () => openDialog({ kind: "create-worktree", projectId: project.id }),
+          },
+          {
+            label: "Show in the Git panel",
+            icon: <FolderTree size={14} />,
+            onSelect: () => openPanelFor({ projectId: project.id, worktreeId: null }),
+          },
+        ] satisfies MenuEntry[])
+      : []),
     {
       label: project.favorite ? "Remove from favorites" : "Add to favorites",
       icon: project.favorite ? <StarOff size={14} /> : <Star size={14} />,
@@ -574,11 +614,10 @@ function ProjectItem({
             if (!id) return;
             event.preventDefault();
             useDrag.getState().end();
-            const ids = sessions.map((session) => session.id);
-            void reorderSessions(project.id, moved(ids, id, at));
+            reorderTo(id, at);
           }}
         >
-          {sessions.length === 0 ? (
+          {sessions.length === 0 && !tree.grouped ? (
             <li className="py-1 pl-7 pr-2">
               <button
                 type="button"
@@ -589,32 +628,52 @@ function ProjectItem({
               </button>
             </li>
           ) : (
-            sessions.map((session, position) => (
-              <SessionItem
-                key={session.id}
-                session={session}
-                selected={current === session.id}
-                visible={shown.has(session.id)}
-                open={open.has(session.id)}
-                dropBefore={sessionDrop === position}
-                dropAfter={sessionDrop === sessions.length && position === sessions.length - 1}
-                onMove={
-                  searching
-                    ? null
-                    : (to) =>
-                        void reorderSessions(
-                          project.id,
-                          moved(
-                            sessions.map((item) => item.id),
-                            session.id,
-                            to,
-                          ),
-                        )
-                }
-                position={position}
-                count={sessions.length}
-              />
-            ))
+            groups.map((group) => {
+              const closed = groupClosed(group);
+              const rows = closed
+                ? []
+                : group.sessions.map((session, position) => {
+                    const visibleIndex = shownSessions.indexOf(session);
+                    return (
+                      <SessionItem
+                        key={session.id}
+                        session={session}
+                        nested={tree.grouped}
+                        selected={current === session.id}
+                        visible={shown.has(session.id)}
+                        open={open.has(session.id)}
+                        dropBefore={sessionDrop === visibleIndex}
+                        dropAfter={
+                          sessionDrop === shownSessions.length && visibleIndex === shownSessions.length - 1
+                        }
+                        onMove={
+                          searching
+                            ? null
+                            : (to) => {
+                                const ids = order.map((item) => item.id);
+                                const neighbour = to < position ? group.sessions[to] : group.sessions[to - 1];
+                                if (!neighbour) return;
+                                const index = ids.indexOf(neighbour.id) + (to < position ? 0 : 1);
+                                void reorderSessions(project.id, moved(ids, session.id, index));
+                              }
+                        }
+                        position={position}
+                        count={group.sessions.length}
+                      />
+                    );
+                  });
+              if (!tree.grouped) return rows;
+              return [
+                <WorktreeRow
+                  key={`worktree-${group.key}`}
+                  group={group}
+                  projectId={project.id}
+                  collapsed={closed}
+                  onToggle={() => toggleWorktree(group.key)}
+                />,
+                ...rows,
+              ];
+            })
           )}
         </ul>
       )}
@@ -622,7 +681,92 @@ function ProjectItem({
   );
 }
 
+function WorktreeRow({
+  group,
+  projectId,
+  collapsed,
+  onToggle,
+}: {
+  group: WorktreeGroup;
+  projectId: string;
+  collapsed: boolean;
+  onToggle: () => void;
+}) {
+  const worktree: Worktree | null = group.worktree;
+  const running = group.sessions.filter((session) => isActive(session.status)).length;
+  const unread = collapsed && group.sessions.some((session) => session.unread);
+  const label = worktree
+    ? worktreeLabel(worktree)
+    : group.key === REMOVED_GROUP
+      ? "Removed working trees"
+      : "Project folder";
+  const problem =
+    worktree && worktree.state !== "available"
+      ? worktree.state === "missing"
+        ? "The folder of this working tree is missing."
+        : "Git does not list this working tree."
+      : null;
+  return (
+    <li data-testid="worktree-item" data-worktree={group.key}>
+      <div className="group relative flex h-7 items-center gap-1 rounded-md pl-4 pr-0.5 hover:bg-hover/60">
+        <button
+          type="button"
+          onClick={onToggle}
+          aria-expanded={!collapsed}
+          className="flex min-w-0 flex-1 items-center gap-1.5 rounded py-0.5 text-left focus-visible:outline-2 focus-visible:outline-accent"
+          title={worktree ? `${label} · ${branchLabel(worktree)}\n${worktree.path}` : label}
+        >
+          <ChevronRight
+            size={12}
+            className={`shrink-0 text-ink-faint transition-transform ${collapsed ? "" : "rotate-90"}`}
+          />
+          <span className={`truncate text-[12px] ${worktree ? "text-ink-muted" : "italic text-ink-faint"}`}>
+            {label}
+          </span>
+          {worktree ? (
+            <span className="flex min-w-0 shrink items-center gap-0.5 text-[11px] text-ink-faint">
+              <GitBranch size={10} className="shrink-0" />
+              <span className="truncate">{branchLabel(worktree)}</span>
+            </span>
+          ) : null}
+          {running > 0 ? (
+            <span className="ml-0.5 shrink-0 rounded bg-accent/12 px-1 text-[10px] font-semibold text-accent">
+              {running}
+            </span>
+          ) : null}
+        </button>
+        <UnreadDot unread={unread} />
+        {problem ? (
+          <span title={problem} className="shrink-0 text-warn" aria-label={`Problem: ${problem}`}>
+            <TriangleAlert size={12} />
+          </span>
+        ) : null}
+        {worktree ? (
+          <RowActions tint="bg-hover/60">
+            <IconButton
+              label={`New session in ${label}`}
+              disabled={worktree.state !== "available"}
+              onClick={() => openDialog({ kind: "new-session", projectId, worktreeId: worktree.id })}
+            >
+              <Plus size={13} />
+            </IconButton>
+            <Menu
+              label={`${label} actions`}
+              trigger={<MoreHorizontal size={14} />}
+              items={worktreeActions(worktree)}
+            />
+          </RowActions>
+        ) : null}
+      </div>
+      {!collapsed && group.sessions.length === 0 && worktree ? (
+        <p className="py-0.5 pl-10 text-[11px] text-ink-faint">No sessions</p>
+      ) : null}
+    </li>
+  );
+}
+
 interface SessionItemProps {
+  nested?: boolean;
   session: Session;
   selected: boolean;
   visible: boolean;
@@ -635,6 +779,7 @@ interface SessionItemProps {
 }
 
 function SessionItem({
+  nested = false,
   session,
   selected,
   visible,
@@ -646,6 +791,7 @@ function SessionItem({
   count,
 }: SessionItemProps) {
   const openSession = useApp((state) => state.openSession);
+  const worktreesSupported = useApp((state) => state.status?.git.worktrees ?? false);
   const active = isActive(session.status);
   const items: MenuEntry[] = [
     { label: "Open", icon: <Play size={14} />, onSelect: () => openSession(session.id) },
@@ -666,6 +812,17 @@ function SessionItem({
     active
       ? { label: "Stop", icon: <Square size={13} />, onSelect: () => sessionActions.stop(session) }
       : { label: "Restart", icon: <RotateCcw size={14} />, onSelect: () => sessionActions.restart(session) },
+    ...(worktreesSupported
+      ? ([
+          {
+            label: "Restart in a working tree…",
+            icon: <GitFork size={14} />,
+            disabled: active,
+            hint: active ? "Stop first" : undefined,
+            onSelect: () => openDialog({ kind: "restart-in-worktree", session }),
+          },
+        ] satisfies MenuEntry[])
+      : []),
     "separator",
     {
       label: "Delete",
@@ -685,7 +842,7 @@ function SessionItem({
         <span className="absolute inset-x-6 -bottom-px h-0.5 rounded bg-accent" aria-hidden="true" />
       ) : null}
       <div
-        className={`group relative flex h-7.5 items-center gap-1 rounded-md pl-6 pr-0.5 ${
+        className={`group relative flex h-7.5 items-center gap-1 rounded-md ${nested ? "pl-9" : "pl-6"} pr-0.5 ${
           selected ? "bg-hover" : "hover:bg-hover/60"
         }`}
       >
