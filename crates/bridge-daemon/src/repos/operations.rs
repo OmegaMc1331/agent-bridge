@@ -686,7 +686,34 @@ pub async fn remove_worktree(
     }
     let cwd = repository_cwd_for(app, &worktree).await?;
     tracing::info!(worktree = %id, path = %worktree.path, "removing a managed working tree");
-    git.remove_worktree(&cwd, Path::new(&worktree.path)).await?;
+    if let Err(error) = git.remove_worktree(&cwd, Path::new(&worktree.path)).await {
+        let listed = git
+            .worktrees(&cwd)
+            .await
+            .ok()
+            .is_none_or(|list| list.find(Path::new(&worktree.path)).is_some());
+        if listed {
+            return Err(error.into());
+        }
+        tracing::warn!(worktree = %id, %error, "Git unregistered the working tree but left its folder");
+        app.repos.statuses.lock().remove(&id);
+        announce(
+            app,
+            Event::WorktreeUpdated {
+                worktree_id: id,
+                project_id: worktree.project_id,
+                repository_id: worktree.repository_id,
+            },
+        );
+        return Err(ApiError::conflict(
+            "removal_incomplete",
+            format!(
+                "Git deleted the files of {} and no longer lists it, but could not delete the folder itself ({error}). \
+                 A program may still be using it: close it, delete what is left of the folder, then forget this working tree.",
+                worktree.path
+            ),
+        ));
+    }
     app.database.delete_worktree(id).await?;
     app.repos.forget_worktree(id);
     announce(

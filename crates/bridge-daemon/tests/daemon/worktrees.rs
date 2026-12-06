@@ -651,6 +651,58 @@ fn g07_files_written_by_a_session_invalidate_the_status() {
     close_gracefully(&mut socket);
 }
 
+#[cfg(windows)]
+#[test]
+fn g08_a_folder_held_open_by_another_program_is_reported_and_kept() {
+    let daemon = Daemon::start();
+    let token = daemon.browser_token();
+    let main = git_repository(daemon.home.path(), "repo");
+    let project = project_at(&daemon, &token, &main);
+    let target = daemon.home.path().join("held");
+    let linked = new_worktree(&daemon, &token, &project, "feature/held", &target);
+    std::fs::create_dir(target.join("inside")).unwrap();
+    let mut holder = std::process::Command::new(bridge_fixture::binary_path())
+        .args(["sleep", "60"])
+        .current_dir(target.join("inside"))
+        .stdout(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+
+    let check = removal(&daemon, &token, &linked);
+    assert_eq!(check["allowed"], true, "{check}");
+    let operation = remove(&daemon, &token, &linked, &check);
+    holder.kill().unwrap();
+    holder.wait().unwrap();
+    assert_eq!(operation["state"], "failed", "{operation}");
+    assert_eq!(operation["error_code"], "removal_incomplete", "{operation}");
+    assert!(target.exists());
+    let after = worktrees(&daemon, &token, &project);
+    let kept = after["worktrees"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|worktree| worktree["id"] == linked["id"])
+        .expect("the working tree is still tracked");
+    assert_eq!(kept["state"], "unlisted", "{kept}");
+    assert_eq!(removal(&daemon, &token, &linked)["forgettable"], true);
+    assert_eq!(
+        git_in(&main, &["branch", "--list", "feature/held"]).trim(),
+        "feature/held"
+    );
+
+    std::fs::remove_dir_all(&target).unwrap();
+    let (status, body) = daemon.call(
+        "POST",
+        &format!(
+            "/api/v1/worktrees/{}/forget",
+            linked["id"].as_str().unwrap()
+        ),
+        Some(&token),
+        None,
+    );
+    assert_eq!(status, 204, "{body}");
+}
+
 #[test]
 fn g08_g09_g22_removal_keeps_user_files_branches_and_history() {
     let daemon = Daemon::start();
