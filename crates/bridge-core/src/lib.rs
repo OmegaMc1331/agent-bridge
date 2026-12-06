@@ -3,6 +3,7 @@ pub mod model;
 pub mod preferences;
 pub mod presets;
 pub mod runtime;
+pub mod supervision;
 pub mod terminal;
 pub mod validate;
 pub mod workspace;

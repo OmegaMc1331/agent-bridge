@@ -10,6 +10,8 @@ const MAX_FONT_FAMILY_CHARS: usize = 120;
 const MAX_ACTION_CHARS: usize = 48;
 const MAX_BINDING_CHARS: usize = 48;
 const MAX_WORKTREE_ROOT_CHARS: usize = 1024;
+pub const SILENCE_CHOICES: [u32; 5] = [30, 60, 300, 600, 1800];
+pub const RETENTION_CHOICES: [u32; 4] = [7, 14, 30, 90];
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -66,6 +68,26 @@ pub struct GitPreferences {
     pub worktree_root: String,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct SupervisionPreferences {
+    pub silence_seconds: u32,
+    pub resource_sampling: bool,
+    pub desktop_notifications: bool,
+    pub retention_days: u32,
+}
+
+impl Default for SupervisionPreferences {
+    fn default() -> Self {
+        Self {
+            silence_seconds: 300,
+            resource_sampling: true,
+            desktop_notifications: false,
+            retention_days: 30,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Preferences {
@@ -73,6 +95,7 @@ pub struct Preferences {
     pub confirm_before_stop: bool,
     pub shortcuts: BTreeMap<String, String>,
     pub git: GitPreferences,
+    pub supervision: SupervisionPreferences,
 }
 
 impl Default for Preferences {
@@ -82,6 +105,7 @@ impl Default for Preferences {
             confirm_before_stop: true,
             shortcuts: BTreeMap::new(),
             git: GitPreferences::default(),
+            supervision: SupervisionPreferences::default(),
         }
     }
 }
@@ -123,6 +147,16 @@ impl Preferences {
         if !SCROLLBACK_CHOICES.contains(&terminal.scrollback_lines) {
             return Err(invalid(
                 "the scrollback must be 2,000, 5,000, 10,000 or 25,000 lines",
+            ));
+        }
+        if !SILENCE_CHOICES.contains(&self.supervision.silence_seconds) {
+            return Err(invalid(
+                "the silence threshold must be 30 seconds, or 1, 5, 10 or 30 minutes",
+            ));
+        }
+        if !RETENTION_CHOICES.contains(&self.supervision.retention_days) {
+            return Err(invalid(
+                "supervision events are kept for 7, 14, 30 or 90 days",
             ));
         }
         let root = &self.git.worktree_root;

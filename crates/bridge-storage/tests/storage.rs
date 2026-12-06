@@ -784,7 +784,7 @@ async fn a_database_written_by_version_0_2_3_is_upgraded_without_loss() {
     assert!(database.list_repositories().await.unwrap().is_empty());
     assert!(database.list_worktrees().await.unwrap().is_empty());
     database.close().await;
-    assert_eq!(schema_version(&path).await, 3);
+    assert_eq!(schema_version(&path).await, 4);
 
     let reopened = Database::open(&path).await.unwrap();
     assert_eq!(reopened.list_projects().await.unwrap(), projects);
@@ -1034,4 +1034,220 @@ async fn git_operations_are_recorded_and_interrupted_ones_found_again() {
             .state,
         OperationState::Succeeded
     );
+}
+
+const V0_3_0_TABLES: [&str; 13] = [
+    "agent_profiles",
+    "browser_sessions",
+    "git_operations",
+    "layouts",
+    "metadata",
+    "preferences",
+    "projects",
+    "repositories",
+    "schema_migrations",
+    "sessions",
+    "terminal_states",
+    "workspace_state",
+    "worktrees",
+];
+
+// Every row of every table, as text, so an upgrade that changes or drops a
+// value is noticed whatever the table.
+async fn table_contents(path: &Path) -> BTreeMap<String, Vec<String>> {
+    let options = sqlx::sqlite::SqliteConnectOptions::new().filename(path);
+    let pool = sqlx::SqlitePool::connect_with(options)
+        .await
+        .expect("database opens");
+    let mut contents = BTreeMap::new();
+    for table in V0_3_0_TABLES {
+        let columns: Vec<String> =
+            sqlx::query_scalar("SELECT name FROM pragma_table_info(?) ORDER BY cid")
+                .bind(table)
+                .fetch_all(&pool)
+                .await
+                .expect("columns");
+        let columns: Vec<String> = columns
+            .iter()
+            .map(|name| format!("quote(\"{name}\")"))
+            .collect();
+        // The table and column names come from the schema, not from input.
+        let sql = format!(
+            "SELECT json_array({}) FROM {table} ORDER BY rowid",
+            columns.join(", ")
+        );
+        let rows: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
+            .fetch_all(&pool)
+            .await
+            .unwrap_or_else(|error| panic!("{table}: {error}"));
+        contents.insert(table.to_owned(), rows);
+    }
+    pool.close().await;
+    contents
+}
+
+#[tokio::test]
+async fn sup24_a_database_written_by_version_0_3_0_is_upgraded_without_loss() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("agent-bridge.db");
+    std::fs::copy(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/v0.3.0.db"),
+        &path,
+    )
+    .expect("fixture copied");
+    assert_eq!(schema_version(&path).await, 3);
+    let before = table_contents(&path).await;
+    assert_eq!(before["sessions"].len(), 3);
+    assert_eq!(before["worktrees"].len(), 3);
+
+    let database = Database::open(&path).await.unwrap();
+    let found = backups(dir.path());
+    assert_eq!(found.len(), 1, "one backup was written: {found:?}");
+    assert!(found[0].starts_with("agent-bridge.db.schema-3."));
+    let preferences = database.load_preferences().await.unwrap();
+    assert_eq!(preferences.terminal.scrollback_lines, 5000);
+    assert!(!preferences.confirm_before_stop);
+    assert_eq!(preferences.supervision.silence_seconds, 300);
+    assert!(preferences.supervision.resource_sampling);
+    assert!(!preferences.supervision.desktop_notifications);
+    assert_eq!(preferences.supervision.retention_days, 30);
+    let sessions = database.list_sessions().await.unwrap();
+    assert_eq!(sessions.len(), 3);
+    assert!(sessions.iter().any(|session| session.exit_code == Some(3)));
+    assert_eq!(
+        database.latest_executions().await.unwrap().len(),
+        0,
+        "no run is invented"
+    );
+    assert_eq!(database.event_bounds().await.unwrap().count, 0);
+    database.close().await;
+
+    assert_eq!(schema_version(&path).await, 4);
+    let mut after = table_contents(&path).await;
+    let migrations = after.get_mut("schema_migrations").unwrap();
+    assert_eq!(migrations.len(), 4);
+    migrations.truncate(3);
+    assert_eq!(
+        after, before,
+        "every row written by v0.3.0 is kept as it was"
+    );
+
+    let backup = dir.path().join(&found[0]);
+    assert_eq!(schema_version(&backup).await, 3);
+    assert_eq!(
+        table_contents(&backup).await,
+        before,
+        "the backup is the v0.3.0 database"
+    );
+}
+
+#[tokio::test]
+async fn sup17_retention_removes_the_oldest_records_and_nothing_else() {
+    use bridge_core::supervision::{
+        Category, EventKind, EventPayload, EventSource, Execution, ExecutionState, Severity,
+        StopReason, SupervisionEvent,
+    };
+    use bridge_storage::EventQuery;
+    let (database, _dir) = open().await;
+    let mut project = project("/work/retention");
+    database.insert_project(&mut project).await.unwrap();
+    let profile = profile("retained");
+    database.insert_profile(&profile).await.unwrap();
+    let session = session(&project, &profile, SessionStatus::Exited);
+    database.save_session(&session).await.unwrap();
+    let now = bridge_core::model::now_ms();
+    let day = 24 * 60 * 60 * 1000;
+    let event = |occurred_at: i64| SupervisionEvent {
+        id: Uuid::new_v4(),
+        sequence: 0,
+        occurred_at,
+        kind: EventKind::TerminalIdle,
+        category: Category::Terminal,
+        source: EventSource::Terminal,
+        severity: Severity::Info,
+        project_id: Some(project.id),
+        repository_id: None,
+        worktree_id: None,
+        session_id: Some(session.id),
+        execution_id: None,
+        subject: Some("retained".into()),
+        summary: "No output for 5 minutes".into(),
+        payload: EventPayload::Silence { seconds: 300 },
+    };
+    let mut old: Vec<SupervisionEvent> = (0..50).map(|_| event(now - 40 * day)).collect();
+    database.insert_events(&mut old).await.unwrap();
+    let mut recent: Vec<SupervisionEvent> =
+        (0..250).map(|index| event(now - 1000 + index)).collect();
+    database.insert_events(&mut recent).await.unwrap();
+    assert_eq!(database.event_bounds().await.unwrap().count, 300);
+    for number in 1..=4 {
+        database
+            .insert_execution(&Execution {
+                id: Uuid::new_v4(),
+                session_id: session.id,
+                number,
+                session_name: session.name.clone(),
+                project_id: Some(project.id),
+                repository_id: None,
+                worktree_id: None,
+                worktree_path: None,
+                branch: None,
+                profile_id: Some(profile.id.clone()),
+                profile_name: profile.name.clone(),
+                program: "retained".into(),
+                process_id: None,
+                state: ExecutionState::Exited,
+                stop_reason: Some(StopReason::ProcessExit),
+                exit_code: Some(0),
+                exit_signal: None,
+                error: None,
+                started_at: now - 10_000 + number,
+                ended_at: Some(now - 5_000 + number),
+            })
+            .await
+            .unwrap();
+    }
+
+    let mut total = 0;
+    loop {
+        let trimmed = database
+            .trim_supervision(now - 30 * day, 200, 5000, 2, 40)
+            .await
+            .unwrap();
+        assert!(trimmed.events <= 40, "trimming works in bounded batches");
+        total += trimmed.events;
+        if trimmed.events + trimmed.executions == 0 {
+            break;
+        }
+    }
+    assert_eq!(total, 100, "the 50 old events and the 50 beyond the limit");
+    let bounds = database.event_bounds().await.unwrap();
+    assert_eq!(bounds.count, 200);
+    let page = database
+        .list_events(&EventQuery {
+            limit: 500,
+            ..EventQuery::default()
+        })
+        .await
+        .unwrap();
+    assert_eq!(page.len(), 200);
+    assert!(
+        page.iter().all(|event| event.occurred_at > now - day),
+        "recent events are kept"
+    );
+    assert_eq!(
+        page[0].sequence,
+        recent.last().unwrap().sequence,
+        "newest first"
+    );
+    let runs = database.session_executions(session.id, 10).await.unwrap();
+    assert_eq!(
+        runs.iter().map(|run| run.number).collect::<Vec<_>>(),
+        vec![4, 3]
+    );
+    assert!(
+        database.get_session(session.id).await.unwrap().is_some(),
+        "sessions are not trimmed"
+    );
+    assert_eq!(database.list_projects().await.unwrap().len(), 1);
 }

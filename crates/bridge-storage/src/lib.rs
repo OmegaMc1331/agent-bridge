@@ -18,6 +18,10 @@ use sqlx::sqlite::{
 use sqlx::{Row, Sqlite, Transaction};
 use uuid::Uuid;
 
+mod supervision;
+
+pub use supervision::{EventBounds, EventQuery, MAX_EVENT_PAGE, NotificationQuery, Trimmed};
+
 const MIGRATIONS: &[(i64, &str, &str)] = &[
     (1, "initial", include_str!("../migrations/0001_initial.sql")),
     (
@@ -26,6 +30,11 @@ const MIGRATIONS: &[(i64, &str, &str)] = &[
         include_str!("../migrations/0002_workspace.sql"),
     ),
     (3, "git", include_str!("../migrations/0003_git.sql")),
+    (
+        4,
+        "supervision",
+        include_str!("../migrations/0004_supervision.sql"),
+    ),
 ];
 
 const PROFILES_SEEDED: &str = "profiles_seeded";
