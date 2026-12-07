@@ -16,13 +16,16 @@ on:
         description: Runs of the whole end-to-end suite per browser
         default: "2"
       measurement_pairs:
-        description: Interleaved v0.4.0 and candidate measurement pairs
+        description: Interleaved v0.5.0 and candidate measurement pairs
         default: "5"
+      endurance_minutes:
+        description: Minutes of the S-14 run on Windows, Linux x64 and macOS Apple silicon (30 on the others)
+        default: "120"
       stub_runs:
         description: SIGINT trials per shell for the installer test stub
         default: "200"
       jobs:
-        description: Jobs to run, all or a comma-separated list of activity, scenarios, git, restoration, stub, performance and integrations
+        description: Jobs to run, all or a comma-separated list of activity, scenarios, git, restoration, stub, performance, integrations and endurance
         default: all
 
 permissions:
@@ -377,7 +380,7 @@ jobs:
           [ "$failed" -eq 0 ]
 
   performance:
-    name: v0.4.0 against the candidate (${{ matrix.os }})
+    name: v0.5.0 against the candidate (${{ matrix.os }})
     if: ${{ !inputs.jobs || inputs.jobs == 'all' || contains(format(',{0},', inputs.jobs), ',performance,') }}
     needs: web
     strategy:
@@ -391,7 +394,7 @@ jobs:
         shell: bash
     env:
       PAIRS: ${{ inputs.measurement_pairs || '5' }}
-      BASELINE: v0.4.0
+      BASELINE: v0.5.0
     steps:
       - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
@@ -521,7 +524,7 @@ jobs:
           retention-days: 30
 
   integration-performance:
-    name: Integration API against v0.4.0 (${{ matrix.os }})
+    name: Integration API against v0.5.0 (${{ matrix.os }})
     if: ${{ !inputs.jobs || inputs.jobs == 'all' || contains(format(',{0},', inputs.jobs), ',integrations,') }}
     needs: web
     strategy:
@@ -535,7 +538,7 @@ jobs:
         shell: bash
     env:
       PAIRS: ${{ inputs.measurement_pairs || '5' }}
-      BASELINE: v0.4.0
+      BASELINE: v0.5.0
     steps:
       - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
@@ -579,4 +582,49 @@ jobs:
         with:
           name: integration-performance-${{ matrix.os }}
           path: measurements
+          retention-days: 30
+
+  endurance:
+    name: S-14 prolonged runtime and integration recovery (${{ matrix.os }}, ${{ matrix.minutes || 'long' }})
+    if: ${{ !inputs.jobs || inputs.jobs == 'all' || contains(format(',{0},', inputs.jobs), ',endurance,') }}
+    needs: web
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest }
+          - { os: ubuntu-latest }
+          - { os: macos-latest }
+          - { os: ubuntu-24.04-arm, minutes: "30" }
+          - { os: macos-15-intel, minutes: "30" }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 200
+    defaults:
+      run:
+        shell: bash
+    env:
+      MINUTES: ${{ matrix.minutes || inputs.endurance_minutes || '120' }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-dist
+          path: web/dist
+      - name: Build
+        run: cargo build --release --locked -p agent-bridge -p bridge-fixture
+      - name: One continuous run
+        run: |
+          set -euo pipefail
+          mkdir -p endurance
+          node scripts/endurance.mjs --minutes "$MINUTES" --out "endurance/endurance-${{ matrix.os }}.json" | tee "endurance/endurance-${{ matrix.os }}.log"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: endurance-${{ matrix.os }}
+          path: endurance
           retention-days: 30

@@ -105,6 +105,7 @@ struct IntegrationCounts {
     adapter_protocol_version: &'static str,
     adapter_credentials: crate::integrations::adapters::CredentialStats,
     subscriptions: usize,
+    limits: crate::integrations::limits::LimitStats,
     enabled: Vec<String>,
 }
 
@@ -151,6 +152,7 @@ pub async fn status(State(app): State<Arc<App>>) -> ApiResult<Status> {
             adapter_protocol_version: crate::integrations::ADAPTER_PROTOCOL_VERSION,
             adapter_credentials: app.integrations.adapters.stats(),
             subscriptions: app.integrations.limits.subscriptions(),
+            limits: app.integrations.limits.stats(),
             enabled: app.integrations.registry.enabled_ids(),
         },
     }))

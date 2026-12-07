@@ -78,7 +78,10 @@ impl Limits {
         let (rate, burst) = class.rate();
         // A bucket that has filled up again is the same as no bucket, so
         // dropping it lets no caller send more than its rate.
-        if state.swept.is_none_or(|swept| now.duration_since(swept) >= SWEEP) {
+        if state
+            .swept
+            .is_none_or(|swept| now.duration_since(swept) >= SWEEP)
+        {
             state.swept = Some(now);
             state.buckets.retain(|(_, class), bucket| {
                 let (rate, burst) = class.rate();
