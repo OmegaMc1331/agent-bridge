@@ -133,7 +133,7 @@ try {
   ]) {
     const summary = JSON.parse(run(command, args, { cwd, env: consumerEnv }));
     assert.equal(summary.sdk, name);
-    assert.equal(summary.api_version, "1.0");
+    assert.equal(summary.api_version, "1.1");
     assert.equal(summary.product_version, version);
     assert.deepEqual(summary.sessions, []);
     assert.equal(typeof summary.events, "number");

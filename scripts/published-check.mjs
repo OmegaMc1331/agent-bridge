@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 // Uses a published Agent Bridge binary as someone updating from v0.4.0 would,
 // in a data folder of its own: the upgrade of a database written by v0.4.0,
-// an integration token, what it may and may not read, a stream ended by
-// revoking the token, the command line and a portable profile.
+// an integration token, what it may and may not read, a token limited to one
+// project paging events without global sequences, a stream ended by revoking
+// the token, the command line and a portable profile.
 //
 //   node scripts/published-check.mjs path/to/agent-bridge <expected version>
 
@@ -48,6 +49,8 @@ function cli(...args) {
 const json = (...args) => JSON.parse(cli(...args, "--json"));
 const base = `http://127.0.0.1:${port}/api/integrations/v1`;
 
+const V1_1 = { "Agent-Bridge-API-Version": "1.1" };
+
 async function get(route, secret, headers = {}) {
   const response = await fetch(`${base}${route}`, {
     headers: { ...(secret ? { Authorization: `Bearer ${secret}` } : {}), ...headers },
@@ -92,7 +95,8 @@ try {
 
   const info = await get("/info", secret);
   assert.equal(info.status, 200);
-  assert.equal(info.body.api_version, "1.0");
+  assert.equal(info.body.api_version, "1.1");
+  assert.deepEqual(info.body.api_versions, ["1.0", "1.1"]);
   assert.equal(info.body.product_version, expected);
   const sessions = await get("/sessions", secret);
   assert.equal(sessions.status, 200);
@@ -105,6 +109,27 @@ try {
   assert.equal(browser.status, 403);
   assert.equal(browser.body.error.code, "browser_requests_refused");
   step("the token reads sessions, is refused projects, and nothing answers without it or from a page");
+
+  const project = json("projects", "list")[0].id;
+  const limited = json("token", "create", "--name", "one project", "--scope", "events:read", "--project", project);
+  const refused = await get("/events", limited.secret);
+  assert.equal(refused.status, 400);
+  assert.equal(refused.body.error.code, "api_version_required");
+  const first = await get("/events?limit=1", limited.secret, V1_1);
+  assert.equal(first.status, 200, JSON.stringify(first.body));
+  assert.ok(!("latest" in first.body) && !("before" in first.body), JSON.stringify(first.body));
+  for (const event of first.body.events) assert.ok(!("sequence" in event), "no global sequence");
+  if (first.body.before_id) {
+    const older = await get(`/events?limit=1&before_id=${first.body.before_id}`, limited.secret, V1_1);
+    assert.equal(older.status, 200, JSON.stringify(older.body));
+  }
+  const numeric = await get("/events?after=0", limited.secret, V1_1);
+  assert.equal(numeric.body.error.code, "invalid_cursor");
+  const unknown = await get("/events?after_id=00000000-0000-4000-8000-000000000000", limited.secret, V1_1);
+  assert.equal(unknown.status, 410);
+  assert.equal(unknown.body.error.code, "cursor_unknown");
+  cli("token", "revoke", limited.token.id, "--yes");
+  step("a token limited to one project needs API 1.1, pages by id and sees no global sequence");
 
   const controller = new AbortController();
   const stream = await fetch(`${base}/events/stream`, {
@@ -144,13 +169,15 @@ try {
   const file = path.join(home, "fixture-agent.json");
   cli("profiles", "export", "fixture-agent", "--output", file);
   const exported = fs.readFileSync(file, "utf8");
-  assert.equal(JSON.parse(exported).format_version, 1);
-  assert.ok(exported.includes("FIXTURE_MODE"), "an ordinary variable is kept");
-  assert.ok(!exported.includes("synthetic-value-0000"), "a variable that looks secret is left out");
+  const portable = JSON.parse(exported);
+  assert.equal(portable.format_version, 1);
+  assert.deepEqual(portable.environment, { API_TOKEN: null, FIXTURE_MODE: null }, "names only, no value");
+  assert.deepEqual(portable.args, [], "no argument unless picked");
+  assert.ok(!exported.includes("synthetic-value-0000") && !exported.includes("migration"), exported);
   assert.equal(run("profiles", "import", file).code, 5, "importing asks for confirmation");
   const imported = json("profiles", "import", file, "--yes");
   assert.equal(imported.verified, false);
-  step("a profile is exported without what looks secret and imported unreviewed");
+  step("a profile is exported with variable names and no value or argument, and imported unreviewed");
 
   cli("stop");
   started = false;
