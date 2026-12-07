@@ -69,10 +69,13 @@ impl Limits {
         let mut state = self.state.lock();
         let now = Instant::now();
         let (rate, burst) = class.rate();
+        // A bucket that has filled up again is the same as no bucket, so
+        // dropping it lets no caller send more than its rate.
         if state.buckets.len() > KEPT_BUCKETS {
-            state
-                .buckets
-                .retain(|_, bucket| now.duration_since(bucket.at).as_secs() < 60);
+            state.buckets.retain(|(_, class), bucket| {
+                let (rate, burst) = class.rate();
+                bucket.tokens + now.duration_since(bucket.at).as_secs_f64() * rate < burst
+            });
         }
         let running = state.running.get(caller).copied().unwrap_or(0);
         if running >= CONCURRENT_PER_CALLER {
@@ -205,6 +208,29 @@ mod tests {
         assert!(
             limits.admit("a", Class::Read).is_ok(),
             "reads have their own rate"
+        );
+    }
+
+    #[test]
+    fn idle_buckets_are_dropped_but_a_limited_caller_stays_limited() {
+        let limits = Limits::default();
+        while limits.admit("busy", Class::Read).is_ok() {}
+        for caller in 0..2 * KEPT_BUCKETS {
+            drop(limits.admit(&format!("caller {caller}"), Class::Read));
+        }
+        assert!(
+            limits
+                .state
+                .lock()
+                .buckets
+                .contains_key(&("busy".to_owned(), Class::Read)),
+            "a caller over its rate is not forgotten while its bucket refills"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(2100));
+        drop(limits.admit("late", Class::Read));
+        assert!(
+            limits.state.lock().buckets.len() <= 2,
+            "only buckets still refilling are kept"
         );
     }
 
