@@ -295,6 +295,20 @@ test("control moves between two browsers and a reload does not take it back", as
   await sessionItem(page, "reconnect echo").click();
   const mine = terminalOf(page, echo);
   await expect(mine).toHaveAttribute("data-controller", "true");
+  // A window saves its workspace 400 ms after the last change. A second window
+  // opened sooner shows the previous one (two groups, from the earlier tests)
+  // until that save reaches it, and would briefly offer two "Take control"
+  // buttons. Wait for the save, so both windows show one group from the start.
+  await expect
+    .poll(async () => {
+      const saved = await api<{ layout: { root: { type: string; active?: string } } }>(
+        token,
+        "GET",
+        "/api/v1/workspace",
+      );
+      return saved.layout.root.type === "group" ? saved.layout.root.active : null;
+    })
+    .toBe(echo.id);
 
   const otherContext = await browser.newContext();
   try {
