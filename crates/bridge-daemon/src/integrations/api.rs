@@ -579,10 +579,21 @@ fn program_name(command: &str) -> String {
     )
 }
 
+/// A token limited to one run sees that run's session, its state and its
+/// metrics only until the session starts a later run: from then on they
+/// describe a run the token does not reach.
+async fn moved_on(app: &App, access: &Access, session: SessionId) -> Result<bool, ApiError> {
+    let Resources::Execution { id, .. } = access.resources() else {
+        return Ok(false);
+    };
+    let latest = app.database.session_executions(session, 1).await?;
+    Ok(latest.first().is_none_or(|latest| latest.id != *id))
+}
+
 async fn session_views(app: &Arc<App>, caller: &Caller) -> Result<Vec<SessionView>, ApiError> {
     let access = caller.access();
     access.require(Scope::SessionsRead)?;
-    let sessions: HashMap<SessionId, Session> = app
+    let mut sessions: HashMap<SessionId, Session> = app
         .database
         .list_sessions()
         .await?
@@ -590,6 +601,11 @@ async fn session_views(app: &Arc<App>, caller: &Caller) -> Result<Vec<SessionVie
         .filter(|session| access.session(session))
         .map(|session| (session.id, session))
         .collect();
+    if let Resources::Execution { session_id, .. } = access.resources()
+        && moved_on(app, &access, *session_id).await?
+    {
+        sessions.clear();
+    }
     let (rows, _) = supervision::rows(app).await?;
     Ok(rows
         .into_iter()
@@ -725,8 +741,12 @@ pub async fn metrics(
     UrlPath(id): UrlPath<String>,
     ApiQuery(query): ApiQuery<MetricsQuery>,
 ) -> ApiResult<supervision::Metrics> {
-    caller.access().require(Scope::MetricsRead)?;
+    let access = caller.access();
+    access.require(Scope::MetricsRead)?;
     let session = reachable_session(&app, &caller, &id).await?;
+    if moved_on(&app, &access, session.id).await? {
+        return Err(ApiError::not_found("session"));
+    }
     Ok(Json(supervision::metrics_of(
         &app,
         session.id,

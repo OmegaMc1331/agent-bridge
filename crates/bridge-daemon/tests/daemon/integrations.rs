@@ -2121,3 +2121,6 @@ mod streams;
 
 #[path = "integrations/cursors.rs"]
 mod cursors;
+
+#[path = "integrations/isolation.rs"]
+mod isolation;
