@@ -274,11 +274,40 @@ fn contains(haystack: &[u8], needle: &str) -> bool {
 }
 
 #[test]
-fn ext01_the_integration_api_refuses_browsers_and_foreign_credentials() {
+fn ext01_the_integration_api_is_discoverable_and_refuses_browsers_and_foreign_credentials() {
     let daemon = Daemon::start();
     let owner = daemon.browser_token();
     let (_, secret) = create_token(&daemon, &owner, &["projects:read"], None);
     let bearer = format!("Bearer {secret}");
+
+    let (status, info) = public(&daemon, &secret, "/info");
+    assert_eq!(status, 200, "{info}");
+    assert_eq!(info["product_version"], env!("CARGO_PKG_VERSION"));
+    assert_eq!(info["api_version"], "1.0");
+    assert_eq!(info["adapter_protocol_version"], "1.0");
+    assert_eq!(info["caller"]["kind"], "integration_token");
+    assert_eq!(info["caller"]["scopes"], json!(["projects:read"]));
+    let (status, capabilities) = public(&daemon, &secret, "/capabilities");
+    assert_eq!(status, 200, "{capabilities}");
+    let allowed = |path: &str| {
+        capabilities["endpoints"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|endpoint| {
+                endpoint["method"] == "GET" && endpoint["path"] == format!("{API}{path}")
+            })
+            .map(|endpoint| endpoint["allowed"].clone())
+    };
+    assert_eq!(allowed("/projects"), Some(json!(true)));
+    assert_eq!(allowed("/sessions"), Some(json!(false)));
+    assert!(
+        capabilities["scopes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|scope| scope["scope"] == "events:read" && scope["granted"] == false)
+    );
 
     let ok = raw(
         &daemon,
@@ -466,7 +495,7 @@ fn ext02_tokens_are_shown_once_stored_as_digests_and_revocable() {
 }
 
 #[test]
-fn ext03_a_token_reaches_only_its_projects_and_sessions() {
+fn ext06_a_token_reaches_only_its_projects_and_sessions() {
     let daemon = Daemon::start();
     let owner = daemon.browser_token();
     fixture_profile(&daemon, &owner, "holder", &["args"]);
@@ -598,7 +627,7 @@ fn ext03_a_token_reaches_only_its_projects_and_sessions() {
 }
 
 #[test]
-fn ext04_limits_refuse_with_429_and_bounded_pages() {
+fn ext11_limits_refuse_with_429_and_bounded_pages() {
     let daemon = Daemon::start();
     let owner = daemon.browser_token();
     let (_, secret) = create_token(&daemon, &owner, &["events:read"], None);
@@ -667,7 +696,7 @@ fn ext04_limits_refuse_with_429_and_bounded_pages() {
 }
 
 #[test]
-fn ext05_the_event_stream_resumes_resyncs_and_ends_on_revocation() {
+fn ext08_the_event_stream_resumes_resyncs_and_ends_on_revocation() {
     let daemon = Daemon::start();
     let owner = daemon.browser_token();
     fixture_profile(&daemon, &owner, "holder", &["args"]);
@@ -771,8 +800,126 @@ fn register_test_adapter(daemon: &Daemon, owner: &str) {
     assert_eq!(body["granted_permissions"], json!([]));
 }
 
+// A client that stops reading fills its own buffers and nothing else: the
+// daemon goes on answering, and revoking the token frees the subscription
+// even though the client never reads again.
 #[test]
-fn ext06_adapter_credentials_are_bound_to_one_run() {
+fn ext10_a_stalled_subscriber_holds_nothing_and_ends_on_revocation() {
+    use std::io::{Read, Write};
+
+    let daemon = Daemon::start();
+    let owner = daemon.browser_token();
+    register_test_adapter(&daemon, &owner);
+    let (status, body) = daemon.call(
+        "POST",
+        "/api/v1/integrations/test-adapter/enable",
+        Some(&owner),
+        Some(json!({"confirm": true})),
+    );
+    assert_eq!(status, 200, "{body}");
+    let fixture = bridge_fixture::binary_path().to_string_lossy().into_owned();
+    let project = import_project(&daemon, &owner);
+    let mut credentials = Vec::new();
+    for index in 0..3 {
+        let id = format!("flood-{index}");
+        let file = format!("{id}.json");
+        let mut args = vec!["write-env", file.as_str()];
+        args.extend_from_slice(ADAPTER_ENV);
+        profile_with_adapter(&daemon, &owner, &id, &fixture, &args, Some("test-adapter"));
+        create_session(&daemon, &owner, &project, &id);
+        let env = read_env(&project, &file, None);
+        let credential = env["AGENT_BRIDGE_ADAPTER_TOKEN"]
+            .as_str()
+            .expect("a credential")
+            .to_owned();
+        credentials.push((env, credential));
+    }
+    let (token, secret) = create_token(&daemon, &owner, &["events:read"], None);
+
+    let mut socket =
+        std::net::TcpStream::connect(("127.0.0.1", daemon.info.port)).expect("connects");
+    write!(
+        socket,
+        "GET {API}/events/stream HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nAuthorization: Bearer {secret}\r\nAccept: text/event-stream\r\n\r\n",
+        daemon.info.port
+    )
+    .expect("request sent");
+    socket
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .expect("timeout");
+    let mut seen = Vec::new();
+    let mut chunk = [0_u8; 4096];
+    while !String::from_utf8_lossy(&seen).contains("event: ready") {
+        let read = socket.read(&mut chunk).expect("stream answers");
+        assert!(read > 0, "stream closed early");
+        seen.extend_from_slice(&chunk[..read]);
+    }
+    assert!(String::from_utf8_lossy(&seen).starts_with("HTTP/1.1 200"));
+    let subscriptions = |daemon: &Daemon| {
+        let (_, status) = daemon.call("GET", "/api/v1/status", Some(&owner), None);
+        status["integrations"]["subscriptions"]
+            .as_u64()
+            .unwrap_or(0)
+    };
+    assert_eq!(subscriptions(&daemon), 1);
+
+    // From here on the client reads nothing.
+    let mut accepted = 0;
+    let mut sequence = 1_i64;
+    let started = Instant::now();
+    while accepted < 1500 {
+        assert!(
+            started.elapsed() < Duration::from_secs(120),
+            "only {accepted} events accepted"
+        );
+        let mut limited = 0;
+        for (env, credential) in &credentials {
+            let kind = if sequence % 2 == 0 {
+                "turn_completed"
+            } else {
+                "turn_started"
+            };
+            let event = agent_event(env, kind, json!({"sequence": sequence}));
+            let (status, receipt) = post_event(&daemon, credential, &event);
+            match status {
+                202 => accepted += 1,
+                429 => limited += 1,
+                _ => panic!("{status} {receipt}"),
+            }
+        }
+        if limited == credentials.len() {
+            std::thread::sleep(Duration::from_millis(250));
+        } else {
+            sequence += 1;
+        }
+    }
+    let answered = Instant::now();
+    assert_eq!(subscriptions(&daemon), 1);
+    assert!(
+        answered.elapsed() < Duration::from_secs(2),
+        "the daemon answers while a subscriber is stalled"
+    );
+
+    let (status, _) = daemon.call(
+        "POST",
+        &format!(
+            "/api/v1/integration-tokens/{}/revoke",
+            token["id"].as_str().unwrap()
+        ),
+        Some(&owner),
+        None,
+    );
+    assert_eq!(status, 200);
+    until(
+        "the stalled subscription to end",
+        Duration::from_secs(5),
+        || (subscriptions(&daemon) == 0).then_some(()),
+    );
+    drop(socket);
+}
+
+#[test]
+fn ext18_adapter_credentials_are_bound_to_one_run() {
     let daemon = Daemon::start();
     let owner = daemon.browser_token();
     register_test_adapter(&daemon, &owner);
@@ -1014,7 +1161,7 @@ fn ext06_adapter_credentials_are_bound_to_one_run() {
 }
 
 #[test]
-fn ext07_a_built_in_adapter_only_adds_its_own_files_and_arguments() {
+fn ext26_a_built_in_adapter_only_adds_its_own_files_and_arguments() {
     let daemon = Daemon::start();
     let owner = daemon.browser_token();
     let folder = daemon.home.path().join("bin");
@@ -1161,7 +1308,7 @@ fn ext07_a_built_in_adapter_only_adds_its_own_files_and_arguments() {
 }
 
 #[test]
-fn ext08_profiles_export_without_secrets_and_import_unreviewed() {
+fn ext30_profiles_export_without_secrets_and_import_unreviewed() {
     let daemon = Daemon::start();
     let owner = daemon.browser_token();
     let fixture = bridge_fixture::binary_path().to_string_lossy().into_owned();
@@ -1440,7 +1587,7 @@ fn names(values: &Value) -> std::collections::BTreeSet<String> {
 }
 
 #[test]
-fn ext09_the_openapi_file_describes_the_integration_api_as_it_answers() {
+fn openapi_the_file_describes_the_integration_api_as_it_answers() {
     let contract = Contract::load();
     assert!(
         contract.spec["openapi"]

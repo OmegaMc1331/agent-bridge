@@ -14,7 +14,9 @@ use bridge_core::supervision::SupervisionEvent;
 use bridge_storage::EventQuery;
 use futures_util::stream;
 use serde_json::json;
+use tokio::sync::mpsc::error::SendTimeoutError;
 use tokio::sync::{broadcast, mpsc};
+use tokio::time::Instant;
 
 use super::{Access, Caller, Scope};
 use crate::App;
@@ -25,6 +27,11 @@ use crate::views::Event;
 pub const HEARTBEAT: Duration = Duration::from_secs(15);
 const CATCH_UP_PAGE: usize = 500;
 const BUFFER: usize = 64;
+/// How long a client may leave the stream unread before it is dropped.
+const STALLED: Duration = Duration::from_secs(60);
+/// How often a send waiting on a client that does not read looks again at
+/// revocation and shutdown.
+const RECHECK: Duration = Duration::from_secs(1);
 
 fn matches(filter: &EventQuery, access: &Access, event: &SupervisionEvent) -> bool {
     let id_is = |wanted: &Option<String>, actual: Option<uuid::Uuid>| {
@@ -73,8 +80,26 @@ struct Follow {
 }
 
 impl Follow {
+    /// Waits for room in a client's buffer, but not past a revocation, a
+    /// shutdown or a client that has stopped reading.
     async fn send(&self, event: SseEvent) -> bool {
-        self.sender.send(event).await.is_ok()
+        let deadline = Instant::now() + STALLED;
+        let mut event = event;
+        loop {
+            match self.sender.send_timeout(event, RECHECK).await {
+                Ok(()) => return true,
+                Err(SendTimeoutError::Closed(_)) => return false,
+                Err(SendTimeoutError::Timeout(back)) => {
+                    if !self.caller.still_allowed()
+                        || *self.app.shutdown.borrow()
+                        || Instant::now() >= deadline
+                    {
+                        return false;
+                    }
+                    event = back;
+                }
+            }
+        }
     }
 
     /// Reads what was saved after the cursor, page by page.

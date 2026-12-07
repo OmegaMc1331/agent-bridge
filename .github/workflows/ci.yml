@@ -146,7 +146,7 @@ jobs:
           name: web-dist
           path: web/dist
       - name: OpenAPI contract
-        run: cargo test -p bridge-daemon --test daemon --locked -- ext09
+        run: cargo test -p bridge-daemon --test daemon --locked -- openapi_
       - name: Rust SDK against a real Agent Bridge
         run: cargo test -p agent-bridge-sdk --locked
       - name: Build Agent Bridge and the test agent
