@@ -1,0 +1,1124 @@
+openapi: 3.1.0
+info:
+  title: Agent Bridge integration API
+  version: "1.0"
+  summary: Read Agent Bridge and report agent events, on this computer only.
+  description: |
+    The integration API of Agent Bridge answers only on the loopback interface
+    (127.0.0.1, localhost or [::1]) at the port Agent Bridge runs on, under
+    `/api/integrations/v1`. Every request carries a token in the
+    `Authorization: Bearer` header: an integration token (`abt_…`) created in
+    Agent Bridge, or the run-bound adapter credential (`aba_…`) Agent Bridge
+    gives a session it launches. Tokens are never accepted in URLs.
+
+    Requests from web pages are refused: a request with an `Origin`,
+    `Sec-Fetch-Site`, `Sec-Fetch-Dest` or `Sec-Fetch-User` header gets 403
+    `browser_requests_refused`, and the session cookie of the Agent Bridge
+    interface is not accepted. (`Sec-Fetch-Mode` alone, which the fetch of
+    Node.js sends, is accepted.) Requests must be addressed to the loopback
+    interface: another `Host` gets 403.
+
+    Each token holds a set of scopes and a reach (all projects, some projects,
+    one working tree or one session). A resource outside the reach answers
+    404, as if it did not exist. A missing scope answers 403
+    `insufficient_scope`.
+
+    Compatibility: within version 1, fields may be added to answers and new
+    values may appear in fields that hold names (kinds, categories, states,
+    statuses). Clients must ignore fields they do not know and treat unknown
+    names as such. A field is never removed or renamed within version 1.
+  license:
+    name: MIT
+    identifier: MIT
+servers:
+  - url: http://127.0.0.1:{port}/api/integrations/v1
+    variables:
+      port:
+        default: "7432"
+        description: The port Agent Bridge runs on (`agent-bridge status`).
+security:
+  - bearer: []
+tags:
+  - name: discovery
+  - name: projects
+  - name: sessions
+  - name: events
+  - name: adapters
+paths:
+  /info:
+    get:
+      tags: [discovery]
+      operationId: getInfo
+      summary: The product, API version and the caller.
+      x-required-scope: null
+      responses:
+        "200":
+          description: Who is calling, with what access.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Info" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+  /capabilities:
+    get:
+      tags: [discovery]
+      operationId: getCapabilities
+      summary: Scopes, endpoints, names and limits this Agent Bridge supports.
+      x-required-scope: null
+      responses:
+        "200":
+          description: What this Agent Bridge offers, and what the caller may use.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Capabilities" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+  /projects:
+    get:
+      tags: [projects]
+      operationId: listProjects
+      summary: Projects within the token's reach.
+      x-required-scope: projects:read
+      responses:
+        "200":
+          description: The projects.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/Project" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+  /projects/{id}:
+    get:
+      tags: [projects]
+      operationId: getProject
+      x-required-scope: projects:read
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: The project.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Project" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+  /repositories:
+    get:
+      tags: [projects]
+      operationId: listRepositories
+      x-required-scope: repositories:read
+      responses:
+        "200":
+          description: Git repositories of the projects within reach.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/Repository" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+  /repositories/{id}:
+    get:
+      tags: [projects]
+      operationId: getRepository
+      x-required-scope: repositories:read
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: The repository.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Repository" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+  /worktrees:
+    get:
+      tags: [projects]
+      operationId: listWorktrees
+      x-required-scope: worktrees:read
+      parameters:
+        - name: project_id
+          in: query
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Working trees within reach.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/Worktree" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+  /worktrees/{id}:
+    get:
+      tags: [projects]
+      operationId: getWorktree
+      x-required-scope: worktrees:read
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: The working tree.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Worktree" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+  /worktrees/{id}/status:
+    get:
+      tags: [projects]
+      operationId: getWorktreeStatus
+      summary: Branch and change counts; never file names or contents.
+      x-required-scope: git:status:read
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: The Git status, as counts.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WorktreeStatus" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: Git is not available, or the folder is not a working tree.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+  /sessions:
+    get:
+      tags: [sessions]
+      operationId: listSessions
+      summary: Sessions with their process, terminal and agent state; never arguments, variables or terminal content.
+      x-required-scope: sessions:read
+      parameters:
+        - name: project_id
+          in: query
+          schema: { type: string, format: uuid }
+        - name: worktree_id
+          in: query
+          schema: { type: string, format: uuid }
+        - name: status
+          in: query
+          schema: { type: string }
+      responses:
+        "200":
+          description: The sessions.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/Session" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+  /sessions/{id}:
+    get:
+      tags: [sessions]
+      operationId: getSession
+      x-required-scope: sessions:read
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: The session.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Session" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+  /sessions/{id}/executions:
+    get:
+      tags: [sessions]
+      operationId: listExecutions
+      summary: Runs of a session, newest first.
+      x-required-scope: executions:read
+      parameters:
+        - $ref: "#/components/parameters/Id"
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 200, default: 50 }
+      responses:
+        "200":
+          description: The runs.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/Execution" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+  /sessions/{id}/metrics:
+    get:
+      tags: [sessions]
+      operationId: getMetrics
+      summary: CPU, memory and process count of the current run.
+      x-required-scope: metrics:read
+      parameters:
+        - $ref: "#/components/parameters/Id"
+        - name: range
+          in: query
+          schema: { type: string, enum: ["5m", "1h"], default: "5m" }
+      responses:
+        "200":
+          description: The samples.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Metrics" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+  /events:
+    get:
+      tags: [events]
+      operationId: listEvents
+      summary: One page of supervision events.
+      description: |
+        Without a cursor, the newest events, newest first. With `before`,
+        older events, newest first. With `after`, newer events, oldest first.
+        `more` says whether another page follows in the same direction.
+      x-required-scope: events:read
+      parameters:
+        - name: before
+          in: query
+          schema: { type: integer, format: int64 }
+        - name: after
+          in: query
+          schema: { type: integer, format: int64 }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 500, default: 100 }
+        - $ref: "#/components/parameters/ProjectFilter"
+        - $ref: "#/components/parameters/WorktreeFilter"
+        - $ref: "#/components/parameters/SessionFilter"
+        - $ref: "#/components/parameters/ExecutionFilter"
+        - $ref: "#/components/parameters/CategoryFilter"
+        - $ref: "#/components/parameters/SeverityFilter"
+        - $ref: "#/components/parameters/KindFilter"
+        - name: since
+          in: query
+          description: Only events at or after this time, in milliseconds since 1970.
+          schema: { type: integer, format: int64 }
+        - name: until
+          in: query
+          description: Only events at or before this time, in milliseconds since 1970.
+          schema: { type: integer, format: int64 }
+        - name: q
+          in: query
+          description: Only events whose summary or subject contains this text.
+          schema: { type: string, maxLength: 200 }
+      responses:
+        "200":
+          description: The page.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EventPage" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+  /events/stream:
+    get:
+      tags: [events]
+      operationId: streamEvents
+      summary: Follow supervision events as they happen (server-sent events).
+      description: |
+        The stream first sends `ready` (`{"after": n}`), then the events
+        after `n` that are still in the journal, then each new event as it
+        is recorded. Without a resume point, `n` is the newest sequence and
+        only new events follow. Resume with `after` or the `Last-Event-ID`
+        header, set to the `id` of the last `supervision_event` received
+        (its sequence).
+
+        Messages: `supervision_event` (data: an Event, id: its sequence);
+        `resync_required` (`{"reason": "cursor_expired" | "cursor_ahead",
+        "oldest", "latest"}`), sent before `ready` when the resume point is
+        no longer available, after which the stream follows from `latest`;
+        `token_revoked` when
+        the token is revoked or expires, or the adapter's run ends, after
+        which the stream closes; `shutdown` when Agent Bridge stops. A
+        comment line (`: heartbeat`) is sent every 15 seconds.
+
+        The stream never reconnects by itself: reconnect with the last id
+        received. Each token may hold 10 streams at once.
+      x-required-scope: events:read
+      parameters:
+        - name: after
+          in: query
+          schema: { type: integer, format: int64 }
+        - name: Last-Event-ID
+          in: header
+          schema: { type: string }
+        - $ref: "#/components/parameters/ProjectFilter"
+        - $ref: "#/components/parameters/WorktreeFilter"
+        - $ref: "#/components/parameters/SessionFilter"
+        - $ref: "#/components/parameters/ExecutionFilter"
+        - $ref: "#/components/parameters/CategoryFilter"
+        - $ref: "#/components/parameters/SeverityFilter"
+        - $ref: "#/components/parameters/KindFilter"
+      responses:
+        "200":
+          description: The event stream.
+          content:
+            text/event-stream:
+              schema: { type: string }
+              x-event-schemas:
+                supervision_event: { $ref: "#/components/schemas/Event" }
+                ready: { $ref: "#/components/schemas/ReadyNotice" }
+                resync_required: { $ref: "#/components/schemas/ResyncNotice" }
+                token_revoked: { $ref: "#/components/schemas/RevokedNotice" }
+                shutdown: { type: object }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+  /notifications:
+    get:
+      tags: [events]
+      operationId: listNotifications
+      summary: Notifications within reach, newest first.
+      x-required-scope: notifications:read
+      parameters:
+        - name: before
+          in: query
+          description: Only notifications older than this cursor (the `before` of the previous page).
+          schema: { type: integer, format: int64 }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 200, default: 50 }
+        - name: unread
+          in: query
+          schema: { type: boolean, default: false }
+        - $ref: "#/components/parameters/SessionFilter"
+        - $ref: "#/components/parameters/SeverityFilter"
+      responses:
+        "200":
+          description: The page.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/NotificationPage" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+  /agent-events:
+    post:
+      tags: [adapters]
+      operationId: postAgentEvent
+      summary: Report what an agent is doing (adapter protocol 1.0).
+      description: |
+        Only the adapter credential of a run may call it, and only for that
+        run: the session, run and adapter in the body must be those of the
+        credential (403 `binding_mismatch`). Integration tokens cannot hold
+        `agent-events:write`. Bodies are limited to 64 KiB; unknown fields
+        are refused.
+      x-required-scope: agent-events:write
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AgentEvent" }
+      responses:
+        "202":
+          description: Received. `status` says whether it changed the agent state.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AgentEventReceipt" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "413": { $ref: "#/components/responses/BadRequest" }
+        "415": { $ref: "#/components/responses/BadRequest" }
+        "422": { $ref: "#/components/responses/BadRequest" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+      description: An integration token (abt_…) or a run's adapter credential (aba_…).
+  parameters:
+    Id:
+      name: id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    ProjectFilter:
+      name: project_id
+      in: query
+      schema: { type: string, format: uuid }
+    WorktreeFilter:
+      name: worktree_id
+      in: query
+      schema: { type: string, format: uuid }
+    SessionFilter:
+      name: session_id
+      in: query
+      schema: { type: string, format: uuid }
+    ExecutionFilter:
+      name: execution_id
+      in: query
+      schema: { type: string, format: uuid }
+    CategoryFilter:
+      name: category
+      in: query
+      description: Comma-separated categories.
+      schema: { type: string }
+    SeverityFilter:
+      name: severity
+      in: query
+      description: Comma-separated severities.
+      schema: { type: string }
+    KindFilter:
+      name: kind
+      in: query
+      description: Comma-separated event kinds.
+      schema: { type: string }
+  responses:
+    BadRequest:
+      description: The request is malformed or refused.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    Unauthorized:
+      description: The token is missing, unknown, revoked or expired.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    Forbidden:
+      description: The token lacks the scope, or the request came from a browser.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    NotFound:
+      description: The resource does not exist or is outside the token's reach.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    RateLimited:
+      description: Too many requests or streams; retry after the number of seconds in `Retry-After`.
+      headers:
+        Retry-After:
+          schema: { type: integer }
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+  schemas:
+    Uuid: { type: string, format: uuid }
+    Millis:
+      type: integer
+      format: int64
+      description: Milliseconds since 1970-01-01 UTC.
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: { type: string, description: A stable machine-readable code. }
+            message: { type: string, description: A sentence for people; may change. }
+    Scope:
+      type: string
+      x-known-values:
+        - projects:read
+        - repositories:read
+        - worktrees:read
+        - git:status:read
+        - sessions:read
+        - executions:read
+        - metrics:read
+        - events:read
+        - notifications:read
+        - agent-events:write
+    Resources:
+      description: How far a token reaches.
+      oneOf:
+        - type: object
+          required: [kind]
+          properties:
+            kind: { const: all }
+        - type: object
+          required: [kind, ids]
+          properties:
+            kind: { const: projects }
+            ids: { type: array, items: { $ref: "#/components/schemas/Uuid" } }
+        - type: object
+          required: [kind, id]
+          properties:
+            kind: { const: worktree }
+            id: { $ref: "#/components/schemas/Uuid" }
+        - type: object
+          required: [kind, id]
+          properties:
+            kind: { const: session }
+            id: { $ref: "#/components/schemas/Uuid" }
+        - type: object
+          required: [kind, session_id, id]
+          properties:
+            kind: { const: execution }
+            session_id: { $ref: "#/components/schemas/Uuid" }
+            id: { $ref: "#/components/schemas/Uuid" }
+    Caller:
+      type: object
+      required: [kind, token_id, name, scopes, resources, expires_at, adapter, session_id, execution_id]
+      properties:
+        kind: { type: string, x-known-values: [owner, integration_token, adapter] }
+        token_id: { type: [string, "null"] }
+        name: { type: [string, "null"] }
+        scopes: { type: array, items: { $ref: "#/components/schemas/Scope" } }
+        resources: { $ref: "#/components/schemas/Resources" }
+        expires_at: { type: [integer, "null"], format: int64 }
+        adapter: { type: [string, "null"] }
+        session_id: { type: [string, "null"], format: uuid }
+        execution_id: { type: [string, "null"], format: uuid }
+    Info:
+      type: object
+      required: [product, product_version, api_version, adapter_protocol_version, caller]
+      properties:
+        product: { type: string }
+        product_version: { type: string }
+        api_version: { type: string, description: "MAJOR.MINOR of this API." }
+        adapter_protocol_version: { type: string }
+        caller: { $ref: "#/components/schemas/Caller" }
+    Capabilities:
+      type: object
+      required:
+        - product_version
+        - api_version
+        - adapter_protocol_version
+        - scopes
+        - endpoints
+        - event_kinds
+        - categories
+        - severities
+        - agent_event_types
+        - agent_states
+        - agent_event_details
+        - limits
+        - integrations
+      properties:
+        product_version: { type: string }
+        api_version: { type: string }
+        adapter_protocol_version: { type: string }
+        scopes:
+          type: array
+          items:
+            type: object
+            required: [scope, description, grantable, granted]
+            properties:
+              scope: { $ref: "#/components/schemas/Scope" }
+              description: { type: string }
+              grantable: { type: boolean, description: Whether an integration token may hold it. }
+              granted: { type: boolean }
+        endpoints:
+          type: array
+          items:
+            type: object
+            required: [method, path, scope, allowed]
+            properties:
+              method: { type: string }
+              path: { type: string }
+              scope: { type: [string, "null"] }
+              allowed: { type: boolean }
+        event_kinds: { type: array, items: { $ref: "#/components/schemas/EventKind" } }
+        categories: { type: array, items: { $ref: "#/components/schemas/Category" } }
+        severities: { type: array, items: { $ref: "#/components/schemas/Severity" } }
+        agent_event_types: { type: array, items: { $ref: "#/components/schemas/AgentEventType" } }
+        agent_states: { type: array, items: { $ref: "#/components/schemas/AgentState" } }
+        agent_event_details:
+          type: object
+          description: For each agent event type, the values `payload.detail` may take.
+          additionalProperties: { type: array, items: { type: string } }
+        limits: { $ref: "#/components/schemas/Limits" }
+        integrations:
+          type: array
+          items:
+            type: object
+            required: [id, version, status, adapter, protocol_version]
+            properties:
+              id: { type: string }
+              version: { type: string }
+              status: { type: string, x-known-values: [available, enabled, disabled, incompatible, experimental, error] }
+              adapter: { type: boolean }
+              protocol_version: { type: string }
+    Limits:
+      type: object
+      required:
+        - events_page_default
+        - events_page_max
+        - notifications_page_max
+        - agent_event_bytes_max
+        - read_requests_per_second
+        - read_burst
+        - agent_events_per_second
+        - agent_event_burst
+        - concurrent_requests_per_caller
+        - subscriptions_per_token
+        - request_timeout_seconds
+        - heartbeat_seconds
+      properties:
+        events_page_default: { type: integer }
+        events_page_max: { type: integer }
+        notifications_page_max: { type: integer }
+        agent_event_bytes_max: { type: integer }
+        read_requests_per_second: { type: number }
+        read_burst: { type: number }
+        agent_events_per_second: { type: number }
+        agent_event_burst: { type: number }
+        concurrent_requests_per_caller: { type: integer }
+        subscriptions_per_token: { type: integer }
+        request_timeout_seconds: { type: integer }
+        heartbeat_seconds: { type: integer }
+    EventKind:
+      type: string
+      x-known-values:
+        - session_started
+        - session_stopping
+        - session_exited
+        - session_failed
+        - session_interrupted
+        - session_restarted
+        - terminal_unread
+        - terminal_idle
+        - terminal_resumed
+        - cpu_threshold_exceeded
+        - cpu_threshold_recovered
+        - memory_threshold_exceeded
+        - memory_threshold_recovered
+        - git_status_changed
+        - git_head_changed
+        - git_branch_changed
+        - worktree_created
+        - worktree_removed
+        - worktree_missing
+        - git_operation_failed
+        - agent_connected
+        - agent_disconnected
+        - agent_turn_started
+        - agent_turn_completed
+        - agent_turn_failed
+        - agent_turn_interrupted
+        - agent_input_requested
+        - agent_input_received
+        - agent_approval_requested
+        - agent_approval_resolved
+        - agent_state_changed
+        - events_dropped
+    Category:
+      type: string
+      x-known-values: [process, terminal, resources, git, agent, supervision]
+    Severity:
+      type: string
+      x-known-values: [info, warning, error]
+    AgentEventType:
+      type: string
+      x-known-values:
+        - agent_connected
+        - agent_disconnected
+        - turn_started
+        - turn_completed
+        - turn_failed
+        - turn_interrupted
+        - input_requested
+        - input_received
+        - approval_requested
+        - approval_resolved
+        - agent_state_changed
+    AgentState:
+      type: string
+      x-known-values:
+        - unknown
+        - turn_running
+        - waiting_for_input
+        - waiting_for_approval
+        - turn_completed
+        - turn_failed
+        - interrupted
+    Project:
+      type: object
+      required: [id, name, path, repository_id, favorite, created_at, updated_at]
+      properties:
+        id: { $ref: "#/components/schemas/Uuid" }
+        name: { type: string }
+        path: { type: string }
+        repository_id: { type: [string, "null"], format: uuid }
+        favorite: { type: boolean }
+        created_at: { $ref: "#/components/schemas/Millis" }
+        updated_at: { $ref: "#/components/schemas/Millis" }
+    Repository:
+      type: object
+      required: [id, common_dir, project_ids, created_at]
+      properties:
+        id: { $ref: "#/components/schemas/Uuid" }
+        common_dir: { type: string }
+        project_ids: { type: array, items: { $ref: "#/components/schemas/Uuid" } }
+        created_at: { $ref: "#/components/schemas/Millis" }
+    Worktree:
+      type: object
+      required: [id, project_id, repository_id, name, path, origin, missing, created_at, updated_at]
+      properties:
+        id: { $ref: "#/components/schemas/Uuid" }
+        project_id: { $ref: "#/components/schemas/Uuid" }
+        repository_id: { $ref: "#/components/schemas/Uuid" }
+        name: { type: string }
+        path: { type: string }
+        origin: { type: string, x-known-values: [imported, managed] }
+        missing: { type: boolean }
+        created_at: { $ref: "#/components/schemas/Millis" }
+        updated_at: { $ref: "#/components/schemas/Millis" }
+    WorktreeStatus:
+      type: object
+      required:
+        - worktree_id
+        - branch
+        - oid
+        - upstream
+        - ahead
+        - behind
+        - detached
+        - changed_files
+        - staged
+        - unstaged
+        - untracked
+        - conflicted
+        - truncated
+        - operation_in_progress
+        - checked_at
+      properties:
+        worktree_id: { $ref: "#/components/schemas/Uuid" }
+        branch: { type: [string, "null"] }
+        oid: { type: [string, "null"] }
+        upstream: { type: [string, "null"] }
+        ahead: { type: [integer, "null"] }
+        behind: { type: [integer, "null"] }
+        detached: { type: boolean }
+        changed_files: { type: integer }
+        staged: { type: integer }
+        unstaged: { type: integer }
+        untracked: { type: integer }
+        conflicted: { type: integer }
+        truncated: { type: boolean }
+        operation_in_progress: { type: boolean }
+        checked_at: { $ref: "#/components/schemas/Millis" }
+    AgentReport:
+      type: object
+      description: |
+        What the agent said it is doing, through its adapter. It is the
+        agent's own report, not something Agent Bridge observed; it is stale
+        after `valid_until` and returns to unknown when the run ends.
+      required: [state, source, adapter, execution_id, last_event, received_at, reported_at, valid_until, freshness]
+      properties:
+        state: { $ref: "#/components/schemas/AgentState" }
+        source: { type: string, x-known-values: [adapter] }
+        adapter: { type: string }
+        execution_id: { $ref: "#/components/schemas/Uuid" }
+        last_event: { $ref: "#/components/schemas/AgentEventType" }
+        received_at: { $ref: "#/components/schemas/Millis" }
+        reported_at: { type: [integer, "null"], format: int64 }
+        valid_until: { $ref: "#/components/schemas/Millis" }
+        freshness: { type: string, x-known-values: [fresh, stale] }
+    Session:
+      type: object
+      required:
+        - id
+        - name
+        - project_id
+        - repository_id
+        - worktree_id
+        - profile_id
+        - profile_name
+        - program
+        - status
+        - terminal
+        - agent_state
+        - agent
+        - execution_id
+        - started_at
+        - ended_at
+        - exit_code
+        - created_at
+        - updated_at
+      properties:
+        id: { $ref: "#/components/schemas/Uuid" }
+        name: { type: string }
+        project_id: { $ref: "#/components/schemas/Uuid" }
+        repository_id: { type: [string, "null"], format: uuid }
+        worktree_id: { type: [string, "null"], format: uuid }
+        profile_id: { type: [string, "null"] }
+        profile_name: { type: string }
+        program: { type: string, description: The file name of the program, without its folder. }
+        status: { type: string, x-known-values: [starting, running, stopping, exited, failed, interrupted] }
+        terminal:
+          type: object
+          required: [activity, unread, last_output_at, last_input_at]
+          properties:
+            activity: { type: string, x-known-values: [active, quiet, idle, ended] }
+            unread: { type: boolean }
+            last_output_at: { type: [integer, "null"], format: int64 }
+            last_input_at: { type: [integer, "null"], format: int64 }
+        agent_state: { $ref: "#/components/schemas/AgentState" }
+        agent:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/AgentReport"
+        execution_id: { type: [string, "null"], format: uuid }
+        started_at: { type: [integer, "null"], format: int64 }
+        ended_at: { type: [integer, "null"], format: int64 }
+        exit_code: { type: [integer, "null"] }
+        created_at: { $ref: "#/components/schemas/Millis" }
+        updated_at: { $ref: "#/components/schemas/Millis" }
+    Execution:
+      type: object
+      required:
+        - id
+        - session_id
+        - number
+        - session_name
+        - project_id
+        - repository_id
+        - worktree_id
+        - worktree_path
+        - branch
+        - profile_id
+        - profile_name
+        - program
+        - process_id
+        - state
+        - stop_reason
+        - exit_code
+        - exit_signal
+        - error
+        - started_at
+        - ended_at
+      properties:
+        id: { $ref: "#/components/schemas/Uuid" }
+        session_id: { $ref: "#/components/schemas/Uuid" }
+        number: { type: integer }
+        session_name: { type: string }
+        project_id: { type: [string, "null"], format: uuid }
+        repository_id: { type: [string, "null"], format: uuid }
+        worktree_id: { type: [string, "null"], format: uuid }
+        worktree_path: { type: [string, "null"] }
+        branch: { type: [string, "null"] }
+        profile_id: { type: [string, "null"] }
+        profile_name: { type: string }
+        program: { type: string }
+        process_id: { type: [integer, "null"] }
+        state: { type: string, x-known-values: [running, exited, failed, interrupted] }
+        stop_reason: { type: [string, "null"], x-known-values: [user_stop, restart, daemon_shutdown, process_exit, launch_failed, daemon_lost] }
+        exit_code: { type: [integer, "null"] }
+        exit_signal: { type: [string, "null"] }
+        error: { type: [string, "null"] }
+        started_at: { $ref: "#/components/schemas/Millis" }
+        ended_at: { type: [integer, "null"], format: int64 }
+    Sample:
+      type: object
+      required: [at, cpu_percent, memory_bytes, processes, reading]
+      properties:
+        at: { $ref: "#/components/schemas/Millis" }
+        cpu_percent: { type: [number, "null"], description: "Percent of one logical processor." }
+        memory_bytes: { type: [integer, "null"] }
+        processes: { type: integer }
+        reading: { type: string, x-known-values: [measured, warming, partial, unavailable, disabled] }
+    Metrics:
+      type: object
+      required: [session_id, execution_id, range, enabled, latest, reason, points, interval_ms]
+      properties:
+        session_id: { $ref: "#/components/schemas/Uuid" }
+        execution_id: { type: [string, "null"], format: uuid }
+        range: { type: string }
+        enabled: { type: boolean }
+        latest:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/Sample"
+        reason: { type: [string, "null"] }
+        points: { type: array, items: { $ref: "#/components/schemas/Sample" } }
+        interval_ms: { type: integer }
+    Event:
+      type: object
+      required:
+        - id
+        - sequence
+        - occurred_at
+        - kind
+        - category
+        - source
+        - severity
+        - project_id
+        - repository_id
+        - worktree_id
+        - session_id
+        - execution_id
+        - subject
+        - summary
+        - payload
+      properties:
+        id: { $ref: "#/components/schemas/Uuid" }
+        sequence: { type: integer, format: int64, description: Increases with each event; the cursor of pages and streams. }
+        occurred_at: { $ref: "#/components/schemas/Millis" }
+        kind: { $ref: "#/components/schemas/EventKind" }
+        category: { $ref: "#/components/schemas/Category" }
+        source: { type: string, x-known-values: [runtime, terminal, sampler, git_monitor, git_operation, adapter, daemon] }
+        severity: { $ref: "#/components/schemas/Severity" }
+        project_id: { type: [string, "null"], format: uuid }
+        repository_id: { type: [string, "null"], format: uuid }
+        worktree_id: { type: [string, "null"], format: uuid }
+        session_id: { type: [string, "null"], format: uuid }
+        execution_id: { type: [string, "null"], format: uuid }
+        subject: { type: [string, "null"] }
+        summary: { type: string }
+        payload:
+          type: object
+          description: Details that depend on `type`; never terminal content, prompts or tool arguments.
+          required: [type]
+          properties:
+            type: { type: string }
+          additionalProperties: true
+    EventPage:
+      type: object
+      required: [events, before, after, more, latest]
+      properties:
+        events: { type: array, items: { $ref: "#/components/schemas/Event" } }
+        before: { type: [integer, "null"], format: int64, description: Pass as `before` to read older events. }
+        after: { type: [integer, "null"], format: int64, description: Pass as `after` to read newer events. }
+        more: { type: boolean }
+        latest: { type: [integer, "null"], format: int64, description: The newest sequence in the journal. }
+    Notification:
+      type: object
+      required:
+        - id
+        - event_id
+        - event_sequence
+        - rule_id
+        - kind
+        - severity
+        - title
+        - body
+        - project_id
+        - worktree_id
+        - session_id
+        - execution_id
+        - desktop
+        - created_at
+        - read_at
+      properties:
+        id: { $ref: "#/components/schemas/Uuid" }
+        event_id: { type: [string, "null"], format: uuid }
+        event_sequence: { type: [integer, "null"], format: int64 }
+        rule_id: { type: [string, "null"], format: uuid }
+        kind: { $ref: "#/components/schemas/EventKind" }
+        severity: { $ref: "#/components/schemas/Severity" }
+        title: { type: string }
+        body: { type: string }
+        project_id: { type: [string, "null"], format: uuid }
+        worktree_id: { type: [string, "null"], format: uuid }
+        session_id: { type: [string, "null"], format: uuid }
+        execution_id: { type: [string, "null"], format: uuid }
+        desktop: { type: boolean }
+        created_at: { $ref: "#/components/schemas/Millis" }
+        read_at: { type: [integer, "null"], format: int64 }
+    NotificationPage:
+      type: object
+      required: [items, before, more]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/Notification" } }
+        before: { type: [integer, "null"], format: int64 }
+        more: { type: boolean }
+    ReadyNotice:
+      type: object
+      required: [after]
+      properties:
+        after: { type: integer, format: int64 }
+    ResyncNotice:
+      type: object
+      required: [reason, oldest, latest]
+      properties:
+        reason: { type: string, x-known-values: [cursor_expired, cursor_ahead] }
+        oldest: { type: [integer, "null"], format: int64 }
+        latest: { type: integer, format: int64 }
+    RevokedNotice:
+      type: object
+      required: [reason]
+      properties:
+        reason: { type: string }
+    AgentEvent:
+      type: object
+      additionalProperties: false
+      required: [protocol_version, event_id, source, session_id, execution_id, event_type, occurred_at, payload]
+      properties:
+        protocol_version: { type: string, description: "1.0; another major version is refused." }
+        event_id: { $ref: "#/components/schemas/Uuid" }
+        source: { type: string, description: The adapter id of the credential. }
+        session_id: { $ref: "#/components/schemas/Uuid" }
+        execution_id: { $ref: "#/components/schemas/Uuid" }
+        event_type: { $ref: "#/components/schemas/AgentEventType" }
+        occurred_at: { $ref: "#/components/schemas/Millis" }
+        sequence:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Optional; an event with a lower sequence than one already applied is stale.
+        payload:
+          type: object
+          additionalProperties: false
+          properties:
+            state:
+              $ref: "#/components/schemas/AgentState"
+              description: Only for agent_state_changed, where it is required.
+            detail:
+              type: string
+              description: One of the values the capabilities list for the event type; never free text.
+    AgentEventReceipt:
+      type: object
+      required: [status, event_id, state]
+      properties:
+        status:
+          type: string
+          x-known-values: [accepted, unchanged, duplicate, stale]
+        event_id: { $ref: "#/components/schemas/Uuid" }
+        state: { $ref: "#/components/schemas/AgentState" }

@@ -288,12 +288,24 @@ fn ext01_the_integration_api_refuses_browsers_and_foreign_credentials() {
         None,
     );
     assert_eq!(ok.status, 200, "{}", ok.body);
+    // What the fetch of Node.js sends: a program, not a browser.
+    let node = raw(
+        &daemon,
+        "GET",
+        &format!("{API}/projects"),
+        &[("Authorization", &bearer), ("Sec-Fetch-Mode", "cors")],
+        None,
+    );
+    assert_eq!(node.status, 200, "{}", node.body);
 
     for (name, value) in [
         ("Origin", "http://127.0.0.1:1"),
         ("Origin", "https://example.com"),
+        ("Origin", "null"),
         ("Sec-Fetch-Site", "same-origin"),
-        ("Sec-Fetch-Mode", "cors"),
+        ("Sec-Fetch-Site", "none"),
+        ("Sec-Fetch-Dest", "empty"),
+        ("Sec-Fetch-User", "?1"),
     ] {
         let refused = raw(
             &daemon,
@@ -1245,4 +1257,504 @@ fn ext08_profiles_export_without_secrets_and_import_unreviewed() {
         }})),
     );
     assert_eq!(status, 422, "an unknown field is refused: {body}");
+}
+
+/// Checks values against the subset of JSON Schema the OpenAPI file uses.
+/// It is strict on purpose: a field the file does not describe, or a name
+/// it does not list, fails the test, so the file follows the API.
+struct Contract {
+    spec: Value,
+}
+
+impl Contract {
+    fn load() -> Self {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../api/openapi.yaml");
+        let text = std::fs::read_to_string(&path).expect("api/openapi.yaml");
+        Self {
+            spec: serde_yaml::from_str(&text).expect("the OpenAPI file is valid YAML"),
+        }
+    }
+
+    fn resolve<'a>(&'a self, schema: &'a Value) -> &'a Value {
+        let mut schema = schema;
+        while let Some(reference) = schema.get("$ref").and_then(Value::as_str) {
+            let pointer = reference.strip_prefix('#').expect("a local reference");
+            schema = self
+                .spec
+                .pointer(pointer)
+                .unwrap_or_else(|| panic!("{reference} is not defined"));
+        }
+        schema
+    }
+
+    fn schema(&self, name: &str) -> &Value {
+        &self.spec["components"]["schemas"][name]
+    }
+
+    fn response(&self, method: &str, path: &str, status: u16) -> &Value {
+        let response =
+            &self.spec["paths"][path][method.to_lowercase()]["responses"][status.to_string()];
+        assert!(
+            !response.is_null(),
+            "{method} {path} does not describe {status}"
+        );
+        let response = self.resolve(response);
+        let content = &response["content"];
+        let schema = content
+            .get("application/json")
+            .or_else(|| content.get("text/event-stream"))
+            .unwrap_or_else(|| panic!("{method} {path} {status} has no content"));
+        &schema["schema"]
+    }
+
+    #[track_caller]
+    fn check(&self, schema: &Value, value: &Value, what: &str) {
+        let mut errors = Vec::new();
+        self.validate(schema, value, what, &mut errors);
+        assert!(
+            errors.is_empty(),
+            "{what} does not follow the OpenAPI file:\n{}\n{value:#}",
+            errors.join("\n")
+        );
+    }
+
+    fn validate(&self, schema: &Value, value: &Value, at: &str, errors: &mut Vec<String>) {
+        let schema = self.resolve(schema);
+        if let Some(options) = schema.get("oneOf").and_then(Value::as_array) {
+            let matching = options
+                .iter()
+                .filter(|option| {
+                    let mut inner = Vec::new();
+                    self.validate(option, value, at, &mut inner);
+                    inner.is_empty()
+                })
+                .count();
+            if matching != 1 {
+                errors.push(format!("{at}: matches {matching} of the oneOf options"));
+            }
+            return;
+        }
+        if let Some(constant) = schema.get("const") {
+            if value != constant {
+                errors.push(format!("{at}: {value} is not {constant}"));
+            }
+            return;
+        }
+        if let Some(types) = schema.get("type") {
+            let types: Vec<&str> = match types {
+                Value::String(one) => vec![one.as_str()],
+                Value::Array(many) => many.iter().filter_map(Value::as_str).collect(),
+                _ => Vec::new(),
+            };
+            let fits = types.iter().any(|kind| match *kind {
+                "null" => value.is_null(),
+                "boolean" => value.is_boolean(),
+                "integer" => value.is_i64() || value.is_u64(),
+                "number" => value.is_number(),
+                "string" => value.is_string(),
+                "array" => value.is_array(),
+                "object" => value.is_object(),
+                _ => false,
+            });
+            if !fits {
+                errors.push(format!("{at}: {value} is not {types:?}"));
+                return;
+            }
+        }
+        if let Some(known) = schema.get("x-known-values").and_then(Value::as_array)
+            && let Some(text) = value.as_str()
+            && !known.iter().any(|item| item == text)
+        {
+            errors.push(format!("{at}: {text} is not listed"));
+        }
+        if let Some(allowed) = schema.get("enum").and_then(Value::as_array)
+            && !value.is_null()
+            && !allowed.contains(value)
+        {
+            errors.push(format!("{at}: {value} is not one of {allowed:?}"));
+        }
+        if schema.get("format").and_then(Value::as_str) == Some("uuid")
+            && let Some(text) = value.as_str()
+            && text.parse::<uuid::Uuid>().is_err()
+        {
+            errors.push(format!("{at}: {text} is not a UUID"));
+        }
+        if let Some(items) = schema.get("items")
+            && let Some(values) = value.as_array()
+        {
+            for (index, item) in values.iter().enumerate() {
+                self.validate(items, item, &format!("{at}[{index}]"), errors);
+            }
+        }
+        if let Some(object) = value.as_object() {
+            for name in schema
+                .get("required")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+            {
+                let name = name.as_str().unwrap_or_default();
+                if !object.contains_key(name) {
+                    errors.push(format!("{at}: {name} is missing"));
+                }
+            }
+            let properties = schema.get("properties").and_then(Value::as_object);
+            let extra = schema.get("additionalProperties");
+            for (name, item) in object {
+                match properties.and_then(|properties| properties.get(name)) {
+                    Some(property) => {
+                        self.validate(property, item, &format!("{at}.{name}"), errors)
+                    }
+                    None => match extra {
+                        Some(Value::Bool(true)) => {}
+                        Some(extra @ Value::Object(_)) => {
+                            self.validate(extra, item, &format!("{at}.{name}"), errors)
+                        }
+                        _ if properties.is_some() || extra == Some(&Value::Bool(false)) => {
+                            errors.push(format!("{at}: {name} is not described"));
+                        }
+                        _ => {}
+                    },
+                }
+            }
+        }
+    }
+
+    fn known(&self, schema: &str) -> std::collections::BTreeSet<String> {
+        self.schema(schema)["x-known-values"]
+            .as_array()
+            .unwrap_or_else(|| panic!("{schema} lists no values"))
+            .iter()
+            .filter_map(|value| value.as_str().map(str::to_owned))
+            .collect()
+    }
+}
+
+fn names(values: &Value) -> std::collections::BTreeSet<String> {
+    values
+        .as_array()
+        .expect("a list")
+        .iter()
+        .filter_map(|value| value.as_str().map(str::to_owned))
+        .collect()
+}
+
+#[test]
+fn ext09_the_openapi_file_describes_the_integration_api_as_it_answers() {
+    let contract = Contract::load();
+    assert!(
+        contract.spec["openapi"]
+            .as_str()
+            .is_some_and(|version| version.starts_with("3.1"))
+    );
+    assert_eq!(contract.spec["info"]["version"], "1.0");
+
+    let daemon = Daemon::start();
+    let owner = daemon.info.token.clone();
+    let project = import_project(&daemon, &owner);
+    let project_id = project["id"].as_str().expect("id").to_owned();
+    let (status, _) = daemon.cli(
+        "GET",
+        &format!("/api/v1/projects/{project_id}/worktrees"),
+        None,
+    );
+    assert_eq!(status, 200);
+    register_test_adapter(&daemon, &owner);
+    let (status, _) = daemon.cli(
+        "POST",
+        "/api/v1/integrations/test-adapter/enable",
+        Some(json!({"confirm": true})),
+    );
+    assert_eq!(status, 200);
+    let fixture = bridge_fixture::binary_path().to_string_lossy().into_owned();
+    let mut args = vec!["write-env", "contract-env.json"];
+    args.extend(ADAPTER_ENV);
+    profile_with_adapter(
+        &daemon,
+        &owner,
+        "observed",
+        &fixture,
+        &args,
+        Some("test-adapter"),
+    );
+    let session = create_session(&daemon, &owner, &project, "observed");
+    let session_id = session["id"].as_str().expect("id").to_owned();
+    let env = read_env(&project, "contract-env.json", None);
+    let credential = env["AGENT_BRIDGE_ADAPTER_TOKEN"]
+        .as_str()
+        .expect("credential")
+        .to_owned();
+
+    // The agent event, as sent and as received.
+    let request_schema = &contract.spec["paths"]["/agent-events"]["post"]["requestBody"]["content"]
+        ["application/json"]["schema"];
+    for (event_type, extra) in [
+        ("turn_started", json!({"sequence": 1})),
+        (
+            "approval_requested",
+            json!({"sequence": 2, "payload": {"detail": "tool_permission"}}),
+        ),
+    ] {
+        let mut event = agent_event(&env, event_type, extra);
+        if event.get("payload").is_none() {
+            event["payload"] = json!({});
+        }
+        contract.check(request_schema, &event, "the agent event sent");
+        let (status, receipt) = post_event(&daemon, &credential, &event);
+        assert_eq!(status, 202, "{receipt}");
+        contract.check(
+            contract.response("POST", "/agent-events", 202),
+            &receipt,
+            "the receipt",
+        );
+    }
+    let (status, refused) = post_event(
+        &daemon,
+        &credential,
+        &agent_event(
+            &env,
+            "turn_started",
+            json!({"payload": {"detail": "free text"}}),
+        ),
+    );
+    assert_eq!(status, 400);
+    contract.check(
+        contract.response("POST", "/agent-events", 400),
+        &refused,
+        "a refused agent event",
+    );
+
+    let grantable = [
+        "projects:read",
+        "repositories:read",
+        "worktrees:read",
+        "git:status:read",
+        "sessions:read",
+        "executions:read",
+        "metrics:read",
+        "events:read",
+        "notifications:read",
+    ];
+    let (_, token) = create_token(&daemon, &owner, &grantable, None);
+
+    // Every endpoint the API lists is in the file, with its scope, and no other.
+    let (status, capabilities) = public(&daemon, &token, "/capabilities");
+    assert_eq!(status, 200);
+    contract.check(
+        contract.response("GET", "/capabilities", 200),
+        &capabilities,
+        "/capabilities",
+    );
+    let listed: std::collections::BTreeSet<(String, String, Option<String>)> =
+        capabilities["endpoints"]
+            .as_array()
+            .expect("endpoints")
+            .iter()
+            .map(|endpoint| {
+                (
+                    endpoint["method"].as_str().expect("method").to_lowercase(),
+                    endpoint["path"]
+                        .as_str()
+                        .expect("path")
+                        .trim_start_matches(API)
+                        .to_owned(),
+                    endpoint["scope"].as_str().map(str::to_owned),
+                )
+            })
+            .collect();
+    let mut described = std::collections::BTreeSet::new();
+    for (path, item) in contract.spec["paths"].as_object().expect("paths") {
+        for (method, operation) in item.as_object().expect("operations") {
+            described.insert((
+                method.clone(),
+                path.clone(),
+                operation["x-required-scope"].as_str().map(str::to_owned),
+            ));
+            let responses = operation["responses"].as_object().expect("responses");
+            for status in ["401", "403", "429"] {
+                assert!(
+                    responses.contains_key(status),
+                    "{method} {path} does not describe {status}"
+                );
+            }
+            for parameter in path.split('/').filter(|part| part.starts_with('{')) {
+                let name = parameter.trim_matches(|c| c == '{' || c == '}');
+                let declared = operation["parameters"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .any(|declared| {
+                        contract.resolve(declared)["name"] == name
+                            && contract.resolve(declared)["in"] == "path"
+                    });
+                assert!(declared, "{method} {path} does not declare {name}");
+            }
+        }
+    }
+    assert_eq!(
+        listed, described,
+        "the endpoints of the API and of the OpenAPI file differ"
+    );
+
+    // The names the API lists are the names the file lists.
+    for (schema, field) in [
+        ("EventKind", "event_kinds"),
+        ("Category", "categories"),
+        ("Severity", "severities"),
+        ("AgentEventType", "agent_event_types"),
+        ("AgentState", "agent_states"),
+    ] {
+        assert_eq!(
+            contract.known(schema),
+            names(&capabilities[field]),
+            "{schema}"
+        );
+    }
+    let scopes: std::collections::BTreeSet<String> = capabilities["scopes"]
+        .as_array()
+        .expect("scopes")
+        .iter()
+        .filter_map(|scope| scope["scope"].as_str().map(str::to_owned))
+        .collect();
+    assert_eq!(contract.known("Scope"), scopes);
+
+    // Every answer follows its schema, lists included.
+    let (_, repositories) = public(&daemon, &token, "/repositories");
+    let repository_id = repositories["items"][0]["id"]
+        .as_str()
+        .expect("a repository")
+        .to_owned();
+    let (_, worktrees) = public(&daemon, &token, "/worktrees");
+    let worktree_id = worktrees["items"][0]["id"]
+        .as_str()
+        .expect("a worktree")
+        .to_owned();
+    until("the agent events in the journal", WAIT, || {
+        let (_, page) = public(&daemon, &token, "/events?category=agent");
+        (page["events"].as_array()?.len() >= 2).then_some(())
+    });
+    let reads = [
+        ("/info", "/info".to_owned()),
+        ("/projects", "/projects".to_owned()),
+        ("/projects/{id}", format!("/projects/{project_id}")),
+        ("/repositories", "/repositories".to_owned()),
+        (
+            "/repositories/{id}",
+            format!("/repositories/{repository_id}"),
+        ),
+        ("/worktrees", format!("/worktrees?project_id={project_id}")),
+        ("/worktrees/{id}", format!("/worktrees/{worktree_id}")),
+        (
+            "/worktrees/{id}/status",
+            format!("/worktrees/{worktree_id}/status"),
+        ),
+        ("/sessions", "/sessions".to_owned()),
+        ("/sessions/{id}", format!("/sessions/{session_id}")),
+        (
+            "/sessions/{id}/executions",
+            format!("/sessions/{session_id}/executions"),
+        ),
+        (
+            "/sessions/{id}/metrics",
+            format!("/sessions/{session_id}/metrics?range=1h"),
+        ),
+        ("/events", "/events?limit=500".to_owned()),
+        ("/notifications", "/notifications".to_owned()),
+    ];
+    for (template, path) in reads {
+        let (status, body) = public(&daemon, &token, &path);
+        assert_eq!(status, 200, "{path}: {body}");
+        contract.check(contract.response("GET", template, 200), &body, &path);
+    }
+    let (_, sessions) = public(&daemon, &token, "/sessions");
+    assert_eq!(
+        sessions["items"][0]["agent"]["state"],
+        "waiting_for_approval"
+    );
+    let (_, owner_info) = public(&daemon, &owner, "/info");
+    contract.check(
+        contract.response("GET", "/info", 200),
+        &owner_info,
+        "/info for the owner",
+    );
+    let (_, adapter_info) = public(&daemon, &credential, "/info");
+    contract.check(
+        contract.response("GET", "/info", 200),
+        &adapter_info,
+        "/info for an adapter",
+    );
+
+    // Refusals follow the error schema.
+    let forged = format!("abt_{}_{}", "0".repeat(16), "1".repeat(64));
+    let (status, body) = public(&daemon, &forged, "/sessions");
+    assert_eq!(status, 401);
+    contract.check(contract.response("GET", "/sessions", 401), &body, "401");
+    let (_, narrow) = create_token(&daemon, &owner, &["projects:read"], None);
+    let (status, body) = public(&daemon, &narrow, "/sessions");
+    assert_eq!(status, 403);
+    contract.check(contract.response("GET", "/sessions", 403), &body, "403");
+    let (status, body) = public(
+        &daemon,
+        &token,
+        &format!("/sessions/{}", uuid::Uuid::new_v4()),
+    );
+    assert_eq!(status, 404);
+    contract.check(
+        contract.response("GET", "/sessions/{id}", 404),
+        &body,
+        "404",
+    );
+    let (status, body) = public(
+        &daemon,
+        &token,
+        &format!("/sessions/{session_id}/metrics?range=1d"),
+    );
+    assert_eq!(status, 400);
+    contract.check(
+        contract.response("GET", "/sessions/{id}/metrics", 400),
+        &body,
+        "400",
+    );
+
+    // Stream messages follow their schemas.
+    let messages = &contract.spec["paths"]["/events/stream"]["get"]["responses"]["200"]["content"]
+        ["text/event-stream"]["x-event-schemas"];
+    let stream =
+        open_stream(&daemon, &token, "?after=0", None).unwrap_or_else(|raw| panic!("{}", raw.body));
+    for kind in ["ready", "supervision_event"] {
+        let frame = stream
+            .next(kind, WAIT)
+            .unwrap_or_else(|| panic!("no {kind}"));
+        let data: Value = serde_json::from_str(&frame.data).expect("JSON data");
+        contract.check(&messages[kind], &data, kind);
+    }
+    let ahead = open_stream(&daemon, &token, "?after=999999999", None)
+        .unwrap_or_else(|raw| panic!("{}", raw.body));
+    let frame = ahead
+        .next("resync_required", WAIT)
+        .expect("resync_required");
+    contract.check(
+        &messages["resync_required"],
+        &serde_json::from_str(&frame.data).expect("JSON"),
+        "resync_required",
+    );
+    let (revocable, revocable_secret) = create_token(&daemon, &owner, &["events:read"], None);
+    let revoked = open_stream(&daemon, &revocable_secret, "", None)
+        .unwrap_or_else(|raw| panic!("{}", raw.body));
+    assert!(revoked.next("ready", WAIT).is_some());
+    let (status, _) = daemon.cli(
+        "POST",
+        &format!(
+            "/api/v1/integration-tokens/{}/revoke",
+            revocable["id"].as_str().expect("id")
+        ),
+        None,
+    );
+    assert_eq!(status, 200);
+    let frame = revoked.next("token_revoked", WAIT).expect("token_revoked");
+    contract.check(
+        &messages["token_revoked"],
+        &serde_json::from_str(&frame.data).expect("JSON"),
+        "token_revoked",
+    );
 }

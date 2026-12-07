@@ -311,18 +311,19 @@ async fn guard(State(app): State<Arc<App>>, request: Request, next: Next) -> Res
     with_security_headers(response, port)
 }
 
+// Browsers add Sec-Fetch-Site and Sec-Fetch-Dest to every request, and
+// Origin to cross-origin ones. Sec-Fetch-Mode alone is not a sign of a
+// browser: the fetch of Node.js sends `Sec-Fetch-Mode: cors` by itself.
 const BROWSER_HEADERS: &[&str] = &[
     "origin",
     "sec-fetch-site",
-    "sec-fetch-mode",
     "sec-fetch-dest",
     "sec-fetch-user",
 ];
 
 // The integration API is for local programs, not web pages: a request a
-// browser sends (it always adds Origin or Sec-Fetch-* headers) is refused,
-// whatever it carries. Only Bearer tokens are read, never cookies or query
-// strings.
+// browser sends is refused, whatever it carries. Only Bearer tokens are
+// read, never cookies or query strings.
 async fn integration_guard(app: &App, request: Request, next: Next) -> Response {
     let port = app.port;
     let headers = request.headers();
