@@ -78,6 +78,10 @@ await adapter.send({ eventType: "approval_requested", detail: "tool_permission" 
 - Fields added by a later minor version are kept; names (kinds, states,
   statuses) are typed as strings.
 - A subscription never reconnects by itself.
+- The client speaks version 1.1 of the API (Agent Bridge 0.5.1 and later): it
+  pages and resumes with event ids (`{ before: id }`, `{ after: id }`,
+  `subscription.lastEventId`). `event.sequence` is absent for a token limited
+  to some resources, since sequences count every event of the computer.
 
 See `docs/integration-api.md`, `docs/developing-an-adapter.md` and
 `api/openapi.yaml` in the repository.

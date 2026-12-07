@@ -2,7 +2,12 @@ use std::io::{BufRead, BufReader};
 use std::sync::mpsc;
 use std::time::Duration;
 
-use crate::{Client, Error, Event, EventFilter, Result, failure, query_string, transport};
+use uuid::Uuid;
+
+use crate::{
+    API_VERSION, Client, Error, Event, EventFilter, Result, VERSION_HEADER, failure, query_string,
+    transport,
+};
 
 /// No line for this long, heartbeats included, means the connection is gone.
 const SILENCE: Duration = Duration::from_secs(45);
@@ -10,21 +15,27 @@ const SILENCE: Duration = Duration::from_secs(45);
 /// What the event stream says.
 #[derive(Debug, Clone, PartialEq)]
 pub enum StreamItem {
-    /// The stream is open and follows events after this sequence.
+    /// The stream is open and follows the events after this one (`None`
+    /// when no event within reach was recorded yet).
     Ready {
-        after: i64,
+        after: Option<Uuid>,
     },
     Event(Box<Event>),
-    /// The resume point is no longer available (or is ahead of the journal);
-    /// read the current state again, then follow from `latest`.
+    /// Some events may have been missed: read the current state again.
+    /// `reason` is `cursor_expired`, `cursor_ahead` or `cursor_unknown` when
+    /// the resume point is gone (the stream follows from now),
+    /// `retention_gap` when events were removed before they were replayed
+    /// (the stream goes on), or `read_failed` (the stream is over).
     ResyncRequired {
         reason: String,
-        oldest: Option<i64>,
-        latest: i64,
     },
-    /// The token was revoked or expired, or the adapter's run ended. The
-    /// stream is over.
+    /// The token was revoked, or the adapter's run ended. The stream is over.
     TokenRevoked,
+    /// The token expired. The stream is over.
+    TokenExpired,
+    /// The client left the stream unread for too long. The stream is over;
+    /// reconnect to resume.
+    TooSlow,
     /// Agent Bridge is shutting down. Reconnect later.
     Shutdown,
 }
@@ -37,7 +48,7 @@ enum Line {
 pub struct Subscription {
     client: Client,
     filter: EventFilter,
-    last: Option<i64>,
+    last: Option<Uuid>,
     lines: mpsc::Receiver<std::result::Result<Line, Error>>,
     ended: bool,
 }
@@ -50,24 +61,24 @@ fn parse(event: &str, id: Option<&str>, data: &str) -> Result<Option<StreamItem>
     };
     Ok(match event {
         "ready" => Some(StreamItem::Ready {
-            after: value["after"].as_i64().unwrap_or(0),
+            after: value["after_id"].as_str().and_then(|id| id.parse().ok()),
         }),
         "supervision_event" => {
             let event: Event = serde_json::from_value(value)
                 .map_err(|error| Error::Protocol(error.to_string()))?;
-            if id.and_then(|id| id.parse::<i64>().ok()) != Some(event.sequence) {
+            if id.and_then(|id| id.parse::<Uuid>().ok()) != Some(event.id) {
                 return Err(Error::Protocol(
-                    "an event id does not match its sequence".to_owned(),
+                    "a message id does not match its event".to_owned(),
                 ));
             }
             Some(StreamItem::Event(Box::new(event)))
         }
         "resync_required" => Some(StreamItem::ResyncRequired {
             reason: value["reason"].as_str().unwrap_or("unknown").to_owned(),
-            oldest: value["oldest"].as_i64(),
-            latest: value["latest"].as_i64().unwrap_or(0),
         }),
         "token_revoked" => Some(StreamItem::TokenRevoked),
+        "token_expired" => Some(StreamItem::TokenExpired),
+        "too_slow" => Some(StreamItem::TooSlow),
         "shutdown" => Some(StreamItem::Shutdown),
         // A later minor version may add notices; they are skipped.
         _ => None,
@@ -75,7 +86,7 @@ fn parse(event: &str, id: Option<&str>, data: &str) -> Result<Option<StreamItem>
 }
 
 impl Subscription {
-    pub(crate) fn open(client: Client, filter: EventFilter, after: Option<i64>) -> Result<Self> {
+    pub(crate) fn open(client: Client, filter: EventFilter, after: Option<Uuid>) -> Result<Self> {
         let lines = connect(&client, &filter, after)?;
         Ok(Self {
             client,
@@ -86,8 +97,8 @@ impl Subscription {
         })
     }
 
-    /// The sequence of the last event received, to resume from.
-    pub fn last_sequence(&self) -> Option<i64> {
+    /// The id of the last event received, to resume from.
+    pub fn last_event_id(&self) -> Option<Uuid> {
         self.last
     }
 
@@ -109,13 +120,16 @@ impl Subscription {
                 Ok(Ok(Line::Alive)) => {}
                 Ok(Ok(Line::Item(item))) => {
                     match &item {
-                        StreamItem::Event(event) => self.last = Some(event.sequence),
-                        StreamItem::Ready { after } if self.last.is_none() => {
-                            self.last = Some(*after)
+                        StreamItem::Event(event) => self.last = Some(event.id),
+                        StreamItem::Ready { after } => self.last = *after,
+                        StreamItem::ResyncRequired { reason } if reason == "read_failed" => {
+                            self.ended = true;
                         }
-                        StreamItem::ResyncRequired { latest, .. } => self.last = Some(*latest),
-                        StreamItem::TokenRevoked | StreamItem::Shutdown => self.ended = true,
-                        StreamItem::Ready { .. } => {}
+                        StreamItem::ResyncRequired { .. } => {}
+                        StreamItem::TokenRevoked
+                        | StreamItem::TokenExpired
+                        | StreamItem::TooSlow
+                        | StreamItem::Shutdown => self.ended = true,
                     }
                     return Ok(Some(item));
                 }
@@ -147,11 +161,11 @@ impl Iterator for Subscription {
 fn connect(
     client: &Client,
     filter: &EventFilter,
-    after: Option<i64>,
+    after: Option<Uuid>,
 ) -> Result<mpsc::Receiver<std::result::Result<Line, Error>>> {
     let mut query = filter.query();
     if let Some(after) = after {
-        query.push(("after", after.to_string()));
+        query.push(("after_id", after.to_string()));
     }
     let request = ureq::http::Request::builder()
         .method("GET")
@@ -162,6 +176,7 @@ fn connect(
         ))
         .header("Authorization", format!("Bearer {}", client.token()))
         .header("Accept", "text/event-stream")
+        .header(VERSION_HEADER, API_VERSION)
         .body(())
         .map_err(|error| Error::InvalidInput(error.to_string()))?;
     let agent: ureq::Agent = ureq::Agent::config_builder()
@@ -237,19 +252,27 @@ mod tests {
 
     #[test]
     fn stream_notices_are_read_and_unknown_ones_skipped() {
+        let id = Uuid::new_v4();
         assert_eq!(
-            parse("ready", None, r#"{"after":7}"#).unwrap(),
-            Some(StreamItem::Ready { after: 7 })
+            parse("ready", None, &format!(r#"{{"after_id":"{id}"}}"#)).unwrap(),
+            Some(StreamItem::Ready { after: Some(id) })
+        );
+        assert_eq!(
+            parse("ready", None, r#"{"after_id":null}"#).unwrap(),
+            Some(StreamItem::Ready { after: None })
         );
         assert!(matches!(
-            parse(
-                "resync_required",
-                None,
-                r#"{"reason":"cursor_expired","oldest":10,"latest":20}"#
-            )
-            .unwrap(),
-            Some(StreamItem::ResyncRequired { latest: 20, .. })
+            parse("resync_required", None, r#"{"reason":"retention_gap"}"#).unwrap(),
+            Some(StreamItem::ResyncRequired { reason }) if reason == "retention_gap"
         ));
+        assert_eq!(
+            parse("token_expired", None, r#"{"reason":"expired"}"#).unwrap(),
+            Some(StreamItem::TokenExpired)
+        );
+        assert_eq!(
+            parse("too_slow", None, r#"{"reason":"consumer_too_slow"}"#).unwrap(),
+            Some(StreamItem::TooSlow)
+        );
         assert_eq!(parse("something_new", None, "{}").unwrap(), None);
         assert!(parse("supervision_event", Some("1"), "{}").is_err());
     }

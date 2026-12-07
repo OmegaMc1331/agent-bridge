@@ -16,6 +16,8 @@ import type {
 import { Subscription } from "./stream.js";
 
 export const API_MAJOR = 1;
+/** The version of the integration API this client asks for. */
+export const API_VERSION = "1.1";
 export const SDK_VERSION = "0.5.0";
 const PREFIX = "/api/integrations/v1";
 const DEFAULT_TIMEOUT_MS = 10_000;
@@ -76,10 +78,11 @@ export interface EventFilter {
   kinds?: string[];
 }
 
+/** Where a page of events starts: the newest, or before or after an event id. */
 export type Cursor =
   | { latest: true }
-  | { before: number }
-  | { after: number };
+  | { before: string }
+  | { after: string };
 
 export interface SessionFilter {
   projectId?: string;
@@ -88,7 +91,8 @@ export interface SessionFilter {
 }
 
 export interface NotificationFilter {
-  before?: number;
+  /** Only notifications older than the one with this id. */
+  before?: string;
   limit?: number;
   unreadOnly?: boolean;
   sessionId?: string;
@@ -216,7 +220,11 @@ export class AgentBridgeClient {
 
   /** @internal */
   headers(accept: string): Record<string, string> {
-    return { Authorization: `Bearer ${this.#token}`, Accept: accept };
+    return {
+      Authorization: `Bearer ${this.#token}`,
+      Accept: accept,
+      "Agent-Bridge-API-Version": API_VERSION,
+    };
   }
 
   /** @internal */
@@ -351,23 +359,23 @@ export class AgentBridgeClient {
     options?: RequestOptions,
   ): Promise<EventPage> {
     const query = filterQuery(filter);
-    if ("before" in cursor) query.push(["before", String(cursor.before)]);
-    if ("after" in cursor) query.push(["after", String(cursor.after)]);
+    if ("before" in cursor) query.push(["before_id", cursor.before]);
+    if ("after" in cursor) query.push(["after_id", cursor.after]);
     if (limit !== undefined) query.push(["limit", String(limit)]);
     return this.#get("/events", query, options);
   }
 
-  /** Every event newer than `after`, oldest first, page after page. */
+  /** Every event newer than the event `after`, oldest first, page after page. */
   async *eventsAfter(
     filter: EventFilter,
-    after: number,
+    after: string,
     options?: RequestOptions,
   ): AsyncGenerator<SupervisionEvent, void, undefined> {
     let cursor = after;
     for (;;) {
       const page = await this.events(filter, { after: cursor }, 500, options);
       for (const event of page.events) {
-        cursor = Math.max(cursor, event.sequence);
+        cursor = event.id;
         yield event;
       }
       if (!page.more || page.events.length === 0) return;
@@ -376,7 +384,7 @@ export class AgentBridgeClient {
 
   notifications(filter: NotificationFilter = {}, options?: RequestOptions): Promise<NotificationPage> {
     const query: [string, string][] = [];
-    if (filter.before !== undefined) query.push(["before", String(filter.before)]);
+    if (filter.before !== undefined) query.push(["before_id", filter.before]);
     if (filter.limit !== undefined) query.push(["limit", String(filter.limit)]);
     if (filter.unreadOnly) query.push(["unread", "true"]);
     if (filter.sessionId) query.push(["session_id", filter.sessionId]);
@@ -385,13 +393,13 @@ export class AgentBridgeClient {
   }
 
   /**
-   * Follows events as they happen, after `after` (or from now). The
+   * Follows events as they happen, after the event `after` (or from now). The
    * subscription never reconnects by itself: call `reconnect()` after an
    * error to resume after the last event received.
    */
   async subscribe(
     filter: EventFilter = {},
-    options: { after?: number; signal?: AbortSignal } = {},
+    options: { after?: string; signal?: AbortSignal } = {},
   ): Promise<Subscription> {
     const subscription = new Subscription(this, filter, options.after, options.signal);
     await subscription.reconnect();

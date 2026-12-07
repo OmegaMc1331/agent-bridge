@@ -6,11 +6,23 @@ import type { SupervisionEvent } from "./models.js";
 const SILENCE_MS = 45_000;
 const CONNECT_MS = 10_000;
 
+/**
+ * What the event stream says. `ready.after` is the event the stream follows
+ * from (`null` when no event within reach was recorded yet).
+ * `resync_required` means events may have been missed: its `reason` is
+ * `cursor_expired`, `cursor_ahead` or `cursor_unknown` when the resume point
+ * is gone (the stream follows from now), `retention_gap` when events were
+ * removed before they were replayed (the stream goes on), or `read_failed`
+ * (the stream is over). `token_revoked`, `token_expired`, `too_slow` and
+ * `shutdown` end the stream; after `too_slow`, reconnect to resume.
+ */
 export type StreamItem =
-  | { type: "ready"; after: number }
+  | { type: "ready"; after: string | null }
   | { type: "event"; event: SupervisionEvent }
-  | { type: "resync_required"; reason: string; oldest: number | null; latest: number }
+  | { type: "resync_required"; reason: string }
   | { type: "token_revoked" }
+  | { type: "token_expired" }
+  | { type: "too_slow" }
   | { type: "shutdown" };
 
 interface Frame {
@@ -23,11 +35,11 @@ export function parseFrame(frame: Frame): StreamItem | undefined {
   const value = frame.data === "" ? {} : (JSON.parse(frame.data) as Record<string, unknown>);
   switch (frame.event) {
     case "ready":
-      return { type: "ready", after: typeof value.after === "number" ? value.after : 0 };
+      return { type: "ready", after: typeof value.after_id === "string" ? value.after_id : null };
     case "supervision_event": {
       const event = value as unknown as SupervisionEvent;
-      if (frame.id === undefined || Number(frame.id) !== event.sequence) {
-        throw new AgentBridgeError("protocol", "an event id does not match its sequence");
+      if (frame.id === undefined || frame.id !== event.id) {
+        throw new AgentBridgeError("protocol", "a message id does not match its event");
       }
       return { type: "event", event };
     }
@@ -35,11 +47,13 @@ export function parseFrame(frame: Frame): StreamItem | undefined {
       return {
         type: "resync_required",
         reason: typeof value.reason === "string" ? value.reason : "unknown",
-        oldest: typeof value.oldest === "number" ? value.oldest : null,
-        latest: typeof value.latest === "number" ? value.latest : 0,
       };
     case "token_revoked":
       return { type: "token_revoked" };
+    case "token_expired":
+      return { type: "token_expired" };
+    case "too_slow":
+      return { type: "too_slow" };
     case "shutdown":
       return { type: "shutdown" };
     default:
@@ -59,22 +73,22 @@ export class Subscription implements AsyncIterable<StreamItem> {
   #buffer = "";
   #frame: Frame = { event: "", id: undefined, data: "" };
   #ended = false;
-  /** The sequence of the last event received, to resume from. */
-  lastSequence: number | undefined;
+  /** The id of the last event received, to resume from. */
+  lastEventId: string | undefined;
 
   /** @internal */
-  constructor(client: AgentBridgeClient, filter: EventFilter, after: number | undefined, signal: AbortSignal | undefined) {
+  constructor(client: AgentBridgeClient, filter: EventFilter, after: string | undefined, signal: AbortSignal | undefined) {
     this.#client = client;
     this.#filter = filter;
     this.#signal = signal;
-    this.lastSequence = after;
+    this.lastEventId = after;
   }
 
   /** Opens the stream again, resuming after the last event received. */
   async reconnect(): Promise<void> {
     this.close();
     const query = filterQuery(this.#filter);
-    if (this.lastSequence !== undefined) query.push(["after", String(this.lastSequence)]);
+    if (this.lastEventId !== undefined) query.push(["after_id", this.lastEventId]);
     const controller = new AbortController();
     const onAbort = () => controller.abort();
     this.#signal?.addEventListener("abort", onAbort, { once: true });
@@ -192,10 +206,15 @@ export class Subscription implements AsyncIterable<StreamItem> {
             : new AgentBridgeError("protocol", "a stream message is not JSON");
         }
         if (item === undefined) continue;
-        if (item.type === "event") this.lastSequence = item.event.sequence;
-        if (item.type === "ready" && this.lastSequence === undefined) this.lastSequence = item.after;
-        if (item.type === "resync_required") this.lastSequence = item.latest;
-        if (item.type === "token_revoked" || item.type === "shutdown") {
+        if (item.type === "event") this.lastEventId = item.event.id;
+        if (item.type === "ready") this.lastEventId = item.after ?? undefined;
+        if (
+          item.type === "token_revoked" ||
+          item.type === "token_expired" ||
+          item.type === "too_slow" ||
+          item.type === "shutdown" ||
+          (item.type === "resync_required" && item.reason === "read_failed")
+        ) {
           this.close();
           this.#buffer = "";
         }

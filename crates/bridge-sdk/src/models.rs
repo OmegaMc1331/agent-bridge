@@ -29,6 +29,9 @@ pub struct Info {
     pub product: String,
     pub product_version: String,
     pub api_version: String,
+    /// The versions of the API this Agent Bridge speaks; empty before 0.5.1.
+    #[serde(default)]
+    pub api_versions: Vec<String>,
     pub adapter_protocol_version: String,
     pub caller: Caller,
 }
@@ -280,7 +283,10 @@ pub struct Metrics {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Event {
     pub id: Uuid,
-    pub sequence: i64,
+    /// Counts every event of the computer, so it is given only to tokens
+    /// that reach every resource. Page and resume with [`Event::id`].
+    #[serde(default)]
+    pub sequence: Option<i64>,
     pub occurred_at: i64,
     pub kind: String,
     pub category: String,
@@ -306,13 +312,13 @@ pub struct Event {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct EventPage {
     pub events: Vec<Event>,
+    /// Pass as [`crate::Cursor::Before`] to read older events.
     #[serde(default)]
-    pub before: Option<i64>,
+    pub before_id: Option<Uuid>,
+    /// Pass as [`crate::Cursor::After`] to read newer events.
     #[serde(default)]
-    pub after: Option<i64>,
+    pub after_id: Option<Uuid>,
     pub more: bool,
-    #[serde(default)]
-    pub latest: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -342,8 +348,9 @@ pub struct Notification {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct NotificationPage {
     pub items: Vec<Notification>,
+    /// Pass as [`crate::NotificationFilter::before`] to read older ones.
     #[serde(default)]
-    pub before: Option<i64>,
+    pub before_id: Option<Uuid>,
     pub more: bool,
 }
 

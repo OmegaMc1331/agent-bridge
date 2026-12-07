@@ -42,7 +42,7 @@ let mut events = client.subscribe(&EventFilter::default(), None)?;
 loop {
     match events.next_item() {
         Ok(Some(StreamItem::Event(event))) => println!("{} {}", event.kind, event.summary),
-        Ok(Some(StreamItem::ResyncRequired { latest, .. })) => println!("resync from {latest}"),
+        Ok(Some(StreamItem::ResyncRequired { reason })) => println!("read again ({reason})"),
         Ok(Some(_)) => {}
         Ok(None) => break,
         Err(_) => events.reconnect()?, // resumes after the last event received
@@ -78,6 +78,11 @@ adapter.send(&AgentEvent::new("approval_requested").with_detail("tool_permission
   requests after 2 seconds.
 - A subscription never reconnects by itself: call `reconnect` to resume after
   the last event received.
+- The client speaks version 1.1 of the API (Agent Bridge 0.5.1 and later): it
+  pages and resumes with event ids (`Cursor::Before`, `Cursor::After`,
+  `Subscription::last_event_id`). `Event::sequence` is `None` for a token
+  limited to some resources, since sequences count every event of the
+  computer.
 
 See `docs/integration-api.md` and `docs/developing-an-adapter.md` in the
 repository.

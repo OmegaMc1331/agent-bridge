@@ -22,6 +22,8 @@ export interface Info {
   product: string;
   product_version: string;
   api_version: string;
+  /** The versions of the API this Agent Bridge speaks; absent before 0.5.1. */
+  api_versions?: string[];
   adapter_protocol_version: string;
   caller: Caller;
 }
@@ -193,7 +195,11 @@ export interface Metrics {
 
 export interface SupervisionEvent {
   id: Uuid;
-  sequence: number;
+  /**
+   * Counts every event of the computer, so it is given only to tokens that
+   * reach every resource. Page and resume with `id`.
+   */
+  sequence?: number;
   occurred_at: Millis;
   kind: string;
   category: string;
@@ -211,16 +217,18 @@ export interface SupervisionEvent {
 
 export interface EventPage {
   events: SupervisionEvent[];
-  before: number | null;
-  after: number | null;
+  /** Pass as `{ before }` to read older events. */
+  before_id: Uuid | null;
+  /** Pass as `{ after }` to read newer events. */
+  after_id: Uuid | null;
   more: boolean;
-  latest: number | null;
 }
 
 export interface Notification {
   id: Uuid;
   event_id: Uuid | null;
-  event_sequence: number | null;
+  /** Given only to tokens that reach every resource. */
+  event_sequence?: number | null;
   rule_id: Uuid | null;
   kind: string;
   severity: string;
@@ -237,7 +245,8 @@ export interface Notification {
 
 export interface NotificationPage {
   items: Notification[];
-  before: number | null;
+  /** Pass as `before` to read older notifications. */
+  before_id: Uuid | null;
   more: boolean;
 }
 

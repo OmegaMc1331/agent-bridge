@@ -74,11 +74,15 @@ impl Daemon {
     }
 
     fn token(&self, scopes: &[&str]) -> String {
-        let (status, body) = self.admin(
-            "POST",
-            "/api/v1/integration-tokens",
-            Some(json!({"name": "sdk test", "scopes": scopes})),
-        );
+        self.create_token(json!({"name": "sdk test", "scopes": scopes}))
+    }
+
+    fn token_for(&self, scopes: &[&str], resources: Value) -> String {
+        self.create_token(json!({"name": "sdk test", "scopes": scopes, "resources": resources}))
+    }
+
+    fn create_token(&self, body: Value) -> String {
+        let (status, body) = self.admin("POST", "/api/v1/integration-tokens", Some(body));
         assert_eq!(status, 201, "{body}");
         body["secret"].as_str().expect("secret").to_owned()
     }
@@ -167,7 +171,7 @@ fn the_sdk_reads_follows_and_reports_against_a_real_daemon() {
 
     let client = Client::new(&daemon.url(), daemon.token(ALL)).expect("client");
     let info = client.check_compatible().expect("compatible");
-    assert_eq!(info.api_version, "1.0");
+    assert_eq!(info.api_version, "1.1");
     assert_eq!(info.caller.kind, "integration_token");
     let capabilities = client.capabilities().expect("capabilities");
     assert!(capabilities.granted("events:read") && !capabilities.granted("agent-events:write"));
@@ -227,7 +231,7 @@ fn the_sdk_reads_follows_and_reports_against_a_real_daemon() {
     assert_eq!(status, 200);
     let exited = until("the exit, read again from the journal", || {
         client
-            .events_after(&EventFilter::default(), 0)
+            .events_after(&EventFilter::default(), first.id)
             .filter_map(Result::ok)
             .find(|event| event.kind == "session_exited")
     });
@@ -239,7 +243,7 @@ fn the_sdk_reads_follows_and_reports_against_a_real_daemon() {
     let older = client
         .events(
             &EventFilter::default(),
-            Cursor::Before(page.before.expect("cursor")),
+            Cursor::Before(page.before_id.expect("cursor")),
             Some(500),
         )
         .expect("older");
@@ -247,15 +251,46 @@ fn the_sdk_reads_follows_and_reports_against_a_real_daemon() {
 
     drop(subscription);
     let mut resumed = client
-        .subscribe(&EventFilter::default(), Some(first.sequence))
+        .subscribe(&EventFilter::default(), Some(first.id))
         .expect("resume");
     let caught_up = until("the missed exit", || match resumed.next_item() {
-        Ok(Some(StreamItem::Event(event))) if event.sequence == exited.sequence => Some(event),
+        Ok(Some(StreamItem::Event(event))) if event.id == exited.id => Some(event),
         _ => None,
     });
     assert_eq!(caught_up.kind, "session_exited");
-    assert_eq!(resumed.last_sequence(), Some(exited.sequence));
+    assert_eq!(resumed.last_event_id(), Some(exited.id));
     resumed.reconnect().expect("reconnect");
+    assert!(
+        exited.sequence.is_some(),
+        "a token that reaches everything sees sequences"
+    );
+
+    // A token limited to the project reads the same events, without the
+    // sequences that count those of the whole computer.
+    let scoped = Client::new(
+        &daemon.url(),
+        daemon.token_for(
+            &["events:read", "notifications:read"],
+            json!({"kind": "projects", "ids": [project["id"]]}),
+        ),
+    )
+    .expect("client");
+    let mine: Vec<_> = scoped
+        .events_after(&EventFilter::default(), first.id)
+        .collect::<Result<_, _>>()
+        .expect("events");
+    assert!(mine.iter().any(|event| event.id == exited.id));
+    assert!(mine.iter().all(|event| event.sequence.is_none()));
+    let mut scoped_stream = scoped
+        .subscribe(&EventFilter::default(), Some(first.id))
+        .expect("subscribe");
+    until("the exit, replayed", || match scoped_stream.next_item() {
+        Ok(Some(StreamItem::Event(event))) if event.id == exited.id => Some(()),
+        _ => None,
+    });
+    scoped
+        .notifications(&NotificationFilter::default())
+        .expect("notifications");
 
     let notifications = client
         .notifications(&NotificationFilter::default())

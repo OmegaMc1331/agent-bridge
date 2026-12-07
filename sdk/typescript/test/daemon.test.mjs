@@ -86,8 +86,12 @@ class Daemon {
     return { status: response.status, body: text ? JSON.parse(text) : null };
   }
 
-  async token(scopes) {
-    const created = await this.admin("POST", "/api/v1/integration-tokens", { name: "sdk test", scopes });
+  async token(scopes, resources) {
+    const created = await this.admin("POST", "/api/v1/integration-tokens", {
+      name: "sdk test",
+      scopes,
+      ...(resources ? { resources } : {}),
+    });
     assert.equal(created.status, 201, JSON.stringify(created.body));
     return created.body.secret;
   }
@@ -128,7 +132,8 @@ test("the SDK reads, follows and reports against a real Agent Bridge", { skip: !
     const client = new AgentBridgeClient({ baseUrl: daemon.url, token: secret });
     assert.ok(!inspect(client).includes(secret));
     const info = await client.checkCompatible();
-    assert.equal(info.api_version, "1.0");
+    assert.equal(info.api_version, "1.1");
+    assert.deepEqual(info.api_versions, ["1.0", "1.1"]);
     assert.equal(info.caller.kind, "integration_token");
     const capabilities = await client.capabilities();
     assert.ok(capabilities.scopes.some((scope) => scope.scope === "events:read" && scope.granted));
@@ -165,7 +170,7 @@ test("the SDK reads, follows and reports against a real Agent Bridge", { skip: !
     const stopped = await daemon.admin("POST", `/api/v1/sessions/${session.body.id}/stop`);
     assert.equal(stopped.status, 200);
     const exited = await until("the exit in the journal", async () => {
-      for await (const event of client.eventsAfter({}, 0)) {
+      for await (const event of client.eventsAfter({}, first.id)) {
         if (event.kind === "session_exited") return event;
       }
       return undefined;
@@ -173,16 +178,38 @@ test("the SDK reads, follows and reports against a real Agent Bridge", { skip: !
     const page = await client.events({}, { latest: true }, 1);
     assert.equal(page.events.length, 1);
     assert.ok(page.more);
-    assert.ok((await client.events({}, { before: page.before }, 500)).events.length > 0);
+    assert.ok((await client.events({}, { before: page.before_id }, 500)).events.length > 0);
 
-    const resumed = await client.subscribe({}, { after: first.sequence });
+    const resumed = await client.subscribe({}, { after: first.id });
     for (;;) {
       const item = await resumed.next();
-      if (item?.type === "event" && item.event.sequence === exited.sequence) break;
+      if (item?.type === "event" && item.event.id === exited.id) break;
     }
-    assert.equal(resumed.lastSequence, exited.sequence);
+    assert.equal(resumed.lastEventId, exited.id);
     await resumed.reconnect();
     resumed.close();
+    assert.equal(typeof exited.sequence, "number", "a token that reaches everything sees sequences");
+
+    // A token limited to the project reads the same events, without the
+    // sequences that count those of the whole computer.
+    const scoped = new AgentBridgeClient({
+      baseUrl: daemon.url,
+      token: await daemon.token(["events:read", "notifications:read"], {
+        kind: "projects",
+        ids: [project.body.id],
+      }),
+    });
+    const mine = [];
+    for await (const event of scoped.eventsAfter({}, first.id)) mine.push(event);
+    assert.ok(mine.some((event) => event.id === exited.id));
+    assert.ok(mine.every((event) => event.sequence === undefined));
+    const replay = await scoped.subscribe({}, { after: first.id });
+    for (;;) {
+      const item = await replay.next();
+      if (item?.type === "event" && item.event.id === exited.id) break;
+    }
+    replay.close();
+    await scoped.notifications();
 
     const controller = new AbortController();
     const cancelled = await client.subscribe({}, { signal: controller.signal });

@@ -167,14 +167,15 @@ pub enum EventsCommand {
         filters: EventFilters,
         #[arg(long, default_value_t = 50, help = "How many events, at most 500")]
         limit: usize,
-        #[arg(long, help = "Events older than this sequence")]
-        before: Option<i64>,
+        #[arg(long, value_name = "EVENT_ID", help = "Events older than this one")]
+        before: Option<Uuid>,
         #[arg(
             long,
+            value_name = "EVENT_ID",
             conflicts_with = "before",
-            help = "Events newer than this sequence, oldest first"
+            help = "Events newer than this one, oldest first"
         )]
-        after: Option<i64>,
+        after: Option<Uuid>,
         #[command(flatten)]
         output: Output,
     },
@@ -182,8 +183,12 @@ pub enum EventsCommand {
     Watch {
         #[command(flatten)]
         filters: EventFilters,
-        #[arg(long, help = "Start after this sequence instead of now")]
-        after: Option<i64>,
+        #[arg(
+            long,
+            value_name = "EVENT_ID",
+            help = "Start after this event instead of now"
+        )]
+        after: Option<Uuid>,
         #[command(flatten)]
         output: Output,
     },
@@ -560,8 +565,8 @@ pub fn worktrees(command: WorktreesCommand) -> Outcome {
 
 fn event_line(event: &Event) {
     println!(
-        "{:>8}  {}  {:<8} {:<26} {}{}",
-        event.sequence,
+        "{}  {}  {:<8} {:<26} {}{}",
+        event.id,
         time(event.occurred_at),
         event.severity,
         event.kind,
@@ -596,12 +601,12 @@ pub fn events(command: EventsCommand) -> Outcome {
                 for event in &page.events {
                     event_line(event);
                 }
-                if page.more {
-                    let next = if after.is_some() {
-                        format!("--after {}", page.after.unwrap_or_default())
-                    } else {
-                        format!("--before {}", page.before.unwrap_or_default())
-                    };
+                let next = if after.is_some() {
+                    page.after_id.map(|id| format!("--after {id}"))
+                } else {
+                    page.before_id.map(|id| format!("--before {id}"))
+                };
+                if let (true, Some(next)) = (page.more, next) {
                     println!("More events: run again with {next}");
                 }
             }
@@ -624,13 +629,17 @@ pub fn events(command: EventsCommand) -> Outcome {
                         }
                         let _ = std::io::stdout().flush();
                     }
-                    Ok(Some(StreamItem::ResyncRequired { reason, latest, .. })) => {
-                        eprintln!(
-                            "Some events are no longer available ({reason}); following from {latest}."
-                        );
+                    Ok(Some(StreamItem::ResyncRequired { reason })) => {
+                        eprintln!("Some events may have been missed ({reason}).");
                     }
-                    Ok(Some(StreamItem::TokenRevoked)) => {
+                    Ok(Some(StreamItem::TokenRevoked | StreamItem::TokenExpired)) => {
                         return Err(Failure::new(REFUSED, "access to the event stream ended"));
+                    }
+                    Ok(Some(StreamItem::TooSlow)) => {
+                        eprintln!("The event stream was left unread for too long; resuming.");
+                        if let Err(error) = subscription.reconnect() {
+                            return Err(error.into());
+                        }
                     }
                     Ok(Some(StreamItem::Shutdown) | None) => {
                         eprintln!("Agent Bridge stopped.");

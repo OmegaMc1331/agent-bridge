@@ -1,4 +1,4 @@
-//! A client for the local integration API of Agent Bridge, version 1.
+//! A client for the local integration API of Agent Bridge, version 1.1.
 //!
 //! It talks only to Agent Bridge on this computer, over the loopback
 //! interface, with an integration token you create in Agent Bridge (or, for
@@ -36,6 +36,9 @@ pub use stream::{StreamItem, Subscription};
 
 /// The integration API major version this client speaks.
 pub const API_MAJOR: u32 = 1;
+/// The version of the integration API this client asks for.
+pub const API_VERSION: &str = "1.1";
+pub(crate) const VERSION_HEADER: &str = "Agent-Bridge-API-Version";
 pub const SDK_VERSION: &str = env!("CARGO_PKG_VERSION");
 const PREFIX: &str = "/api/integrations/v1";
 const DEFAULT_TIMEOUT: Duration = Duration::from_secs(10);
@@ -188,10 +191,10 @@ impl EventFilter {
 pub enum Cursor {
     /// The newest events, newest first.
     Latest,
-    /// Events older than this sequence, newest first.
-    Before(i64),
-    /// Events newer than this sequence, oldest first.
-    After(i64),
+    /// Events older than the event with this id, newest first.
+    Before(Uuid),
+    /// Events newer than the event with this id, oldest first.
+    After(Uuid),
 }
 
 #[derive(Debug, Clone, Default)]
@@ -203,7 +206,8 @@ pub struct SessionFilter {
 
 #[derive(Debug, Clone, Default)]
 pub struct NotificationFilter {
-    pub before: Option<i64>,
+    /// Only notifications older than the one with this id.
+    pub before: Option<Uuid>,
     pub limit: Option<usize>,
     pub unread_only: bool,
     pub session_id: Option<Uuid>,
@@ -380,6 +384,7 @@ impl Client {
             .uri(format!("{}{}", self.url(path), query_string(query)))
             .header("Authorization", format!("Bearer {}", self.token()))
             .header("Accept", "application/json")
+            .header(VERSION_HEADER, API_VERSION)
             .body(())
             .map_err(|error| Error::InvalidInput(error.to_string()))?;
         let response = self.agent.run(request).map_err(|error| transport(&error))?;
@@ -396,6 +401,7 @@ impl Client {
             .uri(self.url(path))
             .header("Authorization", format!("Bearer {}", self.token()))
             .header("Content-Type", "application/json")
+            .header(VERSION_HEADER, API_VERSION)
             .body(body.to_string())
             .map_err(|error| Error::InvalidInput(error.to_string()))?;
         let response = self.agent.run(request).map_err(|error| transport(&error))?;
@@ -505,8 +511,8 @@ impl Client {
         let mut query = filter.query();
         match cursor {
             Cursor::Latest => {}
-            Cursor::Before(sequence) => query.push(("before", sequence.to_string())),
-            Cursor::After(sequence) => query.push(("after", sequence.to_string())),
+            Cursor::Before(id) => query.push(("before_id", id.to_string())),
+            Cursor::After(id) => query.push(("after_id", id.to_string())),
         }
         if let Some(limit) = limit {
             query.push(("limit", limit.to_string()));
@@ -514,8 +520,9 @@ impl Client {
         self.get("/events", &query)
     }
 
-    /// Every event newer than `after`, oldest first, reading page after page.
-    pub fn events_after(&self, filter: &EventFilter, after: i64) -> EventsAfter<'_> {
+    /// Every event newer than the event `after`, oldest first, reading page
+    /// after page.
+    pub fn events_after(&self, filter: &EventFilter, after: Uuid) -> EventsAfter<'_> {
         EventsAfter {
             client: self,
             filter: filter.clone(),
@@ -528,7 +535,7 @@ impl Client {
     pub fn notifications(&self, filter: &NotificationFilter) -> Result<NotificationPage> {
         let mut query = Vec::new();
         if let Some(before) = filter.before {
-            query.push(("before", before.to_string()));
+            query.push(("before_id", before.to_string()));
         }
         if let Some(limit) = filter.limit {
             query.push(("limit", limit.to_string()));
@@ -545,10 +552,10 @@ impl Client {
         self.get("/notifications", &query)
     }
 
-    /// Follows events as they happen, starting after `after` (or now). The
-    /// subscription does not reconnect by itself: call
+    /// Follows events as they happen, starting after the event `after` (or
+    /// now). The subscription does not reconnect by itself: call
     /// [`Subscription::reconnect`] after an error to resume where it stopped.
-    pub fn subscribe(&self, filter: &EventFilter, after: Option<i64>) -> Result<Subscription> {
+    pub fn subscribe(&self, filter: &EventFilter, after: Option<Uuid>) -> Result<Subscription> {
         Subscription::open(self.clone(), filter.clone(), after)
     }
 }
@@ -556,7 +563,7 @@ impl Client {
 pub struct EventsAfter<'a> {
     client: &'a Client,
     filter: EventFilter,
-    after: i64,
+    after: Uuid,
     page: std::vec::IntoIter<Event>,
     done: bool,
 }
@@ -567,7 +574,7 @@ impl Iterator for EventsAfter<'_> {
     fn next(&mut self) -> Option<Self::Item> {
         loop {
             if let Some(event) = self.page.next() {
-                self.after = self.after.max(event.sequence);
+                self.after = event.id;
                 return Some(Ok(event));
             }
             if self.done {

@@ -54,20 +54,28 @@ test("the environment names the address and token", () => {
 });
 
 test("stream messages are read and unknown ones skipped", () => {
-  assert.deepEqual(parseFrame({ event: "ready", id: undefined, data: '{"after":7}' }), {
+  const id = "0b7c8d3e-0000-4000-8000-000000000001";
+  assert.deepEqual(parseFrame({ event: "ready", id: undefined, data: `{"after_id":"${id}"}` }), {
     type: "ready",
-    after: 7,
+    after: id,
+  });
+  assert.deepEqual(parseFrame({ event: "ready", id: undefined, data: '{"after_id":null}' }), {
+    type: "ready",
+    after: null,
   });
   assert.deepEqual(
-    parseFrame({
-      event: "resync_required",
-      id: undefined,
-      data: '{"reason":"cursor_expired","oldest":10,"latest":20}',
-    }),
-    { type: "resync_required", reason: "cursor_expired", oldest: 10, latest: 20 },
+    parseFrame({ event: "resync_required", id: undefined, data: '{"reason":"retention_gap"}' }),
+    { type: "resync_required", reason: "retention_gap" },
   );
+  assert.deepEqual(parseFrame({ event: "token_expired", id: undefined, data: '{"reason":"expired"}' }), {
+    type: "token_expired",
+  });
+  assert.deepEqual(parseFrame({ event: "too_slow", id: undefined, data: '{"reason":"consumer_too_slow"}' }), {
+    type: "too_slow",
+  });
   assert.equal(parseFrame({ event: "something_new", id: undefined, data: "{}" }), undefined);
-  assert.throws(() => parseFrame({ event: "supervision_event", id: "1", data: '{"sequence":2}' }));
+  assert.throws(() => parseFrame({ event: "supervision_event", id: "1", data: `{"id":"${id}"}` }));
+  assert.equal(parseFrame({ event: "supervision_event", id, data: `{"id":"${id}"}` }).event.id, id);
 });
 
 test("a stopped Agent Bridge is reported as unavailable", async () => {
