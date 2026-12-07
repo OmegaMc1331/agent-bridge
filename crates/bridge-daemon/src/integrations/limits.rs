@@ -14,7 +14,7 @@ pub const CONCURRENT_PER_CALLER: usize = 8;
 pub const CONCURRENT: usize = 64;
 pub const SUBSCRIPTIONS_PER_TOKEN: usize = 10;
 pub const SUBSCRIPTIONS: usize = 100;
-const KEPT_BUCKETS: usize = 1024;
+const SWEEP: std::time::Duration = std::time::Duration::from_secs(1);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Class {
@@ -31,6 +31,12 @@ impl Class {
     }
 }
 
+#[derive(Debug, Clone, Copy, serde::Serialize)]
+pub struct LimitStats {
+    pub requests_running: usize,
+    pub rate_buckets: usize,
+}
+
 struct Bucket {
     tokens: f64,
     at: Instant,
@@ -39,6 +45,7 @@ struct Bucket {
 #[derive(Default)]
 struct State {
     buckets: HashMap<(String, Class), Bucket>,
+    swept: Option<Instant>,
     running: HashMap<String, usize>,
     running_total: usize,
     subscriptions: HashMap<String, usize>,
@@ -71,7 +78,8 @@ impl Limits {
         let (rate, burst) = class.rate();
         // A bucket that has filled up again is the same as no bucket, so
         // dropping it lets no caller send more than its rate.
-        if state.buckets.len() > KEPT_BUCKETS {
+        if state.swept.is_none_or(|swept| now.duration_since(swept) >= SWEEP) {
+            state.swept = Some(now);
             state.buckets.retain(|(_, class), bucket| {
                 let (rate, burst) = class.rate();
                 bucket.tokens + now.duration_since(bucket.at).as_secs_f64() * rate < burst
@@ -154,6 +162,14 @@ impl Limits {
     pub fn subscriptions(&self) -> usize {
         self.state.lock().subscriptions_total
     }
+
+    pub fn stats(&self) -> LimitStats {
+        let state = self.state.lock();
+        LimitStats {
+            requests_running: state.running_total,
+            rate_buckets: state.buckets.len(),
+        }
+    }
 }
 
 fn release(counts: &mut HashMap<String, usize>, caller: &str) {
@@ -215,9 +231,11 @@ mod tests {
     fn idle_buckets_are_dropped_but_a_limited_caller_stays_limited() {
         let limits = Limits::default();
         while limits.admit("busy", Class::Read).is_ok() {}
-        for caller in 0..2 * KEPT_BUCKETS {
+        for caller in 0..100 {
             drop(limits.admit(&format!("caller {caller}"), Class::Read));
         }
+        std::thread::sleep(SWEEP);
+        drop(limits.admit("sweeper", Class::Read));
         assert!(
             limits
                 .state
