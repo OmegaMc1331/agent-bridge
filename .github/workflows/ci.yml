@@ -67,6 +67,24 @@ jobs:
       - name: Tests
         run: cargo test --workspace --locked
 
+  audit:
+    name: Dependency audit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Rust crates against the RustSec advisories
+        run: |
+          cargo install cargo-audit --locked
+          cargo audit
+      - name: npm packages of the web interface and the TypeScript SDK
+        run: |
+          (cd web && npm audit)
+          (cd sdk/typescript && npm audit)
+
   msrv:
     name: Minimum Rust version
     runs-on: ubuntu-latest
