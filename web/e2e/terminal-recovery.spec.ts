@@ -127,7 +127,7 @@ test.beforeAll(async ({ browser, browserName }) => {
     });
     socket.onClose((code, reason) => {
       open.delete(socket);
-      void server.close({ code: code === 1000 || code >= 3000 ? code : 1000, reason });
+      void server.close({ code: code !== undefined && code >= 3000 ? code : 1000, reason });
     });
     server.onClose((code, reason) => {
       open.delete(socket);
