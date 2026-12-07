@@ -121,6 +121,51 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  sdk:
+    name: SDKs and API contract (${{ matrix.os }})
+    needs: web
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: sdk/typescript/package-lock.json
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-dist
+          path: web/dist
+      - name: OpenAPI contract
+        run: cargo test -p bridge-daemon --test daemon --locked -- ext09
+      - name: Rust SDK against a real Agent Bridge
+        run: cargo test -p agent-bridge-sdk --locked
+      - name: Build Agent Bridge and the test agent
+        run: cargo build -p agent-bridge -p bridge-fixture --locked
+      - name: TypeScript SDK
+        working-directory: sdk/typescript
+        run: |
+          suffix=""
+          if [ "${{ runner.os }}" = "Windows" ]; then suffix=".exe"; fi
+          npm ci
+          npm run typecheck
+          npm run build
+          AGENT_BRIDGE_BIN="$GITHUB_WORKSPACE/target/debug/agent-bridge${suffix}"           AGENT_BRIDGE_FIXTURE="$GITHUB_WORKSPACE/target/debug/bridge-fixture${suffix}"           npm test
+      - name: Custom adapter example
+        run: |
+          suffix=""
+          if [ "${{ runner.os }}" = "Windows" ]; then suffix=".exe"; fi
+          node examples/custom-adapter/check.mjs "target/debug/agent-bridge${suffix}"
+
   installer-lint:
     name: Installer scripts lint
     runs-on: ubuntu-latest

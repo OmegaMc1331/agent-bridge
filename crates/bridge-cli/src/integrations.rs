@@ -287,6 +287,22 @@ pub enum IntegrationsCommand {
         #[command(flatten)]
         output: Output,
     },
+    #[command(
+        about = "Register an adapter or integration from its manifest file; it starts turned off"
+    )]
+    Add {
+        manifest: PathBuf,
+        #[command(flatten)]
+        output: Output,
+    },
+    #[command(about = "Remove a registered adapter or integration")]
+    Remove {
+        id: String,
+        #[arg(long, help = "Do not ask for confirmation")]
+        yes: bool,
+        #[command(flatten)]
+        output: Output,
+    },
 }
 
 #[derive(Subcommand)]
@@ -945,8 +961,57 @@ pub fn integrations(command: IntegrationsCommand) -> Outcome {
                 }
             }
         }
+        IntegrationsCommand::Add { manifest, output } => {
+            let manifest_value = read_json(&manifest, 64 * 1024, "a manifest")?;
+            let registered = admin(&info, "POST", "/api/v1/integrations", Some(&manifest_value))?;
+            if output.json {
+                print_json(&registered);
+            } else {
+                let id = registered["id"].as_str().unwrap_or_default();
+                println!(
+                    "Registered {} ({id}), turned off. Review it with `agent-bridge integrations inspect {id}`, then turn it on with `agent-bridge integrations enable {id}`.",
+                    registered["name"].as_str().unwrap_or(id)
+                );
+            }
+        }
+        IntegrationsCommand::Remove { id, yes, output } => {
+            confirm(
+                &format!("Remove {id}? Sessions using it stop reporting at once."),
+                yes,
+            )?;
+            admin(&info, "DELETE", &format!("/api/v1/integrations/{id}"), None)?;
+            if output.json {
+                print_json(&json!({ "removed": id }));
+            } else {
+                println!("Removed {id}.");
+            }
+        }
     }
     Ok(())
+}
+
+fn read_json(path: &std::path::Path, limit: u64, what: &str) -> Result<Value, Failure> {
+    let mut text = String::new();
+    std::fs::File::open(path)
+        .and_then(|handle| handle.take(limit + 1).read_to_string(&mut text))
+        .map_err(|error| {
+            Failure::new(
+                FAILED,
+                format!("could not read {}: {error}", path.display()),
+            )
+        })?;
+    if text.len() as u64 > limit {
+        return Err(Failure::new(
+            REFUSED,
+            format!("{} is too large for {what}", path.display()),
+        ));
+    }
+    serde_json::from_str(&text).map_err(|error| {
+        Failure::new(
+            REFUSED,
+            format!("{} is not {what}: {error}", path.display()),
+        )
+    })
 }
 
 fn describe(detail: &Value) {
@@ -1015,21 +1080,7 @@ pub fn profiles(command: ProfilesCommand) -> Outcome {
             }
         }
         ProfilesCommand::Import { file, yes, output } => {
-            let mut text = String::new();
-            std::fs::File::open(&file)
-                .and_then(|handle| handle.take(1024 * 1024).read_to_string(&mut text))
-                .map_err(|error| {
-                    Failure::new(
-                        FAILED,
-                        format!("could not read {}: {error}", file.display()),
-                    )
-                })?;
-            let profile: Value = serde_json::from_str(&text).map_err(|error| {
-                Failure::new(
-                    REFUSED,
-                    format!("{} is not a profile file: {error}", file.display()),
-                )
-            })?;
+            let profile = read_json(&file, 1024 * 1024, "a profile file")?;
             let body = json!({ "profile": profile });
             let preview = admin(&info, "POST", "/api/v1/agents/import/preview", Some(&body))?;
             if !output.json || !yes {

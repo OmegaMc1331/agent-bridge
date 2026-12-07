@@ -1,0 +1,22 @@
+{
+  "manifest_version": 1,
+  "id": "example-agent",
+  "name": "Example agent adapter",
+  "version": "1.0.0",
+  "type": "adapter",
+  "agent": "Example agent",
+  "protocol_version": "1.0",
+  "description": "Reports the turns, questions and approval requests of the example agent in examples/custom-adapter.",
+  "permissions": ["agent-events:write"],
+  "capabilities": [
+    "agent_connected",
+    "agent_disconnected",
+    "turn_started",
+    "turn_completed",
+    "turn_interrupted",
+    "input_requested",
+    "input_received",
+    "approval_requested",
+    "approval_resolved"
+  ]
+}
