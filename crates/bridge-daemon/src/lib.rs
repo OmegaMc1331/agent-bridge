@@ -246,18 +246,6 @@ pub async fn serve(options: ServeOptions, ready: impl FnOnce(&Ready) + Send) -> 
             }
         }
     });
-    let expiry_app = Arc::clone(&app);
-    let mut expiry_shutdown = app.shutdown.subscribe();
-    tokio::spawn(async move {
-        // Streams opened with a token that has since expired end.
-        let mut interval = tokio::time::interval(TOKEN_USE_INTERVAL);
-        loop {
-            tokio::select! {
-                _ = interval.tick() => expiry_app.integrations.announce_revocation(),
-                _ = expiry_shutdown.changed() => return,
-            }
-        }
-    });
 
     let monitor_app = Arc::clone(&app);
     tokio::spawn(repos::run_monitor(monitor_app, app.shutdown.subscribe()));

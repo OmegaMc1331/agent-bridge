@@ -266,6 +266,16 @@ impl Database {
         })
     }
 
+    /// The oldest and the newest sequence kept, without counting the events.
+    pub async fn event_range(&self) -> Result<(Option<i64>, Option<i64>), StorageError> {
+        let row = sqlx::query(
+            "SELECT MIN(sequence) AS oldest, MAX(sequence) AS latest FROM supervision_events",
+        )
+        .fetch_one(&self.pool)
+        .await?;
+        Ok((row.try_get("oldest")?, row.try_get("latest")?))
+    }
+
     // Pages run newest first from `before`, or oldest first from `after`, so a
     // client follows the sequence without gaps or repeats while events arrive.
     pub async fn list_events(

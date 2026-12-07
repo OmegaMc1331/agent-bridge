@@ -107,8 +107,26 @@ impl TokenState {
     }
 
     pub fn active(&self, now: i64) -> bool {
-        !self.revoked.load(Ordering::Relaxed) && self.expires_at.is_none_or(|expires| expires > now)
+        self.lapse(now).is_none()
     }
+
+    fn lapse(&self, now: i64) -> Option<Lapse> {
+        if self.revoked.load(Ordering::Relaxed) {
+            Some(Lapse::Revoked)
+        } else if self.expires_at.is_some_and(|expires| expires <= now) {
+            Some(Lapse::Expired)
+        } else {
+            None
+        }
+    }
+}
+
+/// Why a caller may no longer use a request it opened earlier.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Lapse {
+    Revoked,
+    Expired,
+    RunEnded,
 }
 
 /// Who sent a request to the integration API.
@@ -137,14 +155,21 @@ impl Caller {
         }
     }
 
-    /// Whether the caller may still use a request it opened earlier, such as
+    /// Why the caller may no longer use a request it opened earlier, such as
     /// the event stream: a revoked or expired token, or the credential of a
     /// run that ended, may not.
-    pub fn still_allowed(&self) -> bool {
+    pub fn lapse(&self) -> Option<Lapse> {
         match self {
-            Self::Owner => true,
-            Self::Integration(token) => token.active(now_ms()),
-            Self::Adapter(credential) => credential.active(),
+            Self::Owner => None,
+            Self::Integration(token) => token.lapse(now_ms()),
+            Self::Adapter(credential) => (!credential.active()).then_some(Lapse::RunEnded),
+        }
+    }
+
+    pub fn expires_at(&self) -> Option<i64> {
+        match self {
+            Self::Integration(token) => token.expires_at,
+            Self::Owner | Self::Adapter(_) => None,
         }
     }
 }
@@ -220,7 +245,7 @@ impl Integrations {
         self.revocations.subscribe()
     }
 
-    pub(crate) fn announce_revocation(&self) {
+    fn announce_revocation(&self) {
         self.revocations.send_modify(|count| *count += 1);
     }
 
@@ -305,6 +330,21 @@ pub fn now_plus_days(days: u32) -> i64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    pub(super) fn token_caller(expires_at: Option<i64>) -> (Caller, impl Fn()) {
+        let state = Arc::new(TokenState {
+            id: "0123456789abcdef".to_owned(),
+            name: "test".to_owned(),
+            secret_hash: String::new(),
+            access: Access::owner(),
+            expires_at,
+            revoked: AtomicBool::new(false),
+        });
+        let revoked = Arc::clone(&state);
+        (Caller::Integration(state), move || {
+            revoked.revoked.store(true, Ordering::Relaxed);
+        })
+    }
 
     #[test]
     fn tokens_carry_a_public_id_and_a_256_bit_secret() {

@@ -2030,3 +2030,6 @@ fn openapi_the_file_describes_the_integration_api_as_it_answers() {
         "token_revoked",
     );
 }
+
+#[path = "integrations/streams.rs"]
+mod streams;
