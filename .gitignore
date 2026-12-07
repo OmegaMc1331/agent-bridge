@@ -1,6 +1,7 @@
 /target/
 node_modules/
 /web/dist/
+/sdk/typescript/dist/
 /web/test-results/
 /web/playwright-report/
 /web/blob-report/
