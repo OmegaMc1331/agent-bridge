@@ -1602,7 +1602,7 @@ async function integratedOutput() {
     try {
       // The load starts before the output and ends after it, so the time
       // measured is the output's alone.
-      const underLoad = (typed) => {
+      const underLoad = (typed, wait = ({ main, done }) => main.waitFor(done, budget(heaviest))) => {
         let stop = async () => undefined;
         return {
           prepare: async ({ session, problems: runProblems, metrics }) => {
@@ -1615,7 +1615,8 @@ async function integratedOutput() {
               throw error;
             }
           },
-          during: async ({ main, done }) => {
+          during: async (context) => {
+            const { main } = context;
             try {
               if (typed) {
                 for (let index = 0; index < 20; index += 1) {
@@ -1623,7 +1624,7 @@ async function integratedOutput() {
                   await sleep(20);
                 }
               }
-              await main.waitFor(done, budget(heaviest));
+              await wait(context);
               if (typed) await main.waitFor("LINE probe-19", 30_000);
             } finally {
               await stop();
@@ -1660,6 +1661,27 @@ async function integratedOutput() {
         (problem) => !/^line \d+ (reads|follows)|^the last line/.test(problem),
       );
       results.push(typed);
+      // HARD-32: the view drops and reconnects while the output runs and the
+      // integrations keep reading; the screen it ends with must still be exact.
+      const reconnected = await burst("ascii", heaviest, {
+        id: "S-13",
+        name: `${heaviest} lines under integration load while the view reconnects`,
+        ...underLoad(false, async ({ session, main, clients, tracked, problems: runProblems, metrics, done }) => {
+          let current = main;
+          metrics.reconnections = 0;
+          for (let index = 0; index < 5 && !current.seen(done); index += 1) {
+            await sleep(100);
+            current.drop();
+            current = await new TerminalClient(session.id).open();
+            clients.push(current);
+            tracked.splice(0, tracked.length, ["the client after the reconnections", current]);
+            metrics.reconnections += 1;
+          }
+          await current.waitFor(done, budget(heaviest));
+          if (metrics.reconnections === 0) runProblems.push("the output ended before the view could reconnect");
+        }),
+      });
+      results.push(reconnected);
     } finally {
       stopStalled();
     }
