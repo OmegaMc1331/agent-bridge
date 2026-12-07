@@ -682,9 +682,19 @@ test("desktop notifications follow the browser's permission", async ({
       cols: 80,
       rows: 24,
     });
+    // The fixture prints a line before it exits. When the daemon announces that
+    // line as unread (usually 250 ms after it) before it handles the exit, "New
+    // output not yet viewed" is notified too, rightly: nobody saw it. Only the
+    // exit is checked here.
     await expect
-      .poll(() =>
-        target.evaluate(() => (window as unknown as { agentBridgeShown: unknown[] }).agentBridgeShown),
+      .poll(async () =>
+        (
+          await target.evaluate(
+            () =>
+              (window as unknown as { agentBridgeShown: { title: string; body?: string }[] })
+                .agentBridgeShown,
+          )
+        ).filter((shown) => shown.body === "Process exited with code 7"),
       )
       .toEqual([expect.objectContaining({ title: "desktop check", body: "Process exited with code 7" })]);
     await expect(

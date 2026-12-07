@@ -2101,19 +2101,32 @@ fn started(activity: &Value) -> u64 {
         .sum()
 }
 
+// Each reader opens its connection before the barrier, so the twelve requests
+// leave together on connections that are already open. On a busy macOS
+// runner, readers that each connected after the barrier once reached the
+// daemon over more than one Git read.
 fn concurrent_status_reads(daemon: &Daemon, token: &str, id: &str, query: &str) -> Vec<Value> {
     let barrier = std::sync::Barrier::new(12);
     std::thread::scope(|scope| {
         let readers: Vec<_> = (0..12)
             .map(|_| {
                 scope.spawn(|| {
+                    let agent = daemon.agent();
+                    let warm = agent
+                        .get(daemon.url("/api/v1/health"))
+                        .call()
+                        .expect("daemon answers");
+                    assert_eq!(warm.status().as_u16(), 200);
+                    warm.into_body().read_to_string().expect("health body");
                     barrier.wait();
-                    let (status, view) = daemon.call(
-                        "GET",
-                        &format!("/api/v1/worktrees/{id}/status{query}"),
-                        Some(token),
-                        None,
-                    );
+                    let mut response = agent
+                        .get(daemon.url(&format!("/api/v1/worktrees/{id}/status{query}")))
+                        .header("Authorization", format!("Bearer {token}"))
+                        .call()
+                        .expect("daemon answers");
+                    let status = response.status().as_u16();
+                    let text = response.body_mut().read_to_string().unwrap_or_default();
+                    let view: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
                     assert_eq!(status, 200, "{view}");
                     view
                 })
