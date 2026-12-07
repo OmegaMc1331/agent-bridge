@@ -173,6 +173,22 @@ fn sequence(frame: &Frame) -> i64 {
 const SEEDED: i64 = 30_000;
 
 #[test]
+fn hard08_a_token_revoked_before_its_replay_receives_nothing() {
+    let (daemon, owner, _) = daemon_with_events(100);
+    let (token, secret) = create_token(&daemon, &owner, &["events:read"], None);
+    revoke(&daemon, &owner, &token);
+    let refused = open_stream(&daemon, &secret, "?after=0", None)
+        .err()
+        .expect("the stream is refused");
+    assert_eq!(
+        (refused.status, refused.body["error"]["code"].as_str()),
+        (401, Some("token_revoked"))
+    );
+    let (_, status) = daemon.call("GET", "/api/v1/status", Some(&owner), None);
+    assert_eq!(status["integrations"]["subscriptions"], 0);
+}
+
+#[test]
 fn hard09_revoking_a_token_during_replay_stops_the_replay() {
     let (daemon, owner, _) = daemon_with_events(SEEDED);
     let (token, secret) = create_token(&daemon, &owner, &["events:read"], None);
