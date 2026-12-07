@@ -56,7 +56,10 @@ async function reloadQuickly(target: Page) {
       await target.reload({ waitUntil: "commit" });
       return;
     } catch (error) {
-      if (attempt === 3 || !String(error).includes("Not attached to an active page")) throw error;
+      if (attempt === 5 || !String(error).includes("Not attached to an active page")) throw error;
+      // Retrying at once can meet the same document switch again, as three
+      // retries in a row once did on macOS; give it a moment.
+      await new Promise((resolve) => setTimeout(resolve, 50 * attempt));
     }
   }
 }
