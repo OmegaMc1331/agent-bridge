@@ -1,5 +1,6 @@
 import { X } from "lucide-react";
-import { type FormEvent, type ReactNode, useEffect, useId, useRef } from "react";
+import { type FormEvent, type ReactNode, createContext, useContext, useEffect, useId, useRef } from "react";
+import { createPortal } from "react-dom";
 
 import { IconButton } from "./Button";
 
@@ -16,6 +17,11 @@ export interface DialogProps {
 
 const widths = { sm: "max-w-md", md: "max-w-xl", lg: "max-w-3xl" };
 
+// A dialog opened from inside another one is rendered outside it: its form
+// would otherwise be nested in the outer form, and browsers do not deliver
+// the submit event of a nested form.
+const InsideDialog = createContext(false);
+
 export function Dialog({
   title,
   description,
@@ -30,6 +36,7 @@ export function Dialog({
   const titleId = useId();
   const closeRef = useRef(onClose);
   const dismissibleRef = useRef(dismissible);
+  const nested = useContext(InsideDialog);
 
   useEffect(() => {
     closeRef.current = onClose;
@@ -53,10 +60,11 @@ export function Dialog({
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
+    event.stopPropagation();
     onSubmit?.();
   };
 
-  return (
+  const content = (
     <dialog
       ref={ref}
       aria-labelledby={titleId}
@@ -87,5 +95,10 @@ export function Dialog({
         ) : null}
       </form>
     </dialog>
+  );
+  return (
+    <InsideDialog.Provider value>
+      {nested ? createPortal(content, document.body) : content}
+    </InsideDialog.Provider>
   );
 }
