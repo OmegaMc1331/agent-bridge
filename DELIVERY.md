@@ -411,7 +411,7 @@ Raw results: [docs/measurements/v0.5.0-comparison](docs/measurements/v0.5.0-comp
 | AC-52 | Installation, upgrade and uninstallation remain functional on all five distribution targets. | Yes | PASS | Installer tests on the five targets, updating from v0.4.0 and v0.3.0 (CI [47855959380](https://github.com/OmegaMc1331/agent-bridge/actions/runs/47855959380), release [47871468143](https://github.com/OmegaMc1331/agent-bridge/actions/runs/47871468143) before publication); the public installation commands after publication (the one-line installers of the README with the published 0.5.0: sh on Linux x64, Linux ARM64, macOS Apple silicon and macOS Intel, Windows PowerShell 5.1 and PowerShell 7 on Windows; each installed, started and uninstalled it) |
 | AC-53 | Published SDK packages are usable and their distribution status is accurately documented. | Yes | PASS | `agent-bridge-sdk-0.5.0.crate` and `agent-bridge-sdk-0.5.0.tgz` attached to the release, listed in `SHA256SUMS` and attested; each used from a project of its own against the published Linux binary (release run [47871468143](https://github.com/OmegaMc1331/agent-bridge/actions/runs/47871468143)); [sdk-rust.md](docs/sdk-rust.md), [sdk-typescript.md](docs/sdk-typescript.md) and the CHANGELOG say they are release files, not published on crates.io or npm (L-09) |
 | AC-54 | Release artifacts and checksums carry verified provenance attestations. | Yes | PASS | `SHA256SUMS` covers the seven files; `gh attestation verify` succeeds for the eight files (the seven and `SHA256SUMS`) in the release workflow and again after download; each attestation names `.github/workflows/release.yml`, `refs/tags/v0.5.0` and commit `4019758` |
-| AC-55 | All new commits comply with the requested Git attribution rules. | Yes | PASS | The 42 commits from `023c6a0` to `4019758` and the commit adding this report, all authored and committed by `OmegaMc1331 <104301205+OmegaMc1331@users.noreply.github.com>`; no trailer; no message mentions a generator or an assistant ([Git audit](#git-audit)) |
+| AC-55 | All new commits comply with the requested Git attribution rules. | Yes | PASS | The 42 commits from `023c6a0` to `4019758` and the commits made after publication, which record F-15 in the audit and add this report, all authored and committed by `OmegaMc1331 <104301205+OmegaMc1331@users.noreply.github.com>`; no trailer; no message mentions a generator or an assistant ([Git audit](#git-audit)) |
 | AC-56 | Release tag, source commit, binary versions and provenance are consistent. | Yes | PASS | Annotated tag `v0.5.0` (object `272947f`) on `4019758`, the commit CI and the last runtime qualification ran on; `Cargo.toml`, `web/package.json` and `sdk/typescript/package.json` say 0.5.0; each published binary prints `agent-bridge 0.5.0` (release run, and again on Windows); the attestations name the tag and that commit |
 | AC-57 | Extensibility introduces no telemetry, remote service requirement or automatic agent orchestration. | Yes | PASS | No outgoing connection beyond the loopback interface (the SDKs and the adapter client accept loopback addresses only); nothing downloaded; no route or rule starts, answers or approves an agent |
 | AC-58 | Remaining limitations and unresolved findings are accurately documented. | Yes | PASS | [Audit](docs/v0.5.0-audit.md): F-01 to F-15 with outcomes, L-01 to L-13; CHANGELOG known limitations; this report |
@@ -448,9 +448,9 @@ On Windows, the files were downloaded again into an empty folder: `sha256sum -c 
 | Item | Value |
 |---|---|
 | Identity | `OmegaMc1331 <104301205+OmegaMc1331@users.noreply.github.com>`, the identity configured in the repository; it was not changed |
-| New commits | 42 from `023c6a0` (the v0.4.0 delivery report, `main` before this version) to `4019758`, listed below, then the commit adding this report; every one authored and committed by that identity, none signed |
+| New commits | 42 from `023c6a0` (the v0.4.0 delivery report, `main` before this version) to `4019758`, listed below, then the commits made after publication, which record F-15 in the audit and add this report; every one authored and committed by that identity, none signed |
 | AI co-authors | none: no `Co-authored-by` or other trailer, and no message mentions a generator or an assistant (`git log --format=%B 023c6a0..4019758` and `--format=%(trailers)`) |
-| Final `main` | `4019758`, fast-forwarded from `023c6a0` without force, then the commit adding this report |
+| Final `main` | `4019758`, fast-forwarded from `023c6a0` without force, then the commits made after publication, which record F-15 in the audit and add this report |
 | History | `023c6a0` is an ancestor of `4019758` (`git merge-base --is-ancestor`); nothing published was rewritten |
 | Tags | `v0.1.0` to `v0.4.0` unchanged (same objects as before the work); `v0.5.0` is a new annotated tag |
 | Branches | `agent-supervision`, `git-integration`, `release-v0.2.0` and `v0.2.2` unchanged; work branch `extensibility` |
@@ -497,14 +497,14 @@ On Windows, the files were downloaded again into an empty folder: `sha256sum -c 
 - `3841a8d` Record the second check of SUP-16 in the audit
 - `4571978` Wait for the first window's workspace to be saved before opening a second one
 - `4019758` Record the second-window workspace race in the audit
-- the commit adding this report
+- then, after publication, the commits made after publication, which record F-15 in the audit and add this report
 
 ## Release
 
 | Item | Value |
 |---|---|
 | Release commit | `4019758` (“Record the second-window workspace race in the audit”), the tagged commit, on which CI run [47855959380](https://github.com/OmegaMc1331/agent-bridge/actions/runs/47855959380) passed 23 of 23 jobs (one job, never given a macOS runner by GitHub, was run again) and the runtime qualification [47855966255](https://github.com/OmegaMc1331/agent-bridge/actions/runs/47855966255) 8 of 8 |
-| Final `main` | `4019758` at publication, fast-forwarded from `023c6a0` without force; then the commit adding this report |
+| Final `main` | `4019758` at publication, fast-forwarded from `023c6a0` without force; then the commits made after publication, which record F-15 in the audit and add this report |
 | Tag | `v0.5.0`, annotated (object `272947f`), “Agent Bridge v0.5.0 — Extensibility”, on `4019758`, tagged by `OmegaMc1331` |
 | Release | [Agent Bridge v0.5.0 — Extensibility](https://github.com/OmegaMc1331/agent-bridge/releases/tag/v0.5.0), published 2026-12-07 by the Release workflow, not a draft or a prerelease, marked latest; notes taken from the CHANGELOG |
 | Workflow | Release run [47871468143](https://github.com/OmegaMc1331/agent-bridge/actions/runs/47871468143), 26 of 26 jobs: web interface, five builds with smoke tests, the macOS Intel build run on an Intel runner, SDK packages, installers on the five archives with updates from the published v0.4.0 and v0.3.0, publication, verification of the published files and their provenance, the published SDK packages, the integration API on the five published archives, the public installers on the five targets |
@@ -517,7 +517,7 @@ On Windows, the files were downloaded again into an empty folder: `sha256sum -c 
 | Public installation | the one-line commands of the README installed, started and uninstalled 0.5.0 on the five targets |
 | Upgrade | a v0.4.0 database upgraded by each published binary after a backup, its project and sessions kept; the published v0.4.0 and v0.3.0 updated to 0.5.0 by the installers with every piece of user data; v0.4.0 refuses the upgraded database without touching it |
 | Previous releases | v0.1.0 to v0.4.0 still published, each with its six files, none modified after its publication date |
-| References | tags `v0.1.0` to `v0.4.0` and branches `agent-supervision`, `git-integration`, `release-v0.2.0` and `v0.2.2` point where they did before the release; `main` moved forward from `023c6a0` to `4019758`, then to the commit adding this report |
+| References | tags `v0.1.0` to `v0.4.0` and branches `agent-supervision`, `git-integration`, `release-v0.2.0` and `v0.2.2` point where they did before the release; `main` moved forward from `023c6a0` to `4019758`, then with the commits made after publication, which record F-15 in the audit and add this report |
 
 ## Known limitations
 
