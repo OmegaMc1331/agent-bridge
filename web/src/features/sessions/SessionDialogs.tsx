@@ -369,6 +369,7 @@ export function StopSessionDialog({
   };
   return (
     <Dialog
+      destructive
       title={restart ? `Restart ${session.name}?` : `Stop ${session.name}?`}
       onClose={onClose}
       onSubmit={() => void submit()}
@@ -411,6 +412,7 @@ export function DeleteSessionDialog({ session, onClose }: { session: Session; on
   const [busy, setBusy] = useState(false);
   return (
     <Dialog
+      destructive
       title={`Delete ${session.name}?`}
       onClose={onClose}
       onSubmit={async () => {

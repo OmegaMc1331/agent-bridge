@@ -375,6 +375,7 @@ function RemoveDialog({ detail, onClose }: { detail: IntegrationDetail; onClose:
   };
   return (
     <Dialog
+      destructive
       title={`Remove ${detail.name}?`}
       onClose={onClose}
       onSubmit={() => void submit()}

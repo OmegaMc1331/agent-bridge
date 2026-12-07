@@ -225,6 +225,7 @@ export function RemoveProjectDialog({ project, onClose }: { project: Project; on
 
   return (
     <Dialog
+      destructive
       title={`Remove ${project.name}?`}
       onClose={onClose}
       onSubmit={() => void submit()}

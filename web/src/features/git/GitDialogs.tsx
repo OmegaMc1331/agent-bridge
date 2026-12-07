@@ -527,6 +527,7 @@ export function RemoveWorktreeDialog({ worktree, onClose }: { worktree: Worktree
 
   return (
     <Dialog
+      destructive
       title="Remove working tree"
       onClose={onClose}
       onSubmit={() => void submit()}

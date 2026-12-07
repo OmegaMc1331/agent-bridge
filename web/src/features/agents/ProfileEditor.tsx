@@ -219,6 +219,7 @@ export function DeleteProfileDialog({ profile, onClose }: { profile: AgentProfil
   };
   return (
     <Dialog
+      destructive
       title={`Delete ${profile.name}?`}
       onClose={onClose}
       onSubmit={() => void submit()}

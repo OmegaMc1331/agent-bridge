@@ -344,6 +344,7 @@ function RevokeDialog({ token, onClose }: { token: IntegrationToken; onClose: ()
   };
   return (
     <Dialog
+      destructive
       title={`Revoke ${token.name}?`}
       onClose={onClose}
       onSubmit={() => void submit()}

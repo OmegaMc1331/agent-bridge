@@ -265,10 +265,15 @@ test("integrations, tokens, reported agent state and portable profiles from the 
     await page.keyboard.press("Enter");
     const confirm = page.getByRole("dialog", { name: /^Turn on Claude Code/ });
     await expect(confirm).toBeVisible();
+    // A confirmation to read opens on its title.
+    await expect(confirm.getByRole("heading", { name: /^Turn on Claude Code/ })).toBeFocused();
     await page.keyboard.press("Escape");
     await expect(confirm).toBeHidden();
     await expect(settings).toBeVisible();
     await expect(claude).toContainText("Off");
+    await expect(
+      settings.getByTestId("integration-details").getByRole("button", { name: "Turn on…" }),
+    ).toBeFocused();
 
     // Create a token with one more scope, then revoke it.
     await tabTo(sections.getByRole("button", { name: "API tokens" }));
@@ -276,11 +281,8 @@ test("integrations, tokens, reported agent state and portable profiles from the 
     await tabTo(settings.getByRole("button", { name: "Create token" }));
     await page.keyboard.press("Enter");
     const create = page.getByRole("dialog", { name: "Create an integration token" });
-    // The browser gives the focus to the dialog's first control, its Close
-    // button, as the WAI-ARIA dialog pattern allows; the name comes next, after
-    // the scrolling body of the dialog in Firefox, which stops on it.
-    await expect(create.getByRole("button", { name: "Close" })).toBeFocused();
-    await tabTo(create.getByRole("textbox", { name: "Name" }), 2);
+    // A form opens on its first field.
+    await expect(create.getByRole("textbox", { name: "Name" })).toBeFocused();
     await page.keyboard.type(`Keyboard ${browserName}`);
     const projects = create.getByRole("checkbox", { name: /^projects:read/ });
     await tabTo(projects);
@@ -298,6 +300,8 @@ test("integrations, tokens, reported agent state and portable profiles from the 
     await tabTo(row.getByRole("button", { name: "Revoke" }));
     await page.keyboard.press("Enter");
     const revoke = page.getByRole("dialog", { name: `Revoke Keyboard ${browserName}?` });
+    // A confirmation that cannot be undone opens on its safe choice.
+    await expect(revoke.getByRole("button", { name: "Cancel" })).toBeFocused();
     await tabTo(revoke.getByRole("button", { name: "Revoke" }));
     await page.keyboard.press("Enter");
     await expect(row).toContainText("Revoked");
@@ -310,9 +314,16 @@ test("integrations, tokens, reported agent state and portable profiles from the 
     await page.keyboard.press("Enter");
     const importing = page.getByRole("dialog", { name: "Import an agent profile" });
     await expect(importing).toBeVisible();
+    // Nothing to fill in yet: it opens on its title, and Tab stays inside it.
+    await expect(importing.getByRole("heading", { name: "Import an agent profile" })).toBeFocused();
+    for (const key of ["Shift+Tab", "Tab", "Tab", "Tab", "Tab", "Tab"]) {
+      await page.keyboard.press(key);
+      expect(await importing.evaluate((dialog) => dialog.contains(document.activeElement))).toBe(true);
+    }
     await page.keyboard.press("Escape");
     await expect(importing).toBeHidden();
     await expect(settings).toBeVisible();
+    await expect(settings.getByRole("button", { name: "Import" })).toBeFocused();
     await page.keyboard.press("Escape");
     await expect(settings).toBeHidden();
   });

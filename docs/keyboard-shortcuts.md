@@ -42,6 +42,18 @@ When a terminal has the focus, every key that is not an application shortcut goe
 
 The end-to-end tests check that `Ctrl+C`, `Ctrl+R` and `Alt+B` reach a program unchanged while the terminal has the focus, and that the palette and search shortcuts work from the same place without sending anything to it.
 
+## Dialogs
+
+Every dialog follows the same keyboard contract (HARD-26):
+
+- **Where it opens.** A form opens on its first field. A confirmation that cannot be undone (delete, remove, revoke, stop) opens on **Cancel**. A dialog with nothing to fill in opens on its title, so a screen reader starts with what it is about. A dialog that chooses a field itself (the name of a new session, for example) opens there.
+- **Tab and Shift+Tab** go round the dialog's controls and stay inside it, including from the title.
+- **Escape** closes the dialog, except while it is saving. In a dialog opened from another one, Escape closes only the one in front.
+- **When it closes**, the focus goes back to the control that opened it, unless the dialog handed it on, as the new-session dialog does to the new terminal.
+- **Errors** are announced as alerts where they appear; the focus stays where it was, so what was typed is kept.
+
+Application shortcuts do not run while a dialog is open. The dialogs are checked with axe in the unit and end-to-end tests, in Chromium and Firefox; this is not a claim of conformance to a WCAG level.
+
 ## Changing shortcuts
 
 In **Settings → Shortcuts**, select a command and press the new combination.
