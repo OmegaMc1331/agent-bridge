@@ -398,6 +398,48 @@ jobs:
             node examples/sdk-consumers/check.mjs \
             "published/agent-bridge-${GITHUB_REF_NAME}-x86_64-unknown-linux-gnu/agent-bridge"
 
+  published-integrations:
+    name: Use the published release through its integration API on ${{ matrix.target }}
+    needs: publish
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-pc-windows-msvc
+            os: windows-latest
+          - target: x86_64-unknown-linux-gnu
+            os: ubuntu-22.04
+          - target: aarch64-unknown-linux-gnu
+            os: ubuntu-22.04-arm
+          - target: aarch64-apple-darwin
+            os: macos-latest
+          - target: x86_64-apple-darwin
+            os: macos-15-intel
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Download the archive of this target from the release
+        run: |
+          set -euo pipefail
+          archive="$(basename "$(bash scripts/fetch-release.sh "${GITHUB_REF_NAME}" "${{ matrix.target }}" published)")"
+          cd published
+          case "$archive" in
+            *.zip) 7z x -y "$archive" > /dev/null ;;
+            *) tar -xzf "$archive" ;;
+          esac
+          suffix=""
+          if [ "${{ runner.os }}" = "Windows" ]; then suffix=".exe"; fi
+          echo "PUBLISHED_BIN=$(pwd -W 2> /dev/null || pwd)/agent-bridge-${GITHUB_REF_NAME}-${{ matrix.target }}/agent-bridge${suffix}" >> "$GITHUB_ENV"
+      - name: Upgrade from v0.4.0, integration API, command line and profiles
+        run: node scripts/published-check.mjs "$PUBLISHED_BIN" "${GITHUB_REF_NAME#v}"
+      - name: The example adapter through the adapter protocol
+        run: node examples/custom-adapter/check.mjs "$PUBLISHED_BIN"
   published:
     name: Install the published release on ${{ matrix.os }}
     needs: publish

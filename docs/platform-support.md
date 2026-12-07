@@ -46,6 +46,8 @@ Words used here: *native* means run on a processor of that architecture; *emulat
 | macOS, Apple silicon | In CI as on Windows. S-13 and the integration measurements. |
 | macOS, Intel | S-13 and the integration measurements, with a synthetic agent reporting through the adapter commands. |
 
+On every target, CI runs the release build, and the release workflow each published archive, through `scripts/published-check.mjs` (the upgrade of a v0.4.0 database, a token, its permissions, a stream ended by revocation, the command line, a portable profile) and the example adapter ([testing](testing.md)).
+
 ## Browsers
 
 The interface needs a browser from the last few years with WebSockets, ES2022 and Content Security Policy Level 3.
