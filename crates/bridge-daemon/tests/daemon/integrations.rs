@@ -40,6 +40,21 @@ fn public(daemon: &Daemon, token: &str, path: &str) -> (u16, Value) {
     daemon.call("GET", &format!("{API}{path}"), Some(token), None)
 }
 
+const V1_1: (&str, &str) = ("Agent-Bridge-API-Version", "1.1");
+
+/// A read as a client of version 1.1 of the API sends it.
+fn public11(daemon: &Daemon, token: &str, path: &str) -> (u16, Value) {
+    let bearer = format!("Bearer {token}");
+    let answer = raw(
+        daemon,
+        "GET",
+        &format!("{API}{path}"),
+        &[("Authorization", &bearer), V1_1],
+        None,
+    );
+    (answer.status, answer.body)
+}
+
 struct Raw {
     status: u16,
     retry_after: Option<String>,
@@ -129,12 +144,25 @@ fn open_stream(
     query: &str,
     last_event_id: Option<&str>,
 ) -> Result<Stream, Raw> {
+    let mut headers = Vec::new();
+    if let Some(id) = last_event_id {
+        headers.push(("Last-Event-ID", id));
+    }
+    open_stream_with(daemon, token, query, &headers)
+}
+
+fn open_stream_with(
+    daemon: &Daemon,
+    token: &str,
+    query: &str,
+    headers: &[(&str, &str)],
+) -> Result<Stream, Raw> {
     let mut request = ureq::http::Request::builder()
         .method("GET")
         .uri(daemon.url(&format!("{API}/events/stream{query}")))
         .header("Authorization", format!("Bearer {token}"));
-    if let Some(id) = last_event_id {
-        request = request.header("Last-Event-ID", id);
+    for (name, value) in headers {
+        request = request.header(*name, *value);
     }
     let response = daemon
         .agent()
@@ -283,7 +311,8 @@ fn ext01_the_integration_api_is_discoverable_and_refuses_browsers_and_foreign_cr
     let (status, info) = public(&daemon, &secret, "/info");
     assert_eq!(status, 200, "{info}");
     assert_eq!(info["product_version"], env!("CARGO_PKG_VERSION"));
-    assert_eq!(info["api_version"], "1.0");
+    assert_eq!(info["api_version"], "1.1");
+    assert_eq!(info["api_versions"], json!(["1.0", "1.1"]));
     assert_eq!(info["adapter_protocol_version"], "1.0");
     assert_eq!(info["caller"]["kind"], "integration_token");
     assert_eq!(info["caller"]["scopes"], json!(["projects:read"]));
@@ -391,7 +420,7 @@ fn ext01_the_integration_api_is_discoverable_and_refuses_browsers_and_foreign_cr
     let (status, info) = public(&daemon, &daemon.info.token, "/info");
     assert_eq!(status, 200, "the command line uses its own token");
     assert_eq!(info["caller"]["kind"], "owner");
-    assert_eq!(info["api_version"], "1.0");
+    assert_eq!(info["api_version"], "1.1");
     assert_eq!(info["adapter_protocol_version"], "1.0");
     assert_eq!(info["product_version"], env!("CARGO_PKG_VERSION"));
 }
@@ -705,12 +734,19 @@ fn ext06_a_token_reaches_only_its_projects_and_sessions() {
         let (_, page) = public(&daemon, &daemon.info.token, "/events?kind=session_started");
         (page["events"].as_array()?.len() >= 2).then_some(())
     });
-    let (status, page) = public(&daemon, &project_token, "/events");
+    let (status, refused) = public(&daemon, &project_token, "/events");
+    assert_eq!(
+        (status, refused["error"]["code"].as_str()),
+        (400, Some("api_version_required")),
+        "a 1.0 client would see global sequences"
+    );
+    let (status, page) = public11(&daemon, &project_token, "/events");
     assert_eq!(status, 200);
     for event in page["events"].as_array().unwrap() {
         assert_eq!(event["project_id"], mine["id"], "{event}");
+        assert!(event.get("sequence").is_none(), "{event}");
     }
-    let (status, page) = public(
+    let (status, page) = public11(
         &daemon,
         &project_token,
         &format!("/events?project_id={}", theirs["id"].as_str().unwrap()),
@@ -734,7 +770,7 @@ fn ext06_a_token_reaches_only_its_projects_and_sessions() {
     );
     let (_, sessions) = public(&daemon, &session_token, "/sessions");
     assert_eq!(sessions["items"].as_array().unwrap().len(), 1);
-    let (_, page) = public(&daemon, &session_token, "/events");
+    let (_, page) = public11(&daemon, &session_token, "/events");
     for event in page["events"].as_array().unwrap() {
         assert_eq!(event["session_id"], my_session["id"]);
     }
@@ -1719,7 +1755,7 @@ fn openapi_the_file_describes_the_integration_api_as_it_answers() {
             .as_str()
             .is_some_and(|version| version.starts_with("3.1"))
     );
-    assert_eq!(contract.spec["info"]["version"], "1.0");
+    assert_eq!(contract.spec["info"]["version"], "1.1");
 
     let daemon = Daemon::start();
     let owner = daemon.info.token.clone();
@@ -1938,6 +1974,36 @@ fn openapi_the_file_describes_the_integration_api_as_it_answers() {
         assert_eq!(status, 200, "{path}: {body}");
         contract.check(contract.response("GET", template, 200), &body, &path);
     }
+    // Version 1.1, with a token limited to the project.
+    let (_, scoped) = create_token(
+        &daemon,
+        &owner,
+        &["events:read", "notifications:read"],
+        Some(json!({"kind": "projects", "ids": [project["id"]]})),
+    );
+    for (template, path) in [
+        ("/events", "/events?limit=2"),
+        ("/notifications", "/notifications"),
+    ] {
+        let (status, body) = public11(&daemon, &scoped, path);
+        assert_eq!(status, 200, "{path}: {body}");
+        contract.check(contract.response("GET", template, 200), &body, path);
+    }
+    let (_, page) = public11(&daemon, &scoped, "/events?limit=2");
+    let older = page["before_id"].as_str().expect("a cursor").to_owned();
+    let (status, body) = public11(&daemon, &scoped, &format!("/events?before_id={older}"));
+    assert_eq!(status, 200, "{body}");
+    contract.check(contract.response("GET", "/events", 200), &body, "older");
+    let (status, body) = public11(
+        &daemon,
+        &scoped,
+        &format!("/events?after_id={}", uuid::Uuid::new_v4()),
+    );
+    assert_eq!(status, 410, "{body}");
+    contract.check(contract.response("GET", "/events", 410), &body, "410");
+    let (status, body) = public(&daemon, &scoped, "/events");
+    assert_eq!(status, 400, "{body}");
+    contract.check(contract.response("GET", "/events", 400), &body, "400");
     let (_, sessions) = public(&daemon, &token, "/sessions");
     assert_eq!(
         sessions["items"][0]["agent"]["state"],
@@ -2000,6 +2066,25 @@ fn openapi_the_file_describes_the_integration_api_as_it_answers() {
         let data: Value = serde_json::from_str(&frame.data).expect("JSON data");
         contract.check(&messages[kind], &data, kind);
     }
+    let first = page["events"][1]["id"]
+        .as_str()
+        .expect("an event")
+        .to_owned();
+    let scoped_stream = open_stream_with(&daemon, &scoped, &format!("?after_id={first}"), &[V1_1])
+        .unwrap_or_else(|raw| panic!("{}", raw.body));
+    for kind in ["ready", "supervision_event"] {
+        let frame = scoped_stream
+            .next(kind, WAIT)
+            .unwrap_or_else(|| panic!("no 1.1 {kind}"));
+        let data: Value = serde_json::from_str(&frame.data).expect("JSON data");
+        contract.check(&messages[kind], &data, kind);
+        if kind == "supervision_event" {
+            assert_eq!(frame.id.as_deref(), data["id"].as_str());
+            assert!(data.get("sequence").is_none());
+        } else {
+            assert_eq!(data["after_id"], first.as_str());
+        }
+    }
     let ahead = open_stream(&daemon, &token, "?after=999999999", None)
         .unwrap_or_else(|raw| panic!("{}", raw.body));
     let frame = ahead
@@ -2033,3 +2118,6 @@ fn openapi_the_file_describes_the_integration_api_as_it_answers() {
 
 #[path = "integrations/streams.rs"]
 mod streams;
+
+#[path = "integrations/cursors.rs"]
+mod cursors;

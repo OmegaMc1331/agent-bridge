@@ -2,6 +2,7 @@ mod access;
 pub mod adapters;
 mod admin;
 mod api;
+mod contract;
 mod launch;
 pub mod limits;
 mod profiles;
@@ -29,7 +30,7 @@ pub use registry::Registry;
 use crate::auth::{constant_time_eq, digest, hex};
 use crate::error::ApiError;
 
-pub const API_VERSION: &str = "1.0";
+pub const API_VERSION: &str = "1.1";
 pub const ADAPTER_PROTOCOL_VERSION: &str = "1.0";
 pub const INTEGRATION_TOKEN: &str = "abt";
 pub const ADAPTER_TOKEN: &str = "aba";

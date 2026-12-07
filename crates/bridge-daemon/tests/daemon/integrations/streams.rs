@@ -5,7 +5,7 @@ use std::io::{Read, Write};
 
 use super::*;
 
-fn sql(home: &tempfile::TempDir, statements: &[(&'static str, Vec<i64>)]) {
+pub(super) fn sql(home: &tempfile::TempDir, statements: &[(&'static str, Vec<i64>)]) {
     let database = home.path().join("data").join("agent-bridge.db");
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -47,13 +47,15 @@ fn daemon_with_events(count: i64) -> (Daemon, String, Value) {
     fixture_profile(&daemon, &owner, "holder", &["args"]);
     let project = import_project(&daemon, &owner);
     create_session(&daemon, &owner, &project, "holder");
-    let (_, page) = daemon.call(
-        "GET",
-        "/api/v1/supervision/events?limit=1",
-        Some(&owner),
-        None,
-    );
-    assert!(page["events"][0]["sequence"].is_i64(), "{page}");
+    until("a first event to copy", WAIT, || {
+        let (_, page) = daemon.call(
+            "GET",
+            "/api/v1/supervision/events?limit=1",
+            Some(&owner),
+            None,
+        );
+        page["events"][0]["sequence"].is_i64().then_some(())
+    });
     let home = daemon.stop();
     sql(&home, &[(COPY_EVENTS, vec![count])]);
     let daemon = Daemon::start_in(home);

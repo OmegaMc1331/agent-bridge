@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Agent Bridge integration API
-  version: "1.0"
+  version: "1.1"
   summary: Read Agent Bridge and report agent events, on this computer only.
   description: |
     The integration API of Agent Bridge answers only on the loopback interface
@@ -27,6 +27,19 @@ info:
     values may appear in fields that hold names (kinds, categories, states,
     statuses). Clients must ignore fields they do not know and treat unknown
     names as such. A field is never removed or renamed within version 1.
+
+    Versions 1.0 and 1.1: a client asks for 1.1 with the header
+    `Agent-Bridge-API-Version: 1.1`; without it, the answers are those of 1.0.
+    The versions differ only on `/events`, `/events/stream` and
+    `/notifications`. Event sequences, the newest sequence and notification
+    cursors count every event and notification of this computer, so in 1.1
+    they are given only to tokens that reach every resource: other tokens get
+    events without `sequence`, notifications without `event_sequence`, and page
+    with the ids of events and notifications (`after_id`, `before_id`). A token
+    limited to some resources that does not ask for 1.1 gets 400
+    `api_version_required` on these three routes, and a numeric cursor from
+    such a token gets 400 `invalid_cursor`. `/info` lists the versions this
+    Agent Bridge speaks in `api_versions`.
   license:
     name: MIT
     identifier: MIT
@@ -317,17 +330,31 @@ paths:
       operationId: listEvents
       summary: One page of supervision events.
       description: |
-        Without a cursor, the newest events, newest first. With `before`,
-        older events, newest first. With `after`, newer events, oldest first.
-        `more` says whether another page follows in the same direction.
+        Without a cursor, the newest events, newest first. With `before` or
+        `before_id`, older events, newest first. With `after` or `after_id`,
+        newer events, oldest first. `more` says whether another page follows
+        in the same direction. In 1.1 the page is an `IdEventPage`; an
+        `after_id` or `before_id` that is no longer kept, or that the token
+        does not reach, answers 410 `cursor_unknown`.
       x-required-scope: events:read
       parameters:
+        - $ref: "#/components/parameters/ApiVersion"
         - name: before
           in: query
+          description: A sequence (1.0, or tokens that reach every resource).
           schema: { type: integer, format: int64 }
         - name: after
           in: query
+          description: A sequence (1.0, or tokens that reach every resource).
           schema: { type: integer, format: int64 }
+        - name: before_id
+          in: query
+          description: The id of an event; older events follow.
+          schema: { type: string, format: uuid }
+        - name: after_id
+          in: query
+          description: The id of an event; newer events follow.
+          schema: { type: string, format: uuid }
         - name: limit
           in: query
           schema: { type: integer, minimum: 1, maximum: 500, default: 100 }
@@ -355,10 +382,14 @@ paths:
           description: The page.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/EventPage" }
+              schema:
+                oneOf:
+                  - { $ref: "#/components/schemas/EventPage" }
+                  - { $ref: "#/components/schemas/IdEventPage" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
+        "410": { $ref: "#/components/responses/Gone" }
         "429": { $ref: "#/components/responses/RateLimited" }
   /events/stream:
     get:
@@ -366,29 +397,43 @@ paths:
       operationId: streamEvents
       summary: Follow supervision events as they happen (server-sent events).
       description: |
-        The stream first sends `ready` (`{"after": n}`), then the events
-        after `n` that are still in the journal, then each new event as it
-        is recorded. Without a resume point, `n` is the newest sequence and
-        only new events follow. Resume with `after` or the `Last-Event-ID`
-        header, set to the `id` of the last `supervision_event` received
-        (its sequence).
+        The stream first sends `ready`, then the events after the resume point
+        that are still in the journal, then each new event as it is recorded.
+        Without a resume point only new events follow. Resume with the
+        `Last-Event-ID` header set to the `id` of the last `supervision_event`
+        received, or with `after_id` (1.1) or `after` (1.0).
 
-        Messages: `supervision_event` (data: an Event, id: its sequence);
-        `resync_required` (`{"reason": "cursor_expired" | "cursor_ahead",
-        "oldest", "latest"}`), sent before `ready` when the resume point is
-        no longer available, after which the stream follows from `latest`;
-        `token_revoked` when
-        the token is revoked or expires, or the adapter's run ends, after
-        which the stream closes; `shutdown` when Agent Bridge stops. A
-        comment line (`: heartbeat`) is sent every 15 seconds.
+        In 1.0, the `id` of a `supervision_event` is its sequence and `ready`
+        is `{"after": n}`. In 1.1, the `id` is the event's id and `ready` is
+        `{"after_id": id}`, with `null` when the stream starts from now.
+
+        Messages: `supervision_event` (data: an Event); `resync_required`
+        when the stream cannot promise that no event was missed: before
+        `ready` when the resume point is no longer available (`cursor_expired`,
+        `cursor_ahead`, `cursor_unknown`), after which the stream follows from
+        now; during a replay when retention removed events not yet replayed
+        (`retention_gap`), after which the replay goes on; and as the last
+        message when the journal could not be read (`read_failed`). In 1.0 it
+        also carries `oldest` and `latest`. The stream ends with `token_revoked`
+        (`revoked`, or `run_ended` for an adapter's run), `token_expired` when
+        the token expires (within about a second), `too_slow` when the client
+        left it unread for 60 seconds, or `shutdown` when Agent Bridge stops.
+        Once the token is revoked or expired, nothing more is sent but this
+        last message. A comment line (`: heartbeat`) is sent every 15 seconds.
 
         The stream never reconnects by itself: reconnect with the last id
         received. Each token may hold 10 streams at once.
       x-required-scope: events:read
       parameters:
+        - $ref: "#/components/parameters/ApiVersion"
         - name: after
           in: query
+          description: A sequence (1.0, or tokens that reach every resource).
           schema: { type: integer, format: int64 }
+        - name: after_id
+          in: query
+          description: The id of an event; the events after it follow.
+          schema: { type: string, format: uuid }
         - name: Last-Event-ID
           in: header
           schema: { type: string }
@@ -410,6 +455,8 @@ paths:
                 ready: { $ref: "#/components/schemas/ReadyNotice" }
                 resync_required: { $ref: "#/components/schemas/ResyncNotice" }
                 token_revoked: { $ref: "#/components/schemas/RevokedNotice" }
+                token_expired: { $ref: "#/components/schemas/RevokedNotice" }
+                too_slow: { $ref: "#/components/schemas/RevokedNotice" }
                 shutdown: { type: object }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
@@ -420,12 +467,21 @@ paths:
       tags: [events]
       operationId: listNotifications
       summary: Notifications within reach, newest first.
+      description: |
+        In 1.1 the page is an `IdNotificationPage`, paged with `before_id`; a
+        `before_id` that is no longer kept, or that the token does not reach,
+        answers 410 `cursor_unknown`.
       x-required-scope: notifications:read
       parameters:
+        - $ref: "#/components/parameters/ApiVersion"
         - name: before
           in: query
-          description: Only notifications older than this cursor (the `before` of the previous page).
+          description: Only notifications older than this cursor (the `before` of the previous page; 1.0, or tokens that reach every resource).
           schema: { type: integer, format: int64 }
+        - name: before_id
+          in: query
+          description: Only notifications older than the one with this id.
+          schema: { type: string, format: uuid }
         - name: limit
           in: query
           schema: { type: integer, minimum: 1, maximum: 200, default: 50 }
@@ -439,9 +495,14 @@ paths:
           description: The page.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/NotificationPage" }
+              schema:
+                oneOf:
+                  - { $ref: "#/components/schemas/NotificationPage" }
+                  - { $ref: "#/components/schemas/IdNotificationPage" }
+        "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
+        "410": { $ref: "#/components/responses/Gone" }
         "429": { $ref: "#/components/responses/RateLimited" }
   /agent-events:
     post:
@@ -480,6 +541,11 @@ components:
       scheme: bearer
       description: An integration token (abt_…) or a run's adapter credential (aba_…).
   parameters:
+    ApiVersion:
+      name: Agent-Bridge-API-Version
+      in: header
+      description: The version of this API the client speaks; 1.0 when absent.
+      schema: { type: string, enum: ["1.0", "1.1"] }
     Id:
       name: id
       in: path
@@ -529,6 +595,11 @@ components:
           schema: { $ref: "#/components/schemas/Error" }
     Forbidden:
       description: The token lacks the scope, or the request came from a browser.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    Gone:
+      description: The event or notification given as a cursor is no longer kept or is outside the token's reach.
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
@@ -617,11 +688,12 @@ components:
         execution_id: { type: [string, "null"], format: uuid }
     Info:
       type: object
-      required: [product, product_version, api_version, adapter_protocol_version, caller]
+      required: [product, product_version, api_version, api_versions, adapter_protocol_version, caller]
       properties:
         product: { type: string }
         product_version: { type: string }
         api_version: { type: string, description: "MAJOR.MINOR of this API." }
+        api_versions: { type: array, items: { type: string }, description: The versions a client may ask for. }
         adapter_protocol_version: { type: string }
         caller: { $ref: "#/components/schemas/Caller" }
     Capabilities:
@@ -629,6 +701,7 @@ components:
       required:
         - product_version
         - api_version
+        - api_versions
         - adapter_protocol_version
         - scopes
         - endpoints
@@ -643,6 +716,7 @@ components:
       properties:
         product_version: { type: string }
         api_version: { type: string }
+        api_versions: { type: array, items: { type: string } }
         adapter_protocol_version: { type: string }
         scopes:
           type: array
@@ -983,7 +1057,6 @@ components:
       type: object
       required:
         - id
-        - sequence
         - occurred_at
         - kind
         - category
@@ -999,7 +1072,7 @@ components:
         - payload
       properties:
         id: { $ref: "#/components/schemas/Uuid" }
-        sequence: { type: integer, format: int64, description: Increases with each event; the cursor of pages and streams. }
+        sequence: { type: integer, format: int64, description: "Increases with each event of this computer; the cursor of 1.0 pages and streams. Absent in 1.1 answers to tokens limited to some resources." }
         occurred_at: { $ref: "#/components/schemas/Millis" }
         kind: { $ref: "#/components/schemas/EventKind" }
         category: { $ref: "#/components/schemas/Category" }
@@ -1028,12 +1101,19 @@ components:
         after: { type: [integer, "null"], format: int64, description: Pass as `after` to read newer events. }
         more: { type: boolean }
         latest: { type: [integer, "null"], format: int64, description: The newest sequence in the journal. }
+    IdEventPage:
+      type: object
+      required: [events, before_id, after_id, more]
+      properties:
+        events: { type: array, items: { $ref: "#/components/schemas/Event" } }
+        before_id: { type: [string, "null"], format: uuid, description: Pass as `before_id` to read older events. }
+        after_id: { type: [string, "null"], format: uuid, description: Pass as `after_id` to read newer events. }
+        more: { type: boolean }
     Notification:
       type: object
       required:
         - id
         - event_id
-        - event_sequence
         - rule_id
         - kind
         - severity
@@ -1049,7 +1129,7 @@ components:
       properties:
         id: { $ref: "#/components/schemas/Uuid" }
         event_id: { type: [string, "null"], format: uuid }
-        event_sequence: { type: [integer, "null"], format: int64 }
+        event_sequence: { type: [integer, "null"], format: int64, description: Absent in 1.1 answers to tokens limited to some resources. }
         rule_id: { type: [string, "null"], format: uuid }
         kind: { $ref: "#/components/schemas/EventKind" }
         severity: { $ref: "#/components/schemas/Severity" }
@@ -1069,16 +1149,28 @@ components:
         items: { type: array, items: { $ref: "#/components/schemas/Notification" } }
         before: { type: [integer, "null"], format: int64 }
         more: { type: boolean }
-    ReadyNotice:
+    IdNotificationPage:
       type: object
-      required: [after]
+      required: [items, before_id, more]
       properties:
-        after: { type: integer, format: int64 }
+        items: { type: array, items: { $ref: "#/components/schemas/Notification" } }
+        before_id: { type: [string, "null"], format: uuid }
+        more: { type: boolean }
+    ReadyNotice:
+      oneOf:
+        - type: object
+          required: [after]
+          properties:
+            after: { type: integer, format: int64 }
+        - type: object
+          required: [after_id]
+          properties:
+            after_id: { type: [string, "null"], format: uuid }
     ResyncNotice:
       type: object
-      required: [reason, oldest, latest]
+      required: [reason]
       properties:
-        reason: { type: string, x-known-values: [cursor_expired, cursor_ahead] }
+        reason: { type: string, x-known-values: [cursor_expired, cursor_ahead, cursor_unknown, retention_gap, read_failed] }
         oldest: { type: [integer, "null"], format: int64 }
         latest: { type: integer, format: int64 }
     RevokedNotice:

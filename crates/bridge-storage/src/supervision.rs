@@ -398,6 +398,19 @@ impl Database {
             .collect()
     }
 
+    /// A notification with the position it takes in pages.
+    pub async fn notification_with_cursor(
+        &self,
+        id: NotificationId,
+    ) -> Result<Option<(Notification, i64)>, StorageError> {
+        let row = sqlx::query("SELECT rowid AS cursor, * FROM notifications WHERE id = ?")
+            .bind(id.to_string())
+            .fetch_optional(&self.pool)
+            .await?;
+        row.map(|row| Ok((notification_from_row(&row)?, row.try_get("cursor")?)))
+            .transpose()
+    }
+
     pub async fn notification_cursor(
         &self,
         id: NotificationId,

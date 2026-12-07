@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use axum::body::Bytes;
-use axum::extract::{Path as UrlPath, Query, State};
+use axum::extract::{Path as UrlPath, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Extension, Json, Router};
@@ -25,11 +25,12 @@ use uuid::Uuid;
 
 use super::adapters::{self, AgentReport, Received};
 use super::admin::{ScopeView, scope_views};
+use super::contract::{self, Contract, IdCursors};
 use super::limits::{INGEST_BURST, INGEST_RATE, READ_BURST, READ_RATE, SUBSCRIPTIONS_PER_TOKEN};
 use super::registry::Status;
-use super::{ADAPTER_PROTOCOL_VERSION, API_VERSION, Caller, Resources, Scope, stream};
+use super::{ADAPTER_PROTOCOL_VERSION, API_VERSION, Access, Caller, Resources, Scope, stream};
 use crate::App;
-use crate::error::ApiError;
+use crate::error::{ApiError, ApiQuery};
 use crate::repos::{SHARED_FRESH, shared_status};
 use crate::supervision::{self, EventPage, EventsQuery, TerminalActivity};
 
@@ -155,6 +156,7 @@ pub struct Info {
     pub product: &'static str,
     pub product_version: &'static str,
     pub api_version: &'static str,
+    pub api_versions: [&'static str; 2],
     pub adapter_protocol_version: &'static str,
     pub caller: CallerView,
 }
@@ -164,6 +166,7 @@ pub async fn info(Extension(caller): Extension<Caller>) -> Json<Info> {
         product: "Agent Bridge",
         product_version: env!("CARGO_PKG_VERSION"),
         api_version: API_VERSION,
+        api_versions: contract::VERSIONS,
         adapter_protocol_version: ADAPTER_PROTOCOL_VERSION,
         caller: CallerView::of(&caller),
     })
@@ -213,6 +216,7 @@ pub struct InstalledIntegration {
 pub struct Capabilities {
     pub product_version: &'static str,
     pub api_version: &'static str,
+    pub api_versions: [&'static str; 2],
     pub adapter_protocol_version: &'static str,
     pub scopes: Vec<GrantedScope>,
     pub endpoints: Vec<EndpointView>,
@@ -234,6 +238,7 @@ pub async fn capabilities(
     Json(Capabilities {
         product_version: env!("CARGO_PKG_VERSION"),
         api_version: API_VERSION,
+        api_versions: contract::VERSIONS,
         adapter_protocol_version: ADAPTER_PROTOCOL_VERSION,
         scopes: scope_views()
             .into_iter()
@@ -445,7 +450,7 @@ pub struct WorktreesQuery {
 pub async fn worktrees(
     State(app): State<Arc<App>>,
     Extension(caller): Extension<Caller>,
-    Query(query): Query<WorktreesQuery>,
+    ApiQuery(query): ApiQuery<WorktreesQuery>,
 ) -> ApiResult<List<WorktreeView>> {
     let access = caller.access();
     access.require(Scope::WorktreesRead)?;
@@ -630,7 +635,7 @@ pub struct SessionsQuery {
 pub async fn sessions(
     State(app): State<Arc<App>>,
     Extension(caller): Extension<Caller>,
-    Query(query): Query<SessionsQuery>,
+    ApiQuery(query): ApiQuery<SessionsQuery>,
 ) -> ApiResult<List<SessionView>> {
     let items = session_views(&app, &caller)
         .await?
@@ -683,7 +688,7 @@ pub async fn executions(
     State(app): State<Arc<App>>,
     Extension(caller): Extension<Caller>,
     UrlPath(id): UrlPath<String>,
-    Query(query): Query<ExecutionsQuery>,
+    ApiQuery(query): ApiQuery<ExecutionsQuery>,
 ) -> ApiResult<List<Execution>> {
     let access = caller.access();
     access.require(Scope::ExecutionsRead)?;
@@ -718,7 +723,7 @@ pub async fn metrics(
     State(app): State<Arc<App>>,
     Extension(caller): Extension<Caller>,
     UrlPath(id): UrlPath<String>,
-    Query(query): Query<MetricsQuery>,
+    ApiQuery(query): ApiQuery<MetricsQuery>,
 ) -> ApiResult<supervision::Metrics> {
     caller.access().require(Scope::MetricsRead)?;
     let session = reachable_session(&app, &caller, &id).await?;
@@ -729,45 +734,97 @@ pub async fn metrics(
     )?))
 }
 
+#[derive(Serialize)]
+pub struct IdEventPage {
+    pub events: Vec<serde_json::Value>,
+    pub before_id: Option<Uuid>,
+    pub after_id: Option<Uuid>,
+    pub more: bool,
+}
+
+async fn event_position(app: &App, access: &Access, id: Uuid) -> Result<i64, ApiError> {
+    app.database
+        .get_event(&id.to_string())
+        .await?
+        .filter(|event| access.event(event))
+        .map(|event| event.sequence)
+        .ok_or_else(contract::unknown_cursor)
+}
+
 pub async fn events(
     State(app): State<Arc<App>>,
     Extension(caller): Extension<Caller>,
-    Query(query): Query<EventsQuery>,
-) -> ApiResult<EventPage> {
+    version: Contract,
+    ApiQuery(query): ApiQuery<EventsQuery>,
+    ApiQuery(ids): ApiQuery<IdCursors>,
+) -> Result<axum::response::Response, ApiError> {
+    use axum::response::IntoResponse;
+
     let access = caller.access();
     access.require(Scope::EventsRead)?;
+    contract::require_paging(version, &access)?;
+    contract::refuse_sequence_cursor(&access, query.after.is_some() || query.before.is_some())?;
     if query.format.is_some() {
         return Err(ApiError::bad_request(
             "invalid_format",
             "the integration API answers in JSON only",
         ));
     }
+    let given = [
+        query.after.is_some(),
+        query.before.is_some(),
+        ids.after_id.is_some(),
+        ids.before_id.is_some(),
+    ];
+    if given.iter().filter(|given| **given).count() > 1 {
+        return Err(ApiError::bad_request(
+            "invalid_cursor",
+            "page with one of after, before, after_id or before_id",
+        ));
+    }
     let limit = query.limit.unwrap_or(EVENTS_PAGE).clamp(1, MAX_EVENTS_PAGE);
     let mut filter = supervision::event_query(&query, limit + 1)?;
-    let latest = app.database.event_bounds().await?.latest;
-    if !access.restrict_events(&mut filter) {
-        return Ok(Json(EventPage {
-            events: Vec::new(),
-            before: None,
-            after: query.after,
-            more: false,
-            latest,
-        }));
+    if let Some(id) = ids.after_id {
+        filter.after = Some(event_position(&app, &access, id).await?);
     }
-    let mut events = app.database.list_events(&filter).await?;
+    if let Some(id) = ids.before_id {
+        filter.before = Some(event_position(&app, &access, id).await?);
+    }
+    let allowed = access.restrict_events(&mut filter);
+    let mut events = if allowed {
+        app.database.list_events(&filter).await?
+    } else {
+        Vec::new()
+    };
     let more = events.len() > limit;
     events.truncate(limit);
-    let oldest = events.iter().map(|event| event.sequence).min();
-    let newest = events.iter().map(|event| event.sequence).max();
-    Ok(Json(EventPage {
-        before: oldest,
-        after: newest
-            .or(query.after)
-            .or(query.before.map(|before| before - 1)),
+    if version == Contract::V1_0 {
+        let latest = app.database.event_bounds().await?.latest;
+        let oldest = events.iter().map(|event| event.sequence).min();
+        let newest = events.iter().map(|event| event.sequence).max();
+        return Ok(Json(EventPage {
+            before: oldest,
+            after: newest
+                .or(query.after)
+                .or(query.before.map(|before| before - 1)),
+            more,
+            latest,
+            events,
+        })
+        .into_response());
+    }
+    let oldest = events.iter().min_by_key(|event| event.sequence);
+    let newest = events.iter().max_by_key(|event| event.sequence);
+    Ok(Json(IdEventPage {
+        before_id: oldest.map(|event| event.id),
+        after_id: newest.map(|event| event.id).or(ids.after_id),
         more,
-        latest,
-        events,
-    }))
+        events: events
+            .iter()
+            .map(|event| contract::event(event, &access))
+            .collect(),
+    })
+    .into_response())
 }
 
 #[derive(Deserialize)]
@@ -787,13 +844,32 @@ pub struct NotificationPage {
     pub more: bool,
 }
 
+#[derive(Serialize)]
+pub struct IdNotificationPage {
+    pub items: Vec<serde_json::Value>,
+    pub before_id: Option<Uuid>,
+    pub more: bool,
+}
+
 pub async fn notifications(
     State(app): State<Arc<App>>,
     Extension(caller): Extension<Caller>,
-    Query(query): Query<NotificationsQuery>,
-) -> ApiResult<NotificationPage> {
+    version: Contract,
+    ApiQuery(query): ApiQuery<NotificationsQuery>,
+    ApiQuery(ids): ApiQuery<IdCursors>,
+) -> Result<axum::response::Response, ApiError> {
+    use axum::response::IntoResponse;
+
     let access = caller.access();
     access.require(Scope::NotificationsRead)?;
+    contract::require_paging(version, &access)?;
+    contract::refuse_sequence_cursor(&access, query.before.is_some())?;
+    if ids.after_id.is_some() || (ids.before_id.is_some() && query.before.is_some()) {
+        return Err(ApiError::bad_request(
+            "invalid_cursor",
+            "notifications are paged from the newest with before or before_id",
+        ));
+    }
     let limit = query
         .limit
         .unwrap_or(NOTIFICATIONS_PAGE)
@@ -809,34 +885,54 @@ pub async fn notifications(
             })
             .collect::<Result<_, _>>()?,
     };
+    let before = match ids.before_id {
+        Some(id) => Some(
+            app.database
+                .notification_with_cursor(id)
+                .await?
+                .filter(|(notification, _)| access.notification(notification))
+                .map(|(_, cursor)| cursor)
+                .ok_or_else(contract::unknown_cursor)?,
+        ),
+        None => query.before,
+    };
     let mut filter = NotificationQuery {
-        before: query.before,
+        before,
         limit: limit + 1,
         unread_only: query.unread,
         session_id: query.session_id.map(|id| id.to_string()),
         severities,
         ..NotificationQuery::default()
     };
-    if !access.restrict_notifications(&mut filter) {
-        return Ok(Json(NotificationPage {
-            items: Vec::new(),
-            before: None,
-            more: false,
-        }));
-    }
-    let mut items = app.database.list_notifications(&filter).await?;
+    let mut items = if access.restrict_notifications(&mut filter) {
+        app.database.list_notifications(&filter).await?
+    } else {
+        Vec::new()
+    };
     items.retain(|notification| access.notification(notification));
     let more = items.len() > limit;
     items.truncate(limit);
-    let before = match items.last() {
-        Some(last) => app.database.notification_cursor(last.id).await?,
-        None => None,
-    };
-    Ok(Json(NotificationPage {
-        before,
-        items,
+    if version == Contract::V1_0 {
+        let before = match items.last() {
+            Some(last) => app.database.notification_cursor(last.id).await?,
+            None => None,
+        };
+        return Ok(Json(NotificationPage {
+            before,
+            items,
+            more,
+        })
+        .into_response());
+    }
+    Ok(Json(IdNotificationPage {
+        before_id: items.last().map(|last| last.id),
         more,
-    }))
+        items: items
+            .iter()
+            .map(|notification| contract::notification(notification, &access))
+            .collect(),
+    })
+    .into_response())
 }
 
 #[derive(Serialize)]

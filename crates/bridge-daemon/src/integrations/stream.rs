@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use axum::Extension;
-use axum::extract::{Query, State};
+use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::sse::{Event as SseEvent, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
@@ -18,10 +18,12 @@ use futures_util::stream;
 use parking_lot::Mutex;
 use serde_json::json;
 use tokio::sync::{Notify, broadcast, watch};
+use uuid::Uuid;
 
+use super::contract::{self, Contract, IdCursors};
 use super::{Access, Caller, Lapse, Scope};
 use crate::App;
-use crate::error::ApiError;
+use crate::error::{ApiError, ApiQuery};
 use crate::supervision::{self, EventsQuery};
 use crate::views::Event;
 
@@ -55,12 +57,29 @@ fn matches(filter: &EventQuery, access: &Access, event: &SupervisionEvent) -> bo
         && (filter.kinds.is_empty() || filter.kinds.contains(&event.kind))
 }
 
-fn supervision_event(event: &SupervisionEvent) -> Option<SseEvent> {
+fn supervision_event(
+    event: &SupervisionEvent,
+    version: Contract,
+    access: &Access,
+) -> Option<SseEvent> {
+    let id = match version {
+        Contract::V1_0 => event.sequence.to_string(),
+        Contract::V1_1 => event.id.to_string(),
+    };
     SseEvent::default()
         .event("supervision_event")
-        .id(event.sequence.to_string())
-        .json_data(event)
+        .id(id)
+        .json_data(contract::event(event, access))
         .ok()
+}
+
+/// Where a stream starts: now, after a sequence (callers that see sequences
+/// only), or after an event the caller reaches.
+#[derive(Debug, Clone, Copy)]
+enum Start {
+    Now,
+    Sequence(i64),
+    Event(Uuid),
 }
 
 fn notice(kind: &str, data: &serde_json::Value) -> SseEvent {
@@ -248,6 +267,7 @@ struct Follow {
     app: Arc<App>,
     caller: Caller,
     access: Access,
+    version: Contract,
     filter: EventQuery,
     allowed: bool,
     cursor: i64,
@@ -328,7 +348,7 @@ impl Follow {
             let full = page.len() == CATCH_UP_PAGE;
             for event in &page {
                 self.cursor = self.cursor.max(event.sequence);
-                if let Some(sse) = supervision_event(event) {
+                if let Some(sse) = supervision_event(event, self.version, &self.access) {
                     self.send(sse).await?;
                 }
             }
@@ -341,7 +361,15 @@ impl Follow {
         }
     }
 
-    async fn start(&mut self, start: Option<i64>) -> Result<(), End> {
+    async fn resync(&mut self, reason: &str, oldest: Option<i64>, latest: i64) -> Result<(), End> {
+        let data = match self.version {
+            Contract::V1_0 => json!({ "reason": reason, "oldest": oldest, "latest": latest }),
+            Contract::V1_1 => json!({ "reason": reason }),
+        };
+        self.send(notice("resync_required", &data)).await
+    }
+
+    async fn start(&mut self, start: Start) -> Result<(), End> {
         let (oldest, latest) = self
             .app
             .database
@@ -349,28 +377,54 @@ impl Follow {
             .await
             .map_err(|error| Self::read_failed(&error))?;
         let latest = latest.unwrap_or(0);
+        let mut resumed = None;
         self.cursor = match start {
-            None => latest,
-            Some(after) if oldest.is_some_and(|oldest| after < oldest - 1) || after > latest => {
-                let notice_data = json!({
-                    "reason": if after > latest { "cursor_ahead" } else { "cursor_expired" },
-                    "oldest": oldest,
-                    "latest": latest,
-                });
-                self.send(notice("resync_required", &notice_data)).await?;
+            Start::Now => latest,
+            Start::Sequence(after)
+                if oldest.is_some_and(|oldest| after < oldest - 1) || after > latest =>
+            {
+                let reason = if after > latest {
+                    "cursor_ahead"
+                } else {
+                    "cursor_expired"
+                };
+                self.resync(reason, oldest, latest).await?;
                 latest
             }
-            Some(after) => after,
+            Start::Sequence(after) => {
+                resumed = Some(after);
+                after
+            }
+            Start::Event(id) => {
+                let event = self
+                    .app
+                    .database
+                    .get_event(&id.to_string())
+                    .await
+                    .map_err(|error| Self::read_failed(&error))?
+                    .filter(|event| self.access.event(event));
+                if let Some(event) = event {
+                    resumed = Some(event.sequence);
+                    event.sequence
+                } else {
+                    self.resync("cursor_unknown", oldest, latest).await?;
+                    latest
+                }
+            }
         };
-        self.send(notice("ready", &json!({ "after": self.cursor })))
-            .await?;
-        if start.is_some() {
+        let ready = match (self.version, start) {
+            (Contract::V1_0, _) => json!({ "after": self.cursor }),
+            (Contract::V1_1, Start::Event(id)) if resumed.is_some() => json!({ "after_id": id }),
+            (Contract::V1_1, _) => json!({ "after_id": null }),
+        };
+        self.send(notice("ready", &ready)).await?;
+        if resumed.is_some() {
             self.catch_up().await?;
         }
         Ok(())
     }
 
-    async fn follow(&mut self, start: Option<i64>, events: &mut broadcast::Receiver<Event>) -> End {
+    async fn follow(&mut self, start: Start, events: &mut broadcast::Receiver<Event>) -> End {
         if let Err(end) = self.start(start).await {
             return end;
         }
@@ -392,7 +446,7 @@ impl Follow {
                     self.cursor = event.sequence;
                     if self.allowed
                         && matches(&self.filter, &self.access, &event)
-                        && let Some(sse) = supervision_event(&event)
+                        && let Some(sse) = supervision_event(&event, self.version, &self.access)
                         && let Err(end) = self.send(sse).await
                     {
                         return end;
@@ -425,30 +479,62 @@ fn lapse_error(lapse: Lapse) -> ApiError {
     ApiError::new(StatusCode::UNAUTHORIZED, code, message)
 }
 
+fn start_of(
+    headers: &HeaderMap,
+    query: &EventsQuery,
+    ids: &IdCursors,
+    access: &Access,
+) -> Result<Start, ApiError> {
+    let invalid = || {
+        ApiError::bad_request(
+            "invalid_cursor",
+            "Last-Event-ID must be the id of an event, or a sequence",
+        )
+    };
+    let last_event_id = headers
+        .get("last-event-id")
+        .map(|value| {
+            let value = value.to_str().map_err(|_| invalid())?.trim();
+            if let Ok(sequence) = value.parse::<i64>() {
+                Ok(Start::Sequence(sequence))
+            } else {
+                value
+                    .parse::<Uuid>()
+                    .map(Start::Event)
+                    .map_err(|_| invalid())
+            }
+        })
+        .transpose()?;
+    let start = last_event_id
+        .or(ids.after_id.map(Start::Event))
+        .or(query.after.map(Start::Sequence))
+        .unwrap_or(Start::Now);
+    contract::refuse_sequence_cursor(access, matches!(start, Start::Sequence(_)))?;
+    Ok(start)
+}
+
 pub async fn subscribe(
     State(app): State<Arc<App>>,
     Extension(caller): Extension<Caller>,
+    version: Contract,
     headers: HeaderMap,
-    Query(query): Query<EventsQuery>,
+    ApiQuery(query): ApiQuery<EventsQuery>,
+    ApiQuery(ids): ApiQuery<IdCursors>,
 ) -> Result<Response, ApiError> {
     let access = caller.access();
     access.require(Scope::EventsRead)?;
-    if query.before.is_some() || query.format.is_some() || query.q.is_some() {
+    contract::require_paging(version, &access)?;
+    if query.before.is_some()
+        || ids.before_id.is_some()
+        || query.format.is_some()
+        || query.q.is_some()
+    {
         return Err(ApiError::bad_request(
             "invalid_filter",
-            "the stream takes after, filters by id, category, severity and kind",
+            "the stream takes after or after_id, filters by id, category, severity and kind",
         ));
     }
-    let last_event_id = headers
-        .get("last-event-id")
-        .and_then(|value| value.to_str().ok())
-        .map(|value| {
-            value.trim().parse::<i64>().map_err(|_| {
-                ApiError::bad_request("invalid_cursor", "Last-Event-ID must be a sequence")
-            })
-        })
-        .transpose()?;
-    let start = last_event_id.or(query.after);
+    let start = start_of(&headers, &query, &ids, &access)?;
     let mut filter = supervision::event_query(&query, CATCH_UP_PAGE)?;
     filter.after = None;
     let allowed = access.restrict_events(&mut filter);
@@ -466,6 +552,7 @@ pub async fn subscribe(
         app: Arc::clone(&app),
         caller: caller.clone(),
         access,
+        version,
         filter,
         allowed,
         cursor: 0,
