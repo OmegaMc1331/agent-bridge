@@ -20,9 +20,20 @@ import {
   uninstallWith,
 } from "./suite.mjs";
 
-// The schema of the candidate's database; every published release uses an
-// older one.
+// The schema of the candidate's database, and of the releases it updates
+// from: a patch release keeps the schema of the release before it.
 const CANDIDATE_SCHEMA = 5;
+const SCHEMAS = { "0.3.0": 3, "0.4.0": 4, "0.5.0": 5 };
+
+function schemaOf(release) {
+  const schema = SCHEMAS[release.version];
+  assert.ok(schema, `the schema of ${release.version} is known`);
+  return schema;
+}
+
+// A release with the integration API has data an update must keep: a token
+// that still works, and an imported profile that is still to be reviewed.
+const withIntegrations = (release) => schemaOf(release) >= 5;
 
 const volatile = (name) =>
   name.startsWith("logs") || name === "daemon.json" || name === "daemon.lock" || name.includes(".backup");
@@ -133,6 +144,54 @@ async function seed(box) {
   assert.equal(preferences.status, 200, JSON.stringify(preferences.body));
 }
 
+async function seedIntegrations(box) {
+  const token = await api(box, "POST", "/api/v1/integration-tokens", {
+    name: "Upgrade check",
+    scopes: ["events:read", "sessions:read"],
+    expires_in_days: 30,
+  });
+  assert.equal(token.status, 201, JSON.stringify(token.body));
+  const imported = await api(box, "POST", "/api/v1/agents/import", {
+    profile: {
+      format_version: 1,
+      name: "Imported upgrade check",
+      program: "node",
+      args: ["--version"],
+      environment: { UPGRADE_CHECK: "kept", UPGRADE_SECRET: null },
+      adapter: null,
+    },
+  });
+  assert.equal(imported.status, 201, JSON.stringify(imported.body));
+  assert.equal(imported.body.verified, false);
+  return { secret: token.body.secret, imported: imported.body.id };
+}
+
+async function integrationData(box, seeded) {
+  const tokens = (await api(box, "GET", "/api/v1/integration-tokens")).body.map((token) => ({
+    id: token.id,
+    name: token.name,
+    scopes: token.scopes,
+    resources: token.resources,
+    expires_at: token.expires_at,
+    state: token.state,
+  }));
+  const imported = (await api(box, "GET", "/api/v1/agents")).body.find((item) => item.id === seeded.imported);
+  const info = JSON.parse(readFileSync(join(box.data, "daemon.json"), "utf8"));
+  const read = await fetch(`http://127.0.0.1:${info.port}/api/integrations/v1/sessions`, {
+    headers: { authorization: `Bearer ${seeded.secret}` },
+  });
+  return {
+    tokens,
+    tokenWorks: read.status === 200,
+    imported: {
+      name: imported.name,
+      command: imported.command,
+      args: imported.args,
+      verified: imported.verified,
+    },
+  };
+}
+
 async function view(box) {
   const projects = (await api(box, "GET", "/api/v1/projects")).body;
   const profiles = (await api(box, "GET", "/api/v1/agents")).body;
@@ -185,6 +244,10 @@ async function integrationsStartOff(box) {
   const tokens = await api(box, "GET", "/api/v1/integration-tokens");
   assert.equal(tokens.status, 200, JSON.stringify(tokens.body));
   assert.deepEqual(tokens.body, []);
+  await adaptersStayOff(box);
+}
+
+async function adaptersStayOff(box) {
   const integrations = await api(box, "GET", "/api/v1/integrations");
   assert.equal(integrations.status, 200, JSON.stringify(integrations.body));
   const builtIn = integrations.body.filter((integration) => integration.type === "builtin_adapter");
@@ -208,6 +271,9 @@ async function upgradeFrom(t, source) {
   ok(await installWith(box, { version: source.tag }));
   await started(box, source.version);
   await seed(box);
+  const integrations = withIntegrations(source) ? await seedIntegrations(box) : null;
+  const kept = integrations ? await integrationData(box, integrations) : null;
+  if (kept) assert.equal(kept.tokenWorks, true);
   const seeded = await view(box);
   assert.equal(seeded.projects.length, 1);
   assert.equal(seeded.sessions.length, 1);
@@ -223,14 +289,27 @@ async function upgradeFrom(t, source) {
   await started(box, candidate.version);
   assert.deepEqual(await view(box), seeded, "projects, profiles, sessions, layouts and preferences are kept");
   await linkedToWorktrees(box, seeded);
-  await integrationsStartOff(box);
-  assert.ok(
-    readdirSync(box.data).some((name) => {
-      const backup = /^agent-bridge\.db\.schema-(\d+)\.\d+\.backup$/.exec(name);
-      return backup !== null && Number(backup[1]) < CANDIDATE_SCHEMA;
-    }),
-    "the database was copied before its schema was upgraded",
+  if (integrations) {
+    assert.deepEqual(
+      await integrationData(box, integrations),
+      kept,
+      "tokens keep their scopes, resources and expiry and still work, and an imported profile still needs a review",
+    );
+    await adaptersStayOff(box);
+  } else {
+    await integrationsStartOff(box);
+  }
+  const backups = readdirSync(box.data).filter((name) =>
+    /^agent-bridge\.db\.schema-\d+\.\d+\.backup$/.test(name),
   );
+  if (schemaOf(source) < CANDIDATE_SCHEMA) {
+    assert.ok(
+      backups.some((name) => Number(/schema-(\d+)/.exec(name)[1]) < CANDIDATE_SCHEMA),
+      "the database was copied before its schema was upgraded",
+    );
+  } else {
+    assert.deepEqual(backups, [], "the schema did not change, so nothing was copied or upgraded");
+  }
   await stopped(box);
   return { box, seeded };
 }
@@ -266,15 +345,22 @@ test(
     ok(downgraded);
     assert.match(downgraded.output, /database upgrades only go forward/);
     assert.equal((await cli(box, binary, ["--version"])).stdout.trim(), `agent-bridge ${previous.version}`);
-    const upgraded = persistent(box)["agent-bridge.db"];
-    const refusedStart = await cli(box, binary, ["start", "--port", String(await freePort())]);
-    assert.notEqual(refusedStart.code, 0, refusedStart.output);
-    assert.match(refusedStart.output, new RegExp(`schema version ${CANDIDATE_SCHEMA}`));
-    assert.equal(
-      persistent(box)["agent-bridge.db"],
-      upgraded,
-      "the older version left the upgraded database alone",
-    );
+    if (schemaOf(previous) < CANDIDATE_SCHEMA) {
+      const upgraded = persistent(box)["agent-bridge.db"];
+      const refusedStart = await cli(box, binary, ["start", "--port", String(await freePort())]);
+      assert.notEqual(refusedStart.code, 0, refusedStart.output);
+      assert.match(refusedStart.output, new RegExp(`schema version ${CANDIDATE_SCHEMA}`));
+      assert.equal(
+        persistent(box)["agent-bridge.db"],
+        upgraded,
+        "the older version left the upgraded database alone",
+      );
+    } else {
+      // Same schema: the release before reads the data as it left it.
+      await started(box, previous.version);
+      assert.deepEqual(await view(box), seeded, "the release before still reads the data");
+      await stopped(box);
+    }
 
     ok(await installWith(box));
     const data = persistent(box);
