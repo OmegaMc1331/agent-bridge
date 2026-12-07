@@ -698,7 +698,10 @@ test("desktop notifications follow the browser's permission", async ({
       )
       .toEqual([expect.objectContaining({ title: "desktop check", body: "Process exited with code 7" })]);
     await expect(
-      center(target).getByTestId("notification").filter({ hasText: "desktop check" }),
+      center(target)
+        .getByTestId("notification")
+        .filter({ hasText: "desktop check" })
+        .filter({ hasText: "Process exited with code 7" }),
     ).toBeVisible();
     await api(token, "DELETE", `/api/v1/sessions/${session.id}`).catch(() => undefined);
     await api(token, "DELETE", `/api/v1/agents/${failing}`).catch(() => undefined);
