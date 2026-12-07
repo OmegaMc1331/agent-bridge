@@ -2,7 +2,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import AxeBuilder from "@axe-core/playwright";
-import { type BrowserContext, type Page, expect, test } from "@playwright/test";
+import { type BrowserContext, type Locator, type Page, expect, test } from "@playwright/test";
 
 import { api, git, root, signInLink, state } from "./env";
 import { browserToken } from "./terminal";
@@ -37,6 +37,16 @@ async function openSettings(section: string) {
     .getByRole("button", { name: section })
     .click();
   return settings;
+}
+
+// Presses Tab until the element has the focus, as someone using the keyboard
+// would; fails if it is not in the tab order within the limit.
+async function tabTo(target: Locator, limit = 80) {
+  for (let presses = 0; presses <= limit; presses++) {
+    if (await target.evaluate((element) => element === document.activeElement)) return;
+    if (presses < limit) await page.keyboard.press("Tab");
+  }
+  throw new Error(`Tab never reached ${target.toString()}`);
 }
 
 async function integrationApi(secret: string, path: string): Promise<number> {
@@ -217,6 +227,82 @@ test("integrations, tokens, reported agent state and portable profiles from the 
     ).toContainText("Revoked");
     expect(await integrationApi(secret, "/sessions")).toBe(401);
     await settings.getByRole("button", { name: "Done" }).click();
+    await expect(settings).toBeHidden();
+  });
+
+  await test.step("integrations, tokens and profile import work from the keyboard alone", async () => {
+    await page.keyboard.press("ControlOrMeta+Shift+P");
+    await expect(page.getByRole("combobox", { name: "Type a command or a session name" })).toBeFocused();
+    await page.keyboard.type("Open settings");
+    await page.keyboard.press("Enter");
+    const settings = page.getByRole("dialog", { name: "Settings" });
+    await expect(settings).toBeVisible();
+    const sections = settings.getByRole("navigation", { name: "Settings sections" });
+
+    // Open an adapter, ask to turn it on, and step back with Escape.
+    await tabTo(sections.getByRole("button", { name: "Integrations" }));
+    await page.keyboard.press("Enter");
+    const claude = settings
+      .getByTestId("integration-row")
+      .filter({ hasText: "Claude Code" })
+      .getByRole("button")
+      .first();
+    await tabTo(claude);
+    await page.keyboard.press("Enter");
+    await expect(claude).toHaveAttribute("aria-expanded", "true");
+    await tabTo(settings.getByTestId("integration-details").getByRole("button", { name: "Turn on…" }));
+    await page.keyboard.press("Enter");
+    const confirm = page.getByRole("dialog", { name: /^Turn on Claude Code/ });
+    await expect(confirm).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(confirm).toBeHidden();
+    await expect(settings).toBeVisible();
+    await expect(claude).toContainText("Off");
+
+    // Create a token with one more scope, then revoke it.
+    await tabTo(sections.getByRole("button", { name: "API tokens" }));
+    await page.keyboard.press("Enter");
+    await tabTo(settings.getByRole("button", { name: "Create token" }));
+    await page.keyboard.press("Enter");
+    const create = page.getByRole("dialog", { name: "Create an integration token" });
+    // The browser gives the focus to the dialog's first control, its Close
+    // button, as the WAI-ARIA dialog pattern allows; the name comes next, after
+    // the scrolling body of the dialog in Firefox, which stops on it.
+    await expect(create.getByRole("button", { name: "Close" })).toBeFocused();
+    await tabTo(create.getByRole("textbox", { name: "Name" }), 2);
+    await page.keyboard.type(`Keyboard ${browserName}`);
+    const projects = create.getByRole("checkbox", { name: /^projects:read/ });
+    await tabTo(projects);
+    await page.keyboard.press("Space");
+    await expect(projects).toBeChecked();
+    await tabTo(create.getByRole("button", { name: "Create token" }));
+    await page.keyboard.press("Enter");
+    const shown = page.getByRole("dialog", { name: "Copy your token now" });
+    const typed = await shown.getByRole("textbox", { name: "Token" }).inputValue();
+    expect(await integrationApi(typed, "/projects")).toBe(200);
+    await tabTo(shown.getByRole("button", { name: "Done" }));
+    await page.keyboard.press("Enter");
+    await expect(shown).toBeHidden();
+    const row = settings.getByTestId("token-row").filter({ hasText: `Keyboard ${browserName}` });
+    await tabTo(row.getByRole("button", { name: "Revoke" }));
+    await page.keyboard.press("Enter");
+    const revoke = page.getByRole("dialog", { name: `Revoke Keyboard ${browserName}?` });
+    await tabTo(revoke.getByRole("button", { name: "Revoke" }));
+    await page.keyboard.press("Enter");
+    await expect(row).toContainText("Revoked");
+    expect(await integrationApi(typed, "/projects")).toBe(401);
+
+    // Open the profile import and leave it with Escape, then leave the settings.
+    await tabTo(sections.getByRole("button", { name: "Agents" }));
+    await page.keyboard.press("Enter");
+    await tabTo(settings.getByRole("button", { name: "Import" }));
+    await page.keyboard.press("Enter");
+    const importing = page.getByRole("dialog", { name: "Import an agent profile" });
+    await expect(importing).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(importing).toBeHidden();
+    await expect(settings).toBeVisible();
+    await page.keyboard.press("Escape");
     await expect(settings).toBeHidden();
   });
 
