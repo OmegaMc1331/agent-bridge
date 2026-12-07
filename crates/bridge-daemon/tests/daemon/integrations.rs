@@ -375,7 +375,8 @@ fn ext01_the_integration_api_is_discoverable_and_refuses_browsers_and_foreign_cr
         (status, body["error"]["code"].as_str()),
         (401, Some("invalid_token"))
     );
-    let tampered = format!("{}0", &secret[..secret.len() - 1]);
+    let last = if secret.ends_with('0') { '1' } else { '0' };
+    let tampered = format!("{}{last}", &secret[..secret.len() - 1]);
     let (status, _) = public(&daemon, &tampered, "/projects");
     assert_eq!(status, 401);
 
