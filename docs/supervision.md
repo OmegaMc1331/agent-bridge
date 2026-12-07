@@ -50,7 +50,7 @@ Agent Bridge keeps three kinds of state apart and never derives one from another
 
 - **Process state** comes from the process itself: started, running, stopping, exited with a code or a signal, failed to start, or interrupted (Agent Bridge stopped before it could see the end).
 - **Terminal activity** comes from the time of the last output, measured on the monotonic clock: printing now, quiet, or no output for the silence threshold. A process that prints nothing for an hour is still running; supervision says *No output*, not *stopped* or *blocked*, because a silent agent may be thinking, waiting for a remote model, or waiting for you, and Agent Bridge cannot tell which.
-- **Agent state** would come from the agent. No agent reports it to Agent Bridge today, so it is *unknown* for every session.
+- **Agent state** comes from the agent, through an [adapter](agent-integrations.md) you turned on (v0.5.0). Without one it is *unknown*. Agent Bridge never guesses it from the terminal.
 
 ## Runs
 
@@ -103,20 +103,11 @@ Supervision settings are part of `GET`/`PATCH /api/v1/preferences` (`supervision
 
 ## Agent integrations
 
-An integration would let an agent tell Agent Bridge what it is doing (working, waiting for input, waiting for an approval, done, failed). The official documentation of each agent was studied for v0.4.0:
-
-| Agent | Official structured source | Why it is not used |
-|---|---|---|
-| Claude Code | Hooks configured in its `settings.json` (`SessionStart`, `Notification` with `permission_prompt` and `idle_prompt`, `Stop`, …), run as commands with JSON input ([hooks reference](https://code.claude.com/docs/en/hooks)). | Needs a change to the user's or the project's Claude Code settings. Hook input can include message text. |
-| Codex CLI | `notify` in the user's `~/.codex/config.toml` runs a program on `agent-turn-complete` with a JSON argument ([advanced configuration](https://developers.openai.com/codex/config-advanced)). | Needs a change to the user's configuration; the payload carries the input messages and the last assistant message; only turn completion is reported, not approvals. |
-| OpenCode | A local server with an event stream (`GET /event`) and plugins that subscribe to events ([server](https://docs.opencode.ai/docs/server/), [plugins](https://opencode.ai/en/docs/plugins)). | Needs the agent to run as a server or a plugin to be installed; the plugin API is changing between versions, and the newer event stream drops events for slow or disconnected consumers. |
-| Gemini CLI | Hooks in its `settings.json` (`SessionStart`, `BeforeAgent`, `AfterAgent`, `Notification`, …) ([hooks](https://geminicli.com/docs/hooks/)). | Needs a change to the user's settings. Not installed on the test machines, so nothing could be checked. |
-
-Each source requires changing the agent's own configuration, which Agent Bridge must never do silently or install on its own, and several deliver conversation content that Agent Bridge must not receive. Reading the terminal for words such as "waiting" or "approve" is not an integration and is not done. So v0.4.0 ships no adapter: the API reports `agent_state: "unknown"` for every session, a field kept for an integration that the user would enable explicitly, and process and activity supervision work for every profile.
+Since v0.5.0, an adapter can report what an agent is doing: a turn running, waiting for input, waiting for an approval, turn completed, failed. Adapters are off by default and turned on per profile; the built-in ones (Claude Code, and Codex CLI and OpenCode as experimental) change no file of the agent's own configuration. The reported state is shown next to process state and terminal activity, labelled with the adapter that reported it, and never replaces them. See [agent-integrations.md](agent-integrations.md) and [adapter-protocol.md](adapter-protocol.md).
 
 ## Limits
 
-- Agent state is unknown for every agent (above).
+- Agent state is unknown for a session whose profile has no adapter turned on, and is only as reliable as what the agent reports (above).
 - *No output* means only that: a silent agent may be working, waiting for a model or waiting for you.
 - Resource figures cover the processes Agent Bridge started and their descendants on this computer; a process that leaves the session's job, session or process group is not counted ([details](resource-monitoring.md#which-processes-belong-to-a-session)).
 - Git changes are attributed to working trees, never to agents.

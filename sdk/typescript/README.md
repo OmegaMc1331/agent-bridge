@@ -10,15 +10,18 @@ API Tokens, or `agent-bridge token create`). Adapters use the credential
 Agent Bridge gives the run instead. Web pages cannot use the API: Agent
 Bridge refuses requests that browsers send.
 
-This package is not published on npm. Build it from the repository:
+This package is not published on npm, and the `@agent-bridge` scope there is
+not reserved by this project. Each release of Agent Bridge attaches the built
+package as `agent-bridge-sdk-<version>.tgz`, listed in the release's
+`SHA256SUMS` and covered by its build provenance attestation. Install it from
+the file:
 
 ```sh
-cd sdk/typescript
-npm ci
-npm run build
+npm install ./agent-bridge-sdk-0.5.0.tgz
 ```
 
-and depend on the folder (`"@agent-bridge/sdk": "file:../agent-bridge/sdk/typescript"`).
+or build it from the repository (`npm ci && npm run build` in
+`sdk/typescript`) and depend on the folder.
 
 ## Read and follow
 

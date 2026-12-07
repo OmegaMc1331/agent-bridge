@@ -7,7 +7,21 @@ interface, with an integration token created in Agent Bridge (Settings →
 API Tokens, or `agent-bridge token create`). Adapters use the credential
 Agent Bridge gives the run instead.
 
-This crate is not published on crates.io. Use it from the repository:
+This crate is not published on crates.io. Each release of Agent Bridge
+attaches it as `agent-bridge-sdk-<version>.crate`, listed in the release's
+`SHA256SUMS` and covered by its build provenance attestation. Unpack it and
+depend on the folder:
+
+```sh
+tar -xzf agent-bridge-sdk-0.5.0.crate
+```
+
+```toml
+[dependencies]
+agent-bridge-sdk = { path = "agent-bridge-sdk-0.5.0" }
+```
+
+or depend on the repository at a release tag:
 
 ```toml
 [dependencies]
