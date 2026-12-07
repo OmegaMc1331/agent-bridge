@@ -1038,30 +1038,14 @@ async fn git_operations_are_recorded_and_interrupted_ones_found_again() {
     );
 }
 
-const V0_3_0_TABLES: [&str; 13] = [
-    "agent_profiles",
-    "browser_sessions",
-    "git_operations",
-    "layouts",
-    "metadata",
-    "preferences",
-    "projects",
-    "repositories",
-    "schema_migrations",
-    "sessions",
-    "terminal_states",
-    "workspace_state",
-    "worktrees",
-];
-
 // Every row of every table, as text, so an upgrade that changes or drops a
 // value is noticed whatever the table.
 async fn table_contents(path: &Path) -> BTreeMap<String, Vec<String>> {
     table_contents_as(path, path).await
 }
 
-// Reads the columns `schema` has, so a column a later version added does not
-// hide whether the earlier rows were kept.
+// Reads the tables and columns `schema` has, so a table or column a later
+// version added does not hide whether the earlier rows were kept.
 async fn table_contents_as(path: &Path, schema: &Path) -> BTreeMap<String, Vec<String>> {
     let options = sqlx::sqlite::SqliteConnectOptions::new().filename(schema);
     let schema_pool = sqlx::SqlitePool::connect_with(options)
@@ -1071,11 +1055,17 @@ async fn table_contents_as(path: &Path, schema: &Path) -> BTreeMap<String, Vec<S
     let pool = sqlx::SqlitePool::connect_with(options)
         .await
         .expect("database opens");
+    let tables: Vec<String> = sqlx::query_scalar(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
+    )
+    .fetch_all(&schema_pool)
+    .await
+    .expect("tables");
     let mut contents = BTreeMap::new();
-    for table in V0_3_0_TABLES {
+    for table in tables {
         let columns: Vec<String> =
             sqlx::query_scalar("SELECT name FROM pragma_table_info(?) ORDER BY cid")
-                .bind(table)
+                .bind(table.as_str())
                 .fetch_all(&schema_pool)
                 .await
                 .expect("columns");
@@ -1092,7 +1082,7 @@ async fn table_contents_as(path: &Path, schema: &Path) -> BTreeMap<String, Vec<S
             .fetch_all(&pool)
             .await
             .unwrap_or_else(|error| panic!("{table}: {error}"));
-        contents.insert(table.to_owned(), rows);
+        contents.insert(table, rows);
     }
     pool.close().await;
     schema_pool.close().await;
@@ -1151,6 +1141,76 @@ async fn sup24_a_database_written_by_version_0_3_0_is_upgraded_without_loss() {
         table_contents(&backup).await,
         before,
         "the backup is the v0.3.0 database"
+    );
+}
+
+#[tokio::test]
+async fn ext32_a_database_written_by_version_0_4_0_is_upgraded_without_loss() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("agent-bridge.db");
+    std::fs::copy(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/v0.4.0.db"),
+        &path,
+    )
+    .expect("fixture copied");
+    assert_eq!(schema_version(&path).await, 4);
+    let before = table_contents(&path).await;
+    assert_eq!(before["sessions"].len(), 2);
+    assert_eq!(before["supervision_events"].len(), 7);
+    assert_eq!(before["notifications"].len(), 2);
+
+    let database = Database::open(&path).await.unwrap();
+    let found = backups(dir.path());
+    assert_eq!(found.len(), 1, "one backup was written: {found:?}");
+    assert!(found[0].starts_with("agent-bridge.db.schema-4."));
+    let profiles = database.list_profiles().await.unwrap();
+    assert_eq!(profiles.len(), 6);
+    assert!(
+        profiles
+            .iter()
+            .all(|profile| profile.verified && profile.adapter.is_none()),
+        "profiles made before 0.5.0 stay usable and get no adapter"
+    );
+    let custom = profiles
+        .iter()
+        .find(|profile| profile.id == "fixture-agent")
+        .expect("custom profile kept");
+    assert_eq!(custom.env.len(), 2);
+    let preferences = database.load_preferences().await.unwrap();
+    assert_eq!(preferences.terminal.scrollback_lines, 10_000);
+    assert_eq!(preferences.supervision.silence_seconds, 600);
+    assert_eq!(preferences.supervision.retention_days, 14);
+    let sessions = database.list_sessions().await.unwrap();
+    assert!(sessions.iter().any(|session| session.exit_code == Some(3)));
+    assert_eq!(database.latest_executions().await.unwrap().len(), 2);
+    assert_eq!(database.event_bounds().await.unwrap().count, 7);
+    let rules = database.list_rules().await.unwrap();
+    let custom_rule = rules
+        .iter()
+        .find(|rule| !rule.builtin)
+        .expect("custom rule kept");
+    assert_eq!(custom_rule.name, "Feature branch changed");
+    assert_eq!(custom_rule.cooldown_seconds, 120);
+    assert!(database.list_tokens().await.unwrap().is_empty());
+    assert!(database.list_integrations().await.unwrap().is_empty());
+    database.close().await;
+
+    assert_eq!(schema_version(&path).await, 5);
+    let backup = dir.path().join(&found[0]);
+    let mut after = table_contents_as(&path, &backup).await;
+    let migrations = after.get_mut("schema_migrations").unwrap();
+    assert_eq!(migrations.len(), 5);
+    migrations.truncate(4);
+    assert_eq!(
+        after, before,
+        "every row written by v0.4.0 is kept as it was"
+    );
+
+    assert_eq!(schema_version(&backup).await, 4);
+    assert_eq!(
+        table_contents(&backup).await,
+        before,
+        "the backup is the v0.4.0 database"
     );
 }
 
