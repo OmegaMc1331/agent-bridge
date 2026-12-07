@@ -422,3 +422,46 @@ fn hard15_a_replay_that_cannot_read_the_journal_says_so_and_can_resume() {
         .expect("the replay goes on");
     assert_eq!(sequence(&next), resume_after.parse::<i64>().unwrap() + 1);
 }
+
+// A refusal sent before the body of a request was read used to close the
+// connection with the body unread, which resets it: the client lost the
+// answer, and with it the reason and the time to wait.
+#[test]
+fn a_refused_request_is_answered_even_when_its_body_arrives_late() {
+    let daemon = Daemon::start();
+    let forged = format!("abt_{}_{}", "0".repeat(16), "1".repeat(64));
+    let body = json!({ "padding": "x".repeat(2000) }).to_string();
+    for attempt in 0..5 {
+        let mut socket =
+            std::net::TcpStream::connect(("127.0.0.1", daemon.info.port)).expect("connects");
+        socket
+            .set_read_timeout(Some(Duration::from_secs(10)))
+            .expect("timeout");
+        write!(
+            socket,
+            "POST {API}/agent-events HTTP/1.1
+Host: 127.0.0.1:{}
+Authorization: Bearer {forged}
+Content-Type: application/json
+Content-Length: {}
+
+",
+            daemon.info.port,
+            body.len()
+        )
+        .expect("headers sent");
+        std::thread::sleep(Duration::from_millis(300));
+        socket.write_all(body.as_bytes()).expect("body sent");
+        let mut answer = Vec::new();
+        let mut chunk = [0_u8; 4096];
+        while !String::from_utf8_lossy(&answer).contains("invalid_token") {
+            match socket.read(&mut chunk) {
+                Ok(0) => break,
+                Ok(read) => answer.extend_from_slice(&chunk[..read]),
+                Err(error) => panic!("attempt {attempt}: the answer was lost: {error}"),
+            }
+        }
+        let answer = String::from_utf8_lossy(&answer);
+        assert!(answer.starts_with("HTTP/1.1 401"), "{answer}");
+    }
+}

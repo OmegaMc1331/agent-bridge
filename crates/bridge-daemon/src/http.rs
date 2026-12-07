@@ -342,6 +342,45 @@ async fn integration_guard(app: &App, request: Request, next: Next) -> Response 
         )
         .into_response();
     }
+    let class = if request.method() == axum::http::Method::POST {
+        integrations::limits::Class::Ingest
+    } else {
+        integrations::limits::Class::Read
+    };
+    let limit = if class == integrations::limits::Class::Ingest {
+        integrations::MAX_INGEST_BYTES
+    } else {
+        4 * 1024
+    };
+    // The body is read before any refusal, so a refused request still gets
+    // its answer: closing a connection with a body left unread resets it.
+    let (parts, body) = request.into_parts();
+    let body = match tokio::time::timeout(
+        integrations::REQUEST_TIMEOUT,
+        axum::body::to_bytes(body, limit),
+    )
+    .await
+    {
+        Ok(Ok(body)) => body,
+        Ok(Err(_)) => {
+            return ApiError::new(
+                StatusCode::PAYLOAD_TOO_LARGE,
+                "payload_too_large",
+                format!("the request body is larger than {} KiB", limit / 1024),
+            )
+            .into_response();
+        }
+        Err(_) => {
+            return ApiError::new(
+                StatusCode::REQUEST_TIMEOUT,
+                "timeout",
+                "the request body took too long to arrive",
+            )
+            .into_response();
+        }
+    };
+    let mut request = Request::from_parts(parts, Body::from(body));
+    let headers = request.headers();
     let Some(token) = headers
         .get(AUTHORIZATION)
         .and_then(|value| value.to_str().ok())
@@ -381,30 +420,10 @@ async fn integration_guard(app: &App, request: Request, next: Next) -> Response 
             }
         }
     };
-    let class = if request.method() == axum::http::Method::POST {
-        integrations::limits::Class::Ingest
-    } else {
-        integrations::limits::Class::Read
-    };
     let admitted = match app.integrations.limits.admit(&caller.key(), class) {
         Ok(admitted) => admitted,
         Err(error) => return error.into_response(),
     };
-    let limit = if class == integrations::limits::Class::Ingest {
-        integrations::MAX_INGEST_BYTES
-    } else {
-        4 * 1024
-    };
-    let (parts, body) = request.into_parts();
-    let Ok(body) = axum::body::to_bytes(body, limit).await else {
-        return ApiError::new(
-            StatusCode::PAYLOAD_TOO_LARGE,
-            "payload_too_large",
-            format!("the request body is larger than {} KiB", limit / 1024),
-        )
-        .into_response();
-    };
-    let mut request = Request::from_parts(parts, Body::from(body));
     request.extensions_mut().insert(caller);
     let response =
         match tokio::time::timeout(integrations::REQUEST_TIMEOUT, next.run(request)).await {
