@@ -496,6 +496,57 @@ fn ext02_tokens_are_shown_once_stored_as_digests_and_revocable() {
 }
 
 #[test]
+fn ext02_an_expired_token_is_refused_and_shown_as_expired() {
+    let daemon = Daemon::start();
+    let owner = daemon.browser_token();
+    let (token, secret) = create_token(&daemon, &owner, &["projects:read"], None);
+    let id = token["id"].as_str().expect("id").to_owned();
+    assert_eq!(public(&daemon, &secret, "/projects").0, 200);
+    let home = daemon.stop();
+
+    // The shortest lifetime the API gives is a day: move this one's end into
+    // the past while Agent Bridge is stopped.
+    let database = home.path().join("data").join("agent-bridge.db");
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("runtime");
+    runtime.block_on(async {
+        let options = sqlx::sqlite::SqliteConnectOptions::new().filename(&database);
+        let pool = sqlx::SqlitePool::connect_with(options)
+            .await
+            .expect("database");
+        let changed = sqlx::query("UPDATE integration_tokens SET expires_at = ? WHERE id = ?")
+            .bind(bridge_core::model::now_ms() - 1_000)
+            .bind(&id)
+            .execute(&pool)
+            .await
+            .expect("update")
+            .rows_affected();
+        assert_eq!(changed, 1);
+        pool.close().await;
+    });
+
+    let daemon = Daemon::start_in(home);
+    let (status, body) = public(&daemon, &secret, "/projects");
+    assert_eq!(
+        (status, body["error"]["code"].as_str()),
+        (401, Some("token_expired")),
+        "{body}"
+    );
+    let owner = daemon.browser_token();
+    let (status, list) = daemon.call("GET", "/api/v1/integration-tokens", Some(&owner), None);
+    assert_eq!(status, 200, "{list}");
+    let listed = list
+        .as_array()
+        .expect("tokens")
+        .iter()
+        .find(|token| token["id"] == id.as_str())
+        .expect("still listed");
+    assert_eq!(listed["state"], "expired");
+}
+
+#[test]
 fn ext05_every_route_refuses_a_token_without_its_scope() {
     let daemon = Daemon::start();
     let owner = daemon.browser_token();
