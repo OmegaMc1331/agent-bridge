@@ -130,6 +130,50 @@ jobs:
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then expected="${GITHUB_REF_NAME#v}"; fi
           bash scripts/smoke-test.sh "$binary" 47432 "$expected" web/dist/index.html
 
+  sdk:
+    name: SDK packages
+    needs: web
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: sdk/typescript/package-lock.json
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-dist
+          path: web/dist
+      - name: Package both SDKs
+        run: |
+          set -euo pipefail
+          version="$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)"
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            test "${GITHUB_REF_NAME#v}" = "$version"
+          fi
+          test "$(node -p 'require("./sdk/typescript/package.json").version')" = "$version"
+          mkdir -p sdk-dist
+          cargo package -p agent-bridge-sdk --locked
+          cp "target/package/agent-bridge-sdk-${version}.crate" sdk-dist/
+          (cd sdk/typescript && npm ci && npm run build && npm pack --pack-destination ../../sdk-dist)
+          ls -l sdk-dist
+          test -f "sdk-dist/agent-bridge-sdk-${version}.tgz"
+      - name: Each package in a project of its own
+        run: |
+          set -euo pipefail
+          cargo build --locked -p agent-bridge
+          export AGENT_BRIDGE_SDK_CRATE="$(ls sdk-dist/agent-bridge-sdk-*.crate)"
+          export AGENT_BRIDGE_SDK_TGZ="$(ls sdk-dist/agent-bridge-sdk-*.tgz)"
+          node examples/sdk-consumers/check.mjs target/debug/agent-bridge
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sdk-packages
+          path: sdk-dist/agent-bridge-sdk-*
+          if-no-files-found: error
+          retention-days: 7
+
   installers:
     name: Installers on ${{ matrix.target }}
     needs: build
@@ -218,7 +262,7 @@ jobs:
 
   publish:
     name: Publish the release
-    needs: [build, intel-mac, installers]
+    needs: [build, intel-mac, installers, sdk]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
@@ -239,6 +283,10 @@ jobs:
           pattern: release-*
           path: dist
           merge-multiple: true
+      - uses: actions/download-artifact@v4
+        with:
+          name: sdk-packages
+          path: dist
       - name: Checksums
         working-directory: dist
         run: |
@@ -303,11 +351,52 @@ jobs:
           gh release download "${GITHUB_REF_NAME}" --repo "${GITHUB_REPOSITORY}" --dir assets
           cd assets
           ls -l
-          test "$(ls agent-bridge-* | wc -l)" -eq 5
+          test "$(ls agent-bridge-v* | wc -l)" -eq 5
+          version="${GITHUB_REF_NAME#v}"
+          test -f "agent-bridge-sdk-${version}.crate"
+          test -f "agent-bridge-sdk-${version}.tgz"
+          test "$(ls agent-bridge-* | wc -l)" -eq 7
           sha256sum -c SHA256SUMS
           for file in agent-bridge-* SHA256SUMS; do
             gh attestation verify "$file" --repo "${GITHUB_REPOSITORY}"
           done
+
+  published-sdk:
+    name: Use the published SDK packages
+    needs: publish
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: sdk/typescript/package-lock.json
+      - name: Download the packages and the Linux archive of the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          mkdir published
+          gh release download "${GITHUB_REF_NAME}" --repo "${GITHUB_REPOSITORY}" --dir published \
+            --pattern SHA256SUMS \
+            --pattern "agent-bridge-sdk-${version}.crate" \
+            --pattern "agent-bridge-sdk-${version}.tgz" \
+            --pattern "agent-bridge-${GITHUB_REF_NAME}-x86_64-unknown-linux-gnu.tar.gz"
+          cd published
+          sha256sum -c SHA256SUMS --ignore-missing
+          tar -xzf "agent-bridge-${GITHUB_REF_NAME}-x86_64-unknown-linux-gnu.tar.gz"
+      - name: Each package in a project of its own, against the published binary
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          (cd sdk/typescript && npm ci)
+          AGENT_BRIDGE_SDK_CRATE="published/agent-bridge-sdk-${version}.crate" \
+            AGENT_BRIDGE_SDK_TGZ="published/agent-bridge-sdk-${version}.tgz" \
+            node examples/sdk-consumers/check.mjs \
+            "published/agent-bridge-${GITHUB_REF_NAME}-x86_64-unknown-linux-gnu/agent-bridge"
 
   published:
     name: Install the published release on ${{ matrix.os }}

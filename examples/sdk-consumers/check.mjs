@@ -4,6 +4,9 @@
 // a real Agent Bridge. Everything happens in a temporary folder.
 //
 //   node examples/sdk-consumers/check.mjs path/to/agent-bridge
+//
+// To check packages already made, such as the ones attached to a release,
+// name them in AGENT_BRIDGE_SDK_CRATE and AGENT_BRIDGE_SDK_TGZ.
 
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -40,13 +43,20 @@ function npm(args, options) {
 }
 
 // The Rust SDK as `cargo package` makes it, unpacked like a downloaded crate.
-const target = process.env.CARGO_TARGET_DIR ? path.resolve(process.env.CARGO_TARGET_DIR) : path.join(root, "target");
-run("cargo", ["package", "-p", "agent-bridge-sdk", "--allow-dirty", "--no-verify", "--locked"], { cwd: root });
-const version = JSON.parse(run("cargo", ["metadata", "--no-deps", "--format-version", "1"], { cwd: root })).packages.find(
-  (item) => item.name === "agent-bridge-sdk",
-).version;
-const crate = path.join(target, "package", `agent-bridge-sdk-${version}.crate`);
-assert.ok(fs.existsSync(crate), `${crate} was not made`);
+let crate;
+if (process.env.AGENT_BRIDGE_SDK_CRATE) {
+  crate = path.resolve(process.env.AGENT_BRIDGE_SDK_CRATE);
+} else {
+  const target = process.env.CARGO_TARGET_DIR ? path.resolve(process.env.CARGO_TARGET_DIR) : path.join(root, "target");
+  run("cargo", ["package", "-p", "agent-bridge-sdk", "--allow-dirty", "--no-verify", "--locked"], { cwd: root });
+  const made = JSON.parse(run("cargo", ["metadata", "--no-deps", "--format-version", "1"], { cwd: root })).packages.find(
+    (item) => item.name === "agent-bridge-sdk",
+  ).version;
+  crate = path.join(target, "package", `agent-bridge-sdk-${made}.crate`);
+}
+assert.ok(fs.existsSync(crate), `${crate} does not exist`);
+const version = /^agent-bridge-sdk-(.+)\.crate$/.exec(path.basename(crate))?.[1];
+assert.ok(version, `${path.basename(crate)} is not named agent-bridge-sdk-<version>.crate`);
 const vendor = path.join(work, "vendor");
 fs.mkdirSync(vendor);
 // The tar of Windows itself: the one Git brings reads C: as a host name.
@@ -69,13 +79,22 @@ const rustConsumer = path.join(work, "rust-target", "debug", `agent-bridge-sdk-c
 
 // The TypeScript SDK as `npm pack` makes it, installed from the tarball.
 const sdk = path.join(root, "sdk", "typescript");
-// npm 10 prints a list, npm 11 and later an object keyed by package name.
-const listed = JSON.parse(npm(["pack", "--json", "--pack-destination", work], { cwd: sdk }));
-const packed = Array.isArray(listed) ? listed[0] : Object.values(listed)[0];
-const tarball = path.join(work, packed.filename);
+let tarball;
+if (process.env.AGENT_BRIDGE_SDK_TGZ) {
+  tarball = path.resolve(process.env.AGENT_BRIDGE_SDK_TGZ);
+} else {
+  // npm 10 prints a list, npm 11 and later an object keyed by package name.
+  const listed = JSON.parse(npm(["pack", "--json", "--pack-destination", work], { cwd: sdk }));
+  tarball = path.join(work, (Array.isArray(listed) ? listed[0] : Object.values(listed)[0]).filename);
+}
+assert.ok(fs.existsSync(tarball), `${tarball} does not exist`);
 const tsProject = path.join(work, "typescript");
 fs.cpSync(path.join(here, "typescript"), tsProject, { recursive: true });
 npm(["install", "--no-audit", "--no-fund", "--ignore-scripts", tarball], { cwd: tsProject });
+const installed = JSON.parse(
+  fs.readFileSync(path.join(tsProject, "node_modules", "@agent-bridge", "sdk", "package.json"), "utf8"),
+);
+assert.equal(installed.version, version, "both SDKs carry the same version");
 // The consumer is type-checked against the declarations the package ships.
 run(process.execPath, [
   path.join(sdk, "node_modules", "typescript", "bin", "tsc"),
@@ -120,7 +139,7 @@ try {
     assert.equal(typeof summary.events, "number");
     assert.equal(summary.ready, true, `${name}: the stream starts with ready`);
     assert.equal(summary.projects, "insufficient_scope", `${name}: a scope it lacks is refused`);
-    const from = name === "rust" ? path.basename(crate) : packed.filename;
+    const from = path.basename(name === "rust" ? crate : tarball);
     console.log(`${name} SDK from ${from} against Agent Bridge ${summary.product_version}: ok`);
   }
 } finally {
