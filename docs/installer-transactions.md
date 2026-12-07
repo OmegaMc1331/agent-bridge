@@ -10,7 +10,7 @@ The install directory is `~/.local/bin` on Linux and macOS and `%LOCALAPPDATA%\A
 |---|---|---|
 | `agent-bridge`, `agent-bridge.exe` | The installed binary. | The uninstaller, only if it reports an Agent Bridge version. |
 | `.agent-bridge-install.lock` | The lock of an installer or uninstaller at work: a directory with an `owner` file on Linux and macOS, a file held open on Windows. | Its owner when it finishes; see [stale locks](#stale-locks). |
-| `.agent-bridge-install.journal` | The record of a binary replacement in progress (see [journal](#the-journal)). | The operation that wrote it once it has finished, or the next installer or uninstaller once it has [recovered](#recovery) it. |
+| `.agent-bridge-install.journal` | The record of a binary replacement in progress (see [the transaction](#the-transaction)). | The operation that wrote it once it has finished, or the next installer or uninstaller once it has [recovered](#recovery) it. |
 | `.agent-bridge-install.journal.tmp` | A journal being written; never read. | The next installer or uninstaller. |
 | `.agent-bridge.new.<pid>`, `agent-bridge.exe.new.<id>` | The new binary, copied next to the old one before it replaces it. | The transaction or its recovery, when the journal names it. |
 | `.agent-bridge.old.<pid>`, `agent-bridge.exe.old.<id>` | The backup of the previous binary. | The transaction once the new binary is validated, or its recovery, when the journal names it. |

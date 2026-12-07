@@ -168,6 +168,7 @@ The `agent-bridge` command reads through this API with the token in the daemon's
 | `notifications list [--unread] [--limit N]` | Notifications |
 | `token create --name N --scope S[,S] [--project ID]... [--expires-in-days D\|--no-expiry]` | Creates a token and prints its secret once |
 | `token list`, `token revoke ID` | Tokens |
+| `token scopes` | The scopes a token can be given, and what each allows |
 | `integrations list`, `integrations inspect ID` | Adapters and registered integrations |
 | `integrations enable ID [--yes]`, `integrations disable ID` | Turns one on (after showing what changes) or off |
 | `integrations add FILE`, `integrations remove ID [--yes]` | Registers an integration from its manifest, or removes it |

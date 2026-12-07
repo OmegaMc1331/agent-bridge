@@ -4,6 +4,41 @@ All notable changes to Agent Bridge are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-07
+
+Extensibility. Programs on your computer can read what Agent Bridge sees through a local, versioned API with tokens you create and limit; agents can tell Agent Bridge what they are doing through adapters you turn on; profiles can be shared as files. Everything stays on the loopback interface, nothing is downloaded, and integrations only observe: no route starts, stops, answers or approves anything. The database moves to schema 5 at the first start, after a backup; updating from v0.4.0 keeps all data. See [docs/integration-api.md](docs/integration-api.md), [docs/agent-integrations.md](docs/agent-integrations.md), the [migration guide](docs/migration-v0.5.0.md) and the [audit](docs/v0.5.0-audit.md).
+
+### Added
+
+- **Integration API** (`/api/integrations/v1`, version 1.0, described by [`api/openapi.yaml`](api/openapi.yaml)): projects, repositories, working trees and their Git status, sessions with their process state, terminal activity and agent state, runs, resource metrics, events by page and as a server-sent event stream that resumes after the last event received and says when it cannot (`resync_required`), and notifications. Separate from the internal API the interface uses, for native programs only: requests a browser sends are refused, whatever the token. Rate, concurrency, subscription and size limits answer `429` or `413` at once. See [docs/integration-api.md](docs/integration-api.md).
+- **Integration tokens** (**Settings → API tokens**, `agent-bridge token`): nine read scopes, optionally limited to some projects, a working tree, a session or a run, with a lifetime of up to a year or none. The secret is shown once and stored as a SHA-256 digest; revoking a token takes effect on its next request and ends its open streams. No scope can create tokens, change settings or turn adapters on. See [docs/api-authentication.md](docs/api-authentication.md) and [docs/api-permissions.md](docs/api-permissions.md).
+- **Adapter protocol** 1.0: an agent reports a closed list of events (connected, turn started, input received, waiting for input, approval requested and resolved, turn completed or failed, disconnected), each with an optional detail from a closed list and never free text, with a credential Agent Bridge gives that run only, in memory, ending with the run. Duplicates and late events never change the state back. See [docs/adapter-protocol.md](docs/adapter-protocol.md) and [docs/developing-an-adapter.md](docs/developing-an-adapter.md), with a complete example adapter in `examples/custom-adapter`.
+- **Built-in adapters**, off by default and turned on per profile after a preview of what changes: Claude Code (qualified with Claude Code 2.1.337), Codex CLI and OpenCode (experimental). They change no file of the agent's own configuration: Agent Bridge adds an option or an environment variable to the sessions it launches, pointing at files in its own data folder, and turning an adapter off removes only those. A hook gives up after about two seconds and always lets the agent continue. See [docs/agent-integrations.md](docs/agent-integrations.md).
+- **Agent state** in the supervision view, the session details and the API: what the agent reported, labelled with the adapter and how long ago, next to the process state and terminal activity it never replaces; *unknown* without an adapter, *stale* after 15 minutes without news.
+- **Four notification rules** on agent events, off by default: an agent asked for approval, is waiting for input, reported a failed turn, reported a completed turn. Notifications never answer or approve anything.
+- **Integration registry** (**Settings → Integrations**, `agent-bridge integrations`): built-in adapters, adapters and integrations registered from a manifest, and their state. A manifest describes; Agent Bridge never runs anything it names. See [docs/integration-security.md](docs/integration-security.md).
+- **Portable profiles** (**Settings → Agents → Export / Import**, `agent-bridge profiles`): a profile as a JSON file, with variables and arguments that look secret or personal left out on export, and an import that shows what the profile runs and creates it unreviewed: it cannot start a session until you review it. See [docs/profile-format.md](docs/profile-format.md).
+- **SDKs** for Rust (`agent-bridge-sdk`) and TypeScript (`@agent-bridge/sdk`, Node.js 20.3 or later), attached to the release as `agent-bridge-sdk-0.5.0.crate` and `agent-bridge-sdk-0.5.0.tgz` with their checksums and provenance attestations. They are not published on crates.io or npm. See [docs/sdk-rust.md](docs/sdk-rust.md) and [docs/sdk-typescript.md](docs/sdk-typescript.md).
+- **Command line**: `agent-bridge projects`, `worktrees`, `sessions`, `events`, `notifications`, `token`, `integrations` and `profiles`, each with `--json` and documented exit codes (0 done, 1 error, 2 usage, 3 Agent Bridge not running, 4 not found, 5 refused or not confirmed), and the `adapter` commands the built-in adapters run. See [the command line](docs/integration-api.md#command-line).
+- Tests for the 35 integration scenarios (EXT-01 to EXT-35, listed in [docs/testing.md](docs/testing.md#integrations)), an end-to-end test of the new views in Chromium and Firefox with an accessibility audit, runtime scenario S-13 (terminals while integrations read, follow and report), a contract check of the API against `api/openapi.yaml`, the SDKs used from separate projects on three systems, and the installer tests updating from v0.4.0.
+
+### Changed
+
+- **Supervision under load** (findings F-01 to F-04 of the [audit](docs/v0.5.0-audit.md#summary-of-findings)): essential events that do not fit in the full journal wait in a bounded, ordered overflow instead of a task each; distinct pending Git reads are bounded in all and per working tree or repository, and a read nobody waits for any more stops; tabs agree on which of them is in view, so a desktop notification appears only when none is; events and the notifications they cause are saved in one transaction.
+- The database moves to schema 5 (integration tokens, the registry, the adapter and review mark of profiles), after a copy named `agent-bridge.db.schema-4.<time>.backup`. Existing profiles are marked reviewed and have no adapter.
+- `GET /api/v1/status` and `agent-bridge status` report integrations: tokens, enabled adapters, active credentials and open subscriptions, as counts.
+- The Runtime qualification workflow compares performance with v0.4.0 and runs S-13; the installer tests update from v0.4.0 and v0.3.0 and check the migration to schema 5; the release workflow builds, checks and attests the SDK packages and runs them against the published binaries.
+
+### Known limitations
+
+- Only the Claude Code adapter is fully qualified, with Claude Code 2.1.337 on Windows 11. Codex CLI and OpenCode adapters are experimental: no real Codex turn was observed through the adapter, and OpenCode was seen starting but sent nothing when stopped with Ctrl+C. There is no Gemini CLI adapter.
+- With the OpenCode adapter, OpenCode installs about 62 MB of packages into the configuration folder Agent Bridge gives it at the first start, and they stay after the adapter is turned off.
+- Real agents were run with their adapters on Windows only; the protocol and the adapter commands are tested on the five targets with a synthetic agent.
+- An adapter credential is visible to every process the agent starts; tokens do not protect against programs running under your own account, which can read the data folder.
+- Event streams deliver at least once; adapter events that cannot be sent are lost.
+- The checks that keep secrets out of exported profiles recognise common forms only.
+- The limitations of v0.4.0 remain, apart from the agent state, which an adapter now reports.
+
 ## [0.4.0] - 2026-12-06
 
 Agent Supervision. See what every session is doing, how much processor time and memory it uses, how each of its runs ended, and what happened while you were away, and be told when an agent exits with an error or prints in a session nobody is watching. Supervision only observes: it never stops, restarts, answers or types into an agent, and never reads what agents print. It works the same for every terminal program, because it relies on the operating system and the terminal, not on the agent. The database moves to schema 4 at the first start, after a backup. See [docs/supervision.md](docs/supervision.md), the [migration guide](docs/migration-v0.4.0.md) and the [audit](docs/v0.4.0-audit.md).
@@ -220,7 +255,8 @@ First release.
 - Documentation: architecture, agent profiles, session lifecycle, terminal protocol and REST API, security, platform support, testing and performance.
 - Test suites: Rust unit and integration tests, web unit tests, Playwright end-to-end tests in Chromium and Firefox, terminal fidelity checks against recordings of real programs, a real-agent check and performance measurements.
 
-[Unreleased]: https://github.com/OmegaMc1331/agent-bridge/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/OmegaMc1331/agent-bridge/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/OmegaMc1331/agent-bridge/releases/tag/v0.5.0
 [0.4.0]: https://github.com/OmegaMc1331/agent-bridge/releases/tag/v0.4.0
 [0.3.0]: https://github.com/OmegaMc1331/agent-bridge/releases/tag/v0.3.0
 [0.2.3]: https://github.com/OmegaMc1331/agent-bridge/releases/tag/v0.2.3

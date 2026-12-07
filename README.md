@@ -18,6 +18,7 @@ Each agent runs exactly as it would in your own terminal: its own process, its o
 - **Your terminal settings.** Theme, font, size, spacing, cursor and how much scrollback Agent Bridge keeps, applied at once to every terminal and window.
 - **Git working trees.** Projects are Git repositories you import from disk or clone. Give each agent its own working tree and branch, created, switched and removed safely from the interface, with the sessions grouped under the working tree they run in. A Git panel shows each working tree's changes and diffs, branches, history and comparisons, and keeps up when an agent edits files. Agent Bridge never commits, merges, pushes, resets or deletes your work. See [Git integration](docs/git-integration.md).
 - **Supervision.** One view shows every session: whether its process runs, when its terminal last printed, its processor and memory use, its runs and how each ended, and the Git changes of its working tree. A timeline records what happened, even with no window open, and notifications (in the page, or on the desktop if you allow them) tell you when an agent exits with an error or prints in a session nobody is watching. Supervision only observes: it never stops, restarts or types into an agent, and never reads what agents print. See [supervision](docs/supervision.md).
+- **Integrations.** Other programs on your computer can read sessions, runs, events and notifications through a local, versioned API ([integration API](docs/integration-api.md)) with tokens you create, limit to some projects and revoke in **Settings → API tokens**; Rust and TypeScript SDKs are attached to each release. Agents can report what they are doing (a turn running, waiting for input, waiting for an approval) through adapters you turn on per profile: Claude Code is supported, Codex and OpenCode are experimental, and no adapter changes the agent's own configuration ([agent integrations](docs/agent-integrations.md)). Profiles can be exported without their secrets and imported for review ([portable profiles](docs/profile-format.md)). Integrations only observe: nothing can approve, answer or start anything through them.
 - **One controller per session.** Any number of windows can watch; one types and sizes the terminal. Taking control is explicit.
 - **Clean stops.** Stopping a session ends the agent and everything it started. After a crash, sessions are marked *interrupted* and are never relaunched behind your back.
 - **Local and locked down.** One small native binary with the interface built in. No account, no cloud service, no telemetry, nothing loaded from the internet. It listens on `localhost` only, needs a sign-in token for every request, and checks Host and Origin headers against DNS rebinding and cross-site requests. See [security](docs/security.md).
@@ -98,9 +99,13 @@ irm https://raw.githubusercontent.com/OmegaMc1331/agent-bridge/main/uninstall.ps
 curl -fsSL https://raw.githubusercontent.com/OmegaMc1331/agent-bridge/main/uninstall.sh | sh   # Linux and macOS
 ```
 
+### Upgrading from v0.4.0
+
+Stop Agent Bridge and run the installation command again. The first start of v0.5.0 makes a full copy of the database (`agent-bridge.db.schema-4.<time>.backup`) and adds the tables of integration tokens and the integration registry; existing profiles are kept, marked reviewed and with no adapter. No adapter is turned on and no agent configuration is touched. See [migration](docs/migration-v0.5.0.md), including how to go back.
+
 ### Upgrading from v0.3.0
 
-Stop Agent Bridge and run the installation command again. The first start of v0.4.0 makes a full copy of the database (`agent-bridge.db.schema-3.<time>.backup`) and adds the supervision tables; nothing existing changes, and the installer itself never touches the database. See [migration](docs/migration-v0.4.0.md), including how to go back.
+Stop Agent Bridge and run the installation command again. The first start makes a full copy of the database (`agent-bridge.db.schema-3.<time>.backup`) and adds the supervision tables, then continues with the upgrade from v0.4.0 above; nothing existing changes, and the installer itself never touches the database. See [migration](docs/migration-v0.4.0.md), including how to go back.
 
 ### Upgrading from v0.2.x
 
@@ -137,18 +142,18 @@ The binaries are not code-signed or notarized: Windows SmartScreen may warn on f
 
 Four agents are configured out of the box. Agent Bridge runs them with no extra arguments, so each one asks for approvals exactly as it does in a terminal.
 
-| Agent | Command | Checked with a real installation |
-|---|---|---|
-| [Codex](https://github.com/openai/codex) | `codex` | Yes (Windows) |
-| [Claude Code](https://github.com/anthropics/claude-code) | `claude` | Yes (Windows) |
-| [OpenCode](https://github.com/sst/opencode) | `opencode` | Yes (Windows) |
-| [Gemini CLI](https://github.com/google-gemini/gemini-cli) | `gemini` | No, it was not installed on the test machine |
+| Agent | Command | Checked with a real installation | Adapter (agent state) |
+|---|---|---|---|
+| [Codex](https://github.com/openai/codex) | `codex` | Yes (Windows) | Experimental |
+| [Claude Code](https://github.com/anthropics/claude-code) | `claude` | Yes (Windows) | Supported, qualified with 2.1.337 on Windows |
+| [OpenCode](https://github.com/sst/opencode) | `opencode` | Yes (Windows) | Experimental |
+| [Gemini CLI](https://github.com/google-gemini/gemini-cli) | `gemini` | No, it was not installed on the test machine | None |
 
 Install and sign in to each agent the usual way first. Settings shows which agents are found on your `PATH`.
 
 ## Custom agent profiles
 
-Any program that runs in a terminal can be added in **Settings → Agents** without touching the code: a name, a command (looked up on `PATH`, or a path), arguments (one per line, passed exactly as written, never through a shell) and environment variables. Several sessions of the same profile can run at once. Agent Bridge never adds arguments of its own, in particular none that skip an agent's approvals. Details in [agent profiles](docs/agent-profiles.md).
+Any program that runs in a terminal can be added in **Settings → Agents** without touching the code: a name, a command (looked up on `PATH`, or a path), arguments (one per line, passed exactly as written, never through a shell) and environment variables. Several sessions of the same profile can run at once. Agent Bridge never adds arguments of its own, in particular none that skip an agent's approvals; an adapter you turn on adds only the one option or variable it documents. Profiles can be exported and imported as files ([portable profiles](docs/profile-format.md)). Details in [agent profiles](docs/agent-profiles.md).
 
 ## Session persistence
 
@@ -195,6 +200,16 @@ needs Rust 1.94+, Node.js 24+ and a C compiler. [CONTRIBUTING.md](CONTRIBUTING.m
 - [Supervision events: catalog, guarantees, API](docs/supervision-events.md)
 - [Resource monitoring: units, process attribution, sampling](docs/resource-monitoring.md)
 - [Notifications: center, rules, desktop notifications](docs/notifications.md)
+- [Integration API: routes, events, limits, command line](docs/integration-api.md)
+- [API authentication: tokens and the owner token](docs/api-authentication.md)
+- [API permissions: scopes and resources](docs/api-permissions.md)
+- [Adapter protocol](docs/adapter-protocol.md)
+- [Developing an adapter](docs/developing-an-adapter.md)
+- [Agent integrations: Claude Code, Codex, OpenCode](docs/agent-integrations.md)
+- [Security of integrations](docs/integration-security.md)
+- [Portable profiles](docs/profile-format.md)
+- [Rust SDK](docs/sdk-rust.md) and [TypeScript SDK](docs/sdk-typescript.md)
+- [Migrating from v0.4.0](docs/migration-v0.5.0.md)
 - [Migrating from v0.3.0](docs/migration-v0.4.0.md)
 - [Migrating from v0.2.x](docs/migration-v0.3.0.md)
 - [Migrating from v0.1.0](docs/migration-v0.2.0.md)
@@ -226,7 +241,8 @@ needs Rust 1.94+, Node.js 24+ and a C compiler. [CONTRIBUTING.md](CONTRIBUTING.m
 - On Windows, a working tree destination longer than about 260 characters fails in Git unless long paths are enabled in Windows and in Git; Agent Bridge does not enable them, and nothing is left behind ([details](docs/platform-support.md#git)).
 - On Windows, Git reads made without pause slow a terminal that prints heavily: 2.4 to 3.4 times as long in the qualification, against 4.9 to 9.2 times with v0.3.0 ([audit L-06](docs/v0.4.0-audit.md#known-limitations)).
 - A bare repository cannot be a project. SHA-256 repositories, cone-mode sparse checkouts, `extensions.worktreeConfig`, partial clones and Git LFS are qualified; Git filters other than LFS, non-cone sparse checkouts and repositories in WSL opened from Windows are not tested ([Git configurations](docs/git-integration.md#git-configurations)).
-- Supervision cannot tell what an agent is doing: no agent reports its state to Agent Bridge, so it is shown as *unknown*, and *no output* only means the terminal printed nothing, not that the agent is stuck or waiting ([details](docs/supervision.md#agent-integrations)).
+- An agent's own state is known only through an adapter you turned on, and only as reliably as the agent reports it: Claude Code is qualified, Codex and OpenCode are experimental, Gemini CLI has none. Without one it is *unknown*, and *no output* only means the terminal printed nothing, not that the agent is stuck or waiting ([details](docs/agent-integrations.md)).
+- Integration tokens limit what a program can do through the API; they do not protect you from programs running under your own account, which can read Agent Bridge's data folder ([integration security](docs/integration-security.md#what-is-not-protected)). The SDKs are release files, not packages on crates.io or npm.
 - Resource figures cover the processes a session started on this computer; a helper that leaves the session's job (Windows), session (Linux) or process group (macOS) is not counted, and memory shared between processes is counted in each ([details](docs/resource-monitoring.md)).
 - Desktop notifications need the browser's permission and an open Agent Bridge page; without one, notifications wait in the notification center.
 - Sessions do not survive the daemon: after a crash or a reboot they are *interrupted* and must be restarted by hand.

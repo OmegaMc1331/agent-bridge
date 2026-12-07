@@ -28,6 +28,8 @@ Install each agent with its own installer, and sign in with it once in a regular
 | Command | A program name looked up on `PATH`, or a path to a program. At most 1,024 characters, no control characters. |
 | Arguments | One per line in the editor, passed to the program exactly as written, without a shell. At most 64 arguments of 4,096 characters, no line breaks or NUL characters. |
 | Environment variables | Added on top of your environment. Names are letters, digits and `_`, not starting with a digit. At most 64 variables, values up to 8,192 characters. |
+| Adapter | Optional: the [adapter](agent-integrations.md) that reports the agent's state for this profile's sessions, if it is turned on. None by default. |
+| Reviewed | Profiles you create are reviewed. An [imported](profile-format.md) profile is not, and cannot start a session until you review it. |
 
 Environment variables in a profile are stored in plain text in the local database. Keep API keys and tokens out of them: agents read their own credentials from their own configuration, and anything set in the shell you start Agent Bridge from is inherited anyway.
 
@@ -62,7 +64,7 @@ When a session starts, the profile is copied into the session's launch configura
 - in the project directory;
 - with your environment, plus the profile's variables, plus `TERM=xterm-256color`, `COLORTERM=truecolor`, `TERM_PROGRAM=AgentBridge`, `TERM_PROGRAM_VERSION` and `AGENT_BRIDGE_SESSION_ID`;
 - without the variables that describe the terminal Agent Bridge was started from (`TMUX`, `VSCODE_*`, `WT_SESSION`, `ITERM_*`, `COLUMNS`, `LINES`, …), unless the profile sets them;
-- with **exactly the profile's arguments**. Agent Bridge never adds arguments, in particular none that skip approvals or sandboxes. If you want an agent to run with different permissions, write those arguments in the profile yourself, knowing what they do.
+- with **exactly the profile's arguments**. Agent Bridge never adds arguments, in particular none that skip approvals or sandboxes. If you want an agent to run with different permissions, write those arguments in the profile yourself, knowing what they do. The only exception is an [adapter](agent-integrations.md) you turned on for the profile, which adds the one option or variable it documents and the run's adapter credential (`AGENT_BRIDGE_URL`, `AGENT_BRIDGE_ADAPTER`, `AGENT_BRIDGE_ADAPTER_TOKEN`, `AGENT_BRIDGE_SESSION_ID`, `AGENT_BRIDGE_EXECUTION_ID`).
 
 ## Custom profiles
 
@@ -80,8 +82,9 @@ Some examples:
 | Method and path | Body or result |
 |---|---|
 | `GET /api/v1/agents` | Profiles, each with `availability`. |
-| `POST /api/v1/agents` | `{"name", "command", "args"?, "env"?, "id"?}` |
+| `POST /api/v1/agents` | `{"name", "command", "args"?, "env"?, "adapter"?, "id"?}` |
 | `GET, PUT, DELETE /api/v1/agents/{id}` | `PUT` takes the same body as `POST` (without `id`). |
 | `POST /api/v1/agents/validate` | `{"command", "env"?}`: check a command before saving. |
 | `POST /api/v1/agents/{id}/validate` | Check a saved profile again (for example after installing the agent). |
 | `GET /api/v1/agents/presets` | The built-in profiles. |
+| `GET /api/v1/agents/{id}/export`, `POST /api/v1/agents/import/preview`, `POST /api/v1/agents/import`, `POST /api/v1/agents/{id}/verify` | [Portable profiles](profile-format.md#api). |

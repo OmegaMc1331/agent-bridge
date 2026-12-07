@@ -72,7 +72,7 @@ On a page opened at `http://[::1]:<port>`, WebSocket access relies on CSP Level 
 ## Agents and their credentials
 
 - Agent Bridge **never asks for, stores or forwards API keys**, Git tokens or other credentials. Agents keep using their own login state, exactly as in a terminal.
-- It **never adds arguments** to an agent's command line, in particular none that skip permission prompts or approvals. Each agent asks for confirmation exactly as it would in a terminal, and you answer it yourself.
+- It **never adds arguments** to an agent's command line, in particular none that skip permission prompts or approvals. Each agent asks for confirmation exactly as it would in a terminal, and you answer it yourself. The one exception, since v0.5.0, is an [adapter](agent-integrations.md) you turned on for the profile: it adds the single option or variable it documents (`--settings` for Claude Code and `OPENCODE_CONFIG_DIR` for OpenCode, pointing at files in Agent Bridge's data folder; `-c notify=…` for Codex, pointing at the `agent-bridge` command), plus the run's adapter credential in the environment. None of them changes what the agent may do. See [integration-security.md](integration-security.md).
 - Agents inherit your environment, as they would in a terminal. That environment is **not stored**: a session's launch snapshot holds only the overrides written in its profile. Tests check that a secret placed in the daemon's environment appears in no file of the data directory.
 - Profile environment overrides *are* stored, in plain text, in the local database. Since v0.2.0 their **values are write-only in the API**: profile and session listings, events and the `Debug` output used in logs carry the names only, and the values are returned by a single endpoint (`GET /api/v1/agents/{id}/environment`) that the profile editor calls when you choose *Show values*. The editor shows values as password fields. This keeps values off the screen and out of responses that do not need them; it is **not encryption**, and anyone who can read the data directory can read them. The editor says so and asks you to keep API keys and tokens out of profiles: agents read their own credentials. Agent Bridge does not implement its own encryption for them.
 - The editor marks an override that replaces a variable the daemon already has in its environment, so that an override does not hide an inherited value by accident.
@@ -133,6 +133,16 @@ Supervision ([supervision.md](supervision.md)) observes sessions from the outsid
 - **Bounded.** The event queue, the batch size, page sizes, the export, the number of rules, the in-memory histories and the stored history are all bounded, and old history is removed by age and count ([supervision-events.md](supervision-events.md#guarantees)), so a noisy session cannot fill the disk or the daemon's memory.
 - **Process reading** uses the operating system's process table or the session's job object, limited to the session's own process tree; it never opens another process's memory, command line or environment.
 - **No outside service.** Supervision sends nothing anywhere: no telemetry, no AI service, no remote notification service.
+
+## Integrations (v0.5.0)
+
+- **A separate API for programs.** `/api/integrations/v1` takes integration tokens, adapter credentials and the command line's owner token, never a browser session; requests a browser sends (`Origin` or `Sec-Fetch-*` headers) are refused whatever the token, and the `Host` checks above apply. Integration tokens cannot use the internal API.
+- **Tokens** are 256-bit secrets from the operating system, stored as SHA-256 digests, compared in constant time, shown once, limited to read scopes and optionally to some projects, a working tree, a session or a run, and revocable at once. No scope manages tokens, settings, adapters, integrations or profiles.
+- **Adapter credentials** exist in memory only, for one adapter, session and run, and end with the run, the adapter or the daemon. They can only report events from a closed list with no free text.
+- **Nothing is run from data.** Manifests describe and cannot name a program; imported profiles cannot start a session until reviewed; no plugin, library or download is loaded.
+- **No outside service.** Integrations add no telemetry, remote service or network listener.
+
+The full threat model of integrations, and what it does not protect, is in [integration-security.md](integration-security.md).
 
 ## Directory browsing
 
