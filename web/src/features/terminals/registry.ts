@@ -203,6 +203,10 @@ export class TerminalHandle {
     this.connection?.reconnect();
   }
 
+  retryNow(): void {
+    this.connection?.retryNow();
+  }
+
   apply(terminal: TerminalPreferences): void {
     const term = this.term;
     if (!term) return;
@@ -335,6 +339,10 @@ class Registry {
 
   applyPreferences(terminal: TerminalPreferences): void {
     for (const handle of this.handles.values()) handle.apply(terminal);
+  }
+
+  retryWaiting(): void {
+    for (const handle of this.handles.values()) handle.retryNow();
   }
 
   get size(): number {

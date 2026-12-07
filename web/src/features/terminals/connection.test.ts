@@ -1,12 +1,21 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { setAuthToken } from "../../api/client";
-import { type ConnectionState, HIDE_REPORT_DELAY, type TerminalSink, TerminalConnection } from "./connection";
+import {
+  ATTACH_TIMEOUT,
+  type ConnectionState,
+  HIDE_REPORT_DELAY,
+  OPEN_TIMEOUT,
+  SYNC_TIMEOUT,
+  type TerminalSink,
+  TerminalConnection,
+} from "./connection";
 
 class FakeSocket {
   static created: FakeSocket[] = [];
   readyState = 0;
   sent: (string | Uint8Array)[] = [];
+  onopen: (() => void) | null = null;
   onmessage: ((event: { data: unknown }) => void) | null = null;
   onclose: (() => void) | null = null;
   readonly path: string;
@@ -30,6 +39,7 @@ class FakeSocket {
 
   open() {
     this.readyState = 1;
+    this.onopen?.();
   }
 
   message(value: object) {
@@ -95,6 +105,10 @@ function frame(type: 1 | 2, position: number, value: string, cols = 80, rows = 2
   }
   new Uint8Array(buffer, header).set(body);
   return buffer;
+}
+
+function live(): FakeSocket[] {
+  return FakeSocket.created.filter((socket) => socket.readyState < 3);
 }
 
 function setup(options: { maxBacklog?: number } = {}) {
@@ -227,6 +241,8 @@ describe("TerminalConnection", () => {
     expect(socket.texts()).toEqual([{ type: "resync" }]);
     expect(connection.diagnostics()).toEqual({
       connects: 1,
+      timeouts: 0,
+      stage: "synchronized",
       frames: 8,
       bytes: 73,
       snapshots: 2,
@@ -315,5 +331,223 @@ describe("TerminalConnection", () => {
     connection.dispose();
     expect(socket.readyState).toBe(3);
     expect(FakeSocket.created).toHaveLength(1);
+  });
+});
+
+describe("TerminalConnection attempts", () => {
+  function start() {
+    vi.useFakeTimers();
+    const sink = new FakeSink();
+    const connection = new TerminalConnection("session-1", sink, () => undefined, {
+      socketFactory: (path, token) => new FakeSocket(path, token) as unknown as WebSocket,
+    });
+    connection.start();
+    return { sink, connection };
+  }
+
+  function latest(): FakeSocket {
+    const socket = FakeSocket.created.at(-1);
+    if (!socket) throw new Error("no socket");
+    return socket;
+  }
+
+  it("gives up on a connection that never opens and tries again", () => {
+    const { connection } = start();
+    vi.advanceTimersByTime(OPEN_TIMEOUT - 1);
+    expect(latest().readyState).toBe(0);
+    vi.advanceTimersByTime(1);
+    expect(FakeSocket.created[0]?.readyState).toBe(3);
+    expect(connection.snapshot.phase).toBe("reconnecting");
+    expect(connection.diagnostics()).toMatchObject({ timeouts: 1, stage: null });
+    vi.advanceTimersByTime(250);
+    expect(FakeSocket.created).toHaveLength(2);
+    expect(connection.diagnostics().stage).toBe("opening");
+  });
+
+  it("gives up on a connection that opens but is never attached", () => {
+    const { connection } = start();
+    latest().open();
+    expect(connection.diagnostics().stage).toBe("attaching");
+    vi.advanceTimersByTime(ATTACH_TIMEOUT);
+    expect(FakeSocket.created[0]?.readyState).toBe(3);
+    expect(connection.snapshot.phase).toBe("reconnecting");
+    vi.advanceTimersByTime(250);
+    expect(FakeSocket.created).toHaveLength(2);
+  });
+
+  it("gives up on an attached connection whose first screen never arrives", () => {
+    const { connection } = start();
+    latest().open();
+    latest().message({
+      type: "attached",
+      client_id: 1,
+      controller: true,
+      status: "running",
+      pid: 1,
+      cols: 80,
+      rows: 24,
+    });
+    expect(connection.diagnostics().stage).toBe("synchronizing");
+    vi.advanceTimersByTime(SYNC_TIMEOUT - 1);
+    expect(connection.snapshot.phase).toBe("live");
+    vi.advanceTimersByTime(1);
+    expect(connection.snapshot).toMatchObject({ phase: "reconnecting", controller: false });
+    vi.advanceTimersByTime(250);
+    const second = latest();
+    second.open();
+    attach(second, true);
+    expect(connection.diagnostics()).toMatchObject({ stage: "synchronized", timeouts: 1 });
+    vi.advanceTimersByTime(60_000);
+    expect(live()).toEqual([second]);
+    expect(connection.snapshot.phase).toBe("live");
+  });
+
+  it("ignores everything an attempt it replaced does later", () => {
+    const { sink, connection } = start();
+    const old = latest();
+    const late = { open: old.onopen, message: old.onmessage, close: old.onclose };
+    vi.advanceTimersByTime(OPEN_TIMEOUT + 250);
+    const current = latest();
+    expect(current).not.toBe(old);
+    expect(old.onmessage).toBeNull();
+    current.open();
+    attach(current, false, "current");
+    const json = (value: object) => ({ data: JSON.stringify(value) });
+    late.open?.();
+    late.message?.(
+      json({
+        type: "attached",
+        client_id: 9,
+        controller: true,
+        status: "running",
+        pid: 1,
+        cols: 10,
+        rows: 5,
+      }),
+    );
+    late.message?.({ data: frame(2, 0, "stale", 10, 5) });
+    late.message?.(json({ type: "exit", status: "exited", exit_code: 1, exit_signal: null }));
+    late.close?.();
+    sink.flush();
+    expect(sink.log).toEqual(["reset", "resize 100x30", "write current"]);
+    expect(connection.snapshot).toMatchObject({ phase: "live", controller: false, cols: 100 });
+    expect(connection.sendInput("x")).toBe(false);
+    expect(old.sent).toEqual([]);
+    expect(live()).toEqual([current]);
+  });
+
+  it("restarting the daemon during an attempt ends in the session's real state", () => {
+    const { sink, connection } = start();
+    const first = latest();
+    first.open();
+    attach(first, true, "before");
+    first.close();
+    vi.advanceTimersByTime(250);
+    latest().close();
+    vi.advanceTimersByTime(500);
+    const third = latest();
+    third.open();
+    third.message({
+      type: "attached",
+      client_id: null,
+      controller: false,
+      status: "interrupted",
+      pid: null,
+      cols: 100,
+      rows: 30,
+    });
+    third.frame(frame(2, 9, "saved", 100, 30));
+    third.message({ type: "exit", status: "interrupted", exit_code: null, exit_signal: null });
+    third.close();
+    vi.advanceTimersByTime(60_000);
+    sink.flush();
+    expect(FakeSocket.created).toHaveLength(3);
+    expect(connection.snapshot).toMatchObject({ phase: "ended", status: "interrupted", controller: false });
+    expect(sink.log.at(-1)).toBe("write saved");
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("starts a fresh attempt when the page reaches the daemon again", () => {
+    const { connection } = start();
+    const first = latest();
+    first.open();
+    attach(first, true);
+    connection.retryNow();
+    expect(FakeSocket.created).toHaveLength(1);
+    first.close();
+    vi.advanceTimersByTime(250);
+    const stuck = latest();
+    connection.retryNow();
+    expect(stuck.readyState).toBe(3);
+    expect(FakeSocket.created).toHaveLength(3);
+    expect(live()).toEqual([latest()]);
+  });
+
+  it("waits for a token instead of stopping", () => {
+    setAuthToken(null);
+    const { connection } = start();
+    expect(FakeSocket.created).toHaveLength(0);
+    expect(connection.snapshot.phase).toBe("reconnecting");
+    setAuthToken("secret-token");
+    vi.advanceTimersByTime(250);
+    expect(FakeSocket.created).toHaveLength(1);
+  });
+
+  it("leaves no socket or timer behind when the view closes while reconnecting", () => {
+    const { connection } = start();
+    latest().open();
+    latest().close();
+    vi.advanceTimersByTime(250);
+    connection.dispose();
+    expect(live()).toEqual([]);
+    expect(vi.getTimerCount()).toBe(0);
+    vi.advanceTimersByTime(60_000);
+    expect(FakeSocket.created).toHaveLength(2);
+  });
+
+  it("keeps one socket and bounded delays over a hundred failed reconnections", () => {
+    const { connection } = start();
+    const faults = ["never opens", "never attached", "no first screen", "closed", "refused"] as const;
+    let previous = FakeSocket.created.length;
+    let longest = 0;
+    for (let cycle = 0; cycle < 100; cycle += 1) {
+      const socket = latest();
+      const fault = faults[cycle % faults.length];
+      if (fault === "never attached") socket.open();
+      if (fault === "no first screen") {
+        socket.open();
+        socket.message({
+          type: "attached",
+          client_id: 1,
+          controller: true,
+          status: "running",
+          pid: 1,
+          cols: 80,
+          rows: 24,
+        });
+      }
+      if (fault === "closed") {
+        socket.open();
+        socket.close();
+      }
+      if (fault === "refused") socket.close();
+      let waited = 0;
+      while (FakeSocket.created.length === previous) {
+        vi.advanceTimersByTime(50);
+        waited += 50;
+        expect(live().length).toBeLessThanOrEqual(1);
+        expect(vi.getTimerCount()).toBeLessThanOrEqual(2);
+        expect(waited).toBeLessThanOrEqual(SYNC_TIMEOUT + 5000);
+      }
+      longest = Math.max(longest, waited);
+      previous = FakeSocket.created.length;
+    }
+    const last = latest();
+    last.open();
+    attach(last, true);
+    expect(connection.snapshot.phase).toBe("live");
+    expect(live()).toEqual([last]);
+    expect(connection.diagnostics().connects).toBe(101);
+    expect(longest).toBeLessThanOrEqual(SYNC_TIMEOUT + 5000);
   });
 });

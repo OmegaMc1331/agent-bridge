@@ -20,6 +20,8 @@ export interface TerminalSink {
 
 export type ConnectionPhase = "connecting" | "live" | "reconnecting" | "ended";
 
+export type AttemptStage = "opening" | "attaching" | "synchronizing" | "synchronized";
+
 export interface ConnectionState {
   phase: ConnectionPhase;
   controller: boolean;
@@ -33,6 +35,8 @@ export interface ConnectionState {
 
 export interface ConnectionDiagnostics {
   connects: number;
+  timeouts: number;
+  stage: AttemptStage | null;
   frames: number;
   bytes: number;
   snapshots: number;
@@ -58,6 +62,9 @@ interface QueuedWrite {
 const EMPTY = new Uint8Array(0);
 const DEFAULT_BACKLOG = 4 * 1024 * 1024;
 export const HIDE_REPORT_DELAY = 300;
+export const OPEN_TIMEOUT = 5000;
+export const ATTACH_TIMEOUT = 5000;
+export const SYNC_TIMEOUT = 10_000;
 const encoder = new TextEncoder();
 
 export class TerminalConnection {
@@ -69,6 +76,8 @@ export class TerminalConnection {
   private readonly sequencer = new OutputSequencer();
   private socket: WebSocket | null = null;
   private timer: ReturnType<typeof setTimeout> | null = null;
+  private deadline: ReturnType<typeof setTimeout> | null = null;
+  private stage: AttemptStage | null = null;
   private attempt = 0;
   private disposed = false;
   private backlog = 0;
@@ -83,6 +92,7 @@ export class TerminalConnection {
   private state: ConnectionState;
   private readonly counters = {
     connects: 0,
+    timeouts: 0,
     frames: 0,
     bytes: 0,
     snapshots: 0,
@@ -120,7 +130,7 @@ export class TerminalConnection {
   }
 
   diagnostics(): ConnectionDiagnostics {
-    return { ...this.counters, offset: this.sequencer.expected, backlog: this.backlog };
+    return { ...this.counters, stage: this.stage, offset: this.sequencer.expected, backlog: this.backlog };
   }
 
   start(): void {
@@ -130,23 +140,27 @@ export class TerminalConnection {
 
   dispose(): void {
     this.disposed = true;
-    if (this.timer) clearTimeout(this.timer);
-    this.timer = null;
+    this.cancelRetry();
     this.cancelHideReport();
-    const socket = this.socket;
-    this.socket = null;
-    if (socket && socket.readyState <= WebSocket.OPEN) socket.close(1000);
+    this.abandon();
   }
 
   reconnect(): void {
     if (this.disposed) return;
-    if (this.timer) clearTimeout(this.timer);
-    this.timer = null;
-    const socket = this.socket;
-    this.socket = null;
-    if (socket && socket.readyState <= WebSocket.OPEN) socket.close(1000);
+    this.cancelRetry();
+    this.abandon();
     this.attempt = 0;
     this.update({ phase: "connecting", exit: null, notice: null });
+    this.connect();
+  }
+
+  /** Starts a fresh attempt at once when the view is still waiting to be reconnected, for when the page
+   * has just reached the daemon again. */
+  retryNow(): void {
+    if (this.disposed || this.state.phase !== "reconnecting") return;
+    this.cancelRetry();
+    this.abandon();
+    this.attempt = 0;
     this.connect();
   }
 
@@ -217,8 +231,13 @@ export class TerminalConnection {
   }
 
   private connect(): void {
+    if (this.disposed) return;
+    this.abandon();
     const token = authToken();
-    if (this.disposed || !token) return;
+    if (!token) {
+      this.scheduleRetry();
+      return;
+    }
     const socket = this.socketFactory(`/ws/v1/sessions/${encodeURIComponent(this.sessionId)}`, token);
     this.socket = socket;
     this.counters.connects += 1;
@@ -227,6 +246,12 @@ export class TerminalConnection {
     this.resyncRequested = false;
     this.requestedSize = null;
     this.reportedVisible = null;
+    this.enter("opening", OPEN_TIMEOUT);
+    // Every handler first checks that its socket is still the current one, so a replaced attempt can neither
+    // change the view nor send anything.
+    socket.onopen = () => {
+      if (this.socket === socket) this.enter("attaching", ATTACH_TIMEOUT);
+    };
     socket.onmessage = (event) => {
       if (this.socket !== socket) return;
       if (typeof event.data === "string") this.handleMessage(event.data);
@@ -234,16 +259,55 @@ export class TerminalConnection {
     };
     socket.onclose = () => {
       if (this.socket !== socket) return;
-      this.socket = null;
-      if (this.disposed) return;
-      if (this.state.phase === "ended") return;
-      this.update({ phase: "reconnecting", controller: false });
-      const delay = backoff(this.attempt++);
-      this.timer = setTimeout(() => {
-        this.timer = null;
-        this.connect();
-      }, delay);
+      this.abandon();
+      this.scheduleRetry();
     };
+  }
+
+  private enter(stage: AttemptStage, timeout?: number): void {
+    this.clearDeadline();
+    this.stage = stage;
+    if (timeout === undefined) return;
+    const socket = this.socket;
+    this.deadline = setTimeout(() => {
+      this.deadline = null;
+      if (!socket || this.socket !== socket) return;
+      this.counters.timeouts += 1;
+      this.abandon();
+      this.scheduleRetry();
+    }, timeout);
+  }
+
+  private clearDeadline(): void {
+    if (this.deadline) clearTimeout(this.deadline);
+    this.deadline = null;
+  }
+
+  private cancelRetry(): void {
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = null;
+  }
+
+  private abandon(): void {
+    this.clearDeadline();
+    this.stage = null;
+    const socket = this.socket;
+    this.socket = null;
+    if (!socket) return;
+    socket.onopen = null;
+    socket.onmessage = null;
+    socket.onclose = null;
+    if (socket.readyState <= WebSocket.OPEN) socket.close(1000);
+  }
+
+  private scheduleRetry(): void {
+    if (this.disposed || this.state.phase === "ended") return;
+    this.cancelRetry();
+    this.update({ phase: "reconnecting", controller: false });
+    this.timer = setTimeout(() => {
+      this.timer = null;
+      this.connect();
+    }, backoff(this.attempt++));
   }
 
   private handleMessage(text: string): void {
@@ -251,7 +315,7 @@ export class TerminalConnection {
     if (!message) return;
     switch (message.type) {
       case "attached":
-        this.attempt = 0;
+        this.enter("synchronizing", SYNC_TIMEOUT);
         this.reportedVisible = null;
         if (!this.hideTimer) this.reportVisibility(true);
         this.update({
@@ -281,6 +345,7 @@ export class TerminalConnection {
         this.update({ status: message.status });
         break;
       case "exit":
+        this.synchronized();
         this.update({
           phase: "ended",
           controller: false,
@@ -309,6 +374,7 @@ export class TerminalConnection {
     this.counters.lastFrameAt = performance.now();
     if (frame.kind === "snapshot") {
       this.counters.snapshots += 1;
+      if (this.stage === "synchronizing") this.synchronized();
       this.sequencer.restart(frame.sequence);
       this.skipping = false;
       this.resyncRequested = false;
@@ -336,6 +402,11 @@ export class TerminalConnection {
     } else if (accepted.kind === "gap") {
       this.skipAhead();
     }
+  }
+
+  private synchronized(): void {
+    this.attempt = 0;
+    this.enter("synchronized");
   }
 
   private skipAhead(): void {

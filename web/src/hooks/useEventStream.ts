@@ -4,6 +4,7 @@ import { EventStream } from "../api/events";
 import { useApp } from "../stores/app";
 import { handleGitEvent, refreshVisible } from "../stores/git";
 import { useIntegrations } from "../stores/integrations";
+import { registry } from "../features/terminals/registry";
 import {
   handleSupervisionEvent,
   startSupervision,
@@ -40,6 +41,7 @@ export function useEventStream(enabled: boolean): void {
         if (opened) {
           resync();
           supervisionReconnected();
+          registry.retryWaiting();
         } else {
           startSupervision();
         }
