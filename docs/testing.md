@@ -15,6 +15,7 @@ Every test in this repository runs real code against real processes: real pseudo
 | Runtime qualification | terminal scenarios S-01 to S-13 from 1,000 to 1,000,000 lines (S-11 reads Git, S-12 reads supervision and S-13 runs integrations during heavy output), session cycles, repeated activity, reload and resize tests | `node scripts/runtime-qualification.mjs` and the Runtime qualification workflow, on demand ([details](runtime-qualification.md)) |
 | Git qualification | paths with spaces, accents, CJK and decomposed Unicode, long paths, letter case, links and junctions, read-only folders, 1,000 branches with 20 working trees and 10 sessions, timings on a 50,000-file, 10,300-commit repository, and SHA-256, sparse, per-worktree configuration, partial clone and Git LFS repositories | `node scripts/git-qualification.mjs` and the Git job of the Runtime qualification workflow on the five targets ([details](#git-integration)) |
 | Performance | latency, throughput, memory, CPU, reconnection, snapshots, slow clients, clean-up | `node scripts/measure.mjs`, on demand, and against the previous release in the Runtime qualification workflow |
+| Integration performance | integration API latency and throughput, subscriptions, revocation, adapter events, hook command | `node scripts/integration-measure.mjs`, on demand, and against the previous release in the Runtime qualification workflow |
 | Workspace performance | tab switches, layout changes, group cycles, reload, frontend memory, scrollback cost | `node scripts/workspace-measure.mjs`, on demand |
 
 ## Running everything
@@ -407,6 +408,18 @@ Two scripts measure release builds with a temporary data directory, using the te
 - **restoration**: a client attached after a fifth of a 100,000-line burst, time until it shows the end, five times;
 - **churn**: 50 cycles of create, attach, stop and delete, with memory before and after and any processes left behind;
 - **shutdown**: `agent-bridge stop` with 10 running sessions.
+
+`scripts/integration-measure.mjs` measures what v0.5.0 adds, with 10 idle fixture sessions running:
+
+- **idle**: resident memory of the daemon with the sessions running;
+- **internal reads**: latency of `GET /api/v1/sessions` with a browser session's token (200 samples, 40 a second), measured for any version, so the previous release gives the baseline;
+- **integration reads** (when the daemon has the integration API): `/info`, `/sessions` with a token for all projects, with a token limited to one project and with the owner token, and `/events?limit=100`, 200 samples each at the same pace;
+- **20 clients** reading `/sessions` as fast as they can for 10 seconds: requests answered, refused (`429`), latency, and the daemon's CPU and memory;
+- **100 subscriptions** to the event stream: memory per subscription;
+- **revocation**: 10 streams of one token, time until each receives `token_revoked`;
+- **adapter events**, sent from inside a session with its run's credential: 200 accepted (about 16 a second) and 100 duplicates, with their latency; then the hook command `agent-bridge adapter hook claude-code` run 20 times with a credential it refuses, 10 times with nothing listening and 3 times against a listener that never answers, with its duration and exit code.
+
+It records timings, counts and memory only, never the bodies of what it reads.
 
 With `--git-load`, `scripts/git-load.mjs` runs beside the measurements as an agent working in the sessions' repository would: it adds 2,000 files, then every 250 ms edits one, runs `git status`, and every fourth step commits. When the daemon has a Git API, it also follows Git events and reads the working tree status as the Git panel does (on each event, at start and every 30 seconds). The summary of what it did is recorded as `gitLoad`.
 
