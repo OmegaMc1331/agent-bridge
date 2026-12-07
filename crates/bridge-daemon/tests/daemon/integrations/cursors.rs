@@ -202,6 +202,38 @@ fn hard20_a_scoped_token_pages_with_ids_and_learns_nothing_of_other_projects() {
     }
     replayed.reverse();
     assert_eq!(replayed, newest_first[..newest_first.len() - 1]);
+    drop(stream);
+
+    // A stream started from now says where to resume, so that a client that
+    // receives nothing before it reconnects misses nothing either.
+    let stream =
+        open_stream_with(&daemon, &token, "", &[V1_1]).unwrap_or_else(|raw| panic!("{}", raw.body));
+    let ready = stream.next("ready", WAIT).expect("ready");
+    let ready: Value = serde_json::from_str(&ready.data).expect("JSON");
+    assert_eq!(ready["after_id"], newest_first[0].as_str());
+    drop(stream);
+    let owner = daemon.browser_token();
+    start_crashing(&daemon, &owner, &mine);
+    let missed = until("the events of a run started meanwhile", WAIT, || {
+        let events = owner_events(&daemon, &mine);
+        (events.len() >= newest_first.len() + 2).then_some(events)
+    });
+    let missed = ids(&missed[..missed.len() - newest_first.len()]);
+    let stream = open_stream_with(
+        &daemon,
+        &token,
+        "",
+        &[V1_1, ("Last-Event-ID", &newest_first[0])],
+    )
+    .unwrap_or_else(|raw| panic!("{}", raw.body));
+    stream.next("ready", WAIT).expect("ready");
+    let mut resumed = Vec::new();
+    while resumed.len() < missed.len() {
+        let frame = stream.next("supervision_event", WAIT).expect("an event");
+        resumed.push(frame.id.expect("an id"));
+    }
+    resumed.reverse();
+    assert_eq!(resumed, missed);
 }
 
 fn code(answer: &(u16, Value)) -> (u16, Option<&str>) {
@@ -335,7 +367,11 @@ fn hard21_cursors_a_token_cannot_use_are_refused() {
         assert_eq!(resync, json!({"reason": "cursor_unknown"}));
         let ready = stream.next("ready", WAIT).expect("ready");
         let ready: Value = serde_json::from_str(&ready.data).expect("JSON");
-        assert_eq!(ready, json!({"after_id": null}));
+        assert_eq!(
+            ready,
+            json!({"after_id": owner_events(&daemon, &mine)[0]["id"]}),
+            "the stream follows from the newest event within reach"
+        );
     }
     for (query, headers) in [
         ("?after=1", vec![V1_1]),

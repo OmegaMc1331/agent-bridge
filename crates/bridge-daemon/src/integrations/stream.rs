@@ -361,6 +361,25 @@ impl Follow {
         }
     }
 
+    /// The id of the newest event within reach up to `sequence`: where a
+    /// client that has received nothing yet resumes from.
+    async fn newest_until(&self, sequence: i64) -> Result<Option<Uuid>, End> {
+        if !self.allowed {
+            return Ok(None);
+        }
+        let mut query = self.filter.clone();
+        query.after = None;
+        query.before = Some(sequence + 1);
+        query.limit = 1;
+        let newest = self
+            .app
+            .database
+            .list_events(&query)
+            .await
+            .map_err(|error| Self::read_failed(&error))?;
+        Ok(newest.first().map(|event| event.id))
+    }
+
     async fn resync(&mut self, reason: &str, oldest: Option<i64>, latest: i64) -> Result<(), End> {
         let data = match self.version {
             Contract::V1_0 => json!({ "reason": reason, "oldest": oldest, "latest": latest }),
@@ -415,7 +434,7 @@ impl Follow {
         let ready = match (self.version, start) {
             (Contract::V1_0, _) => json!({ "after": self.cursor }),
             (Contract::V1_1, Start::Event(id)) if resumed.is_some() => json!({ "after_id": id }),
-            (Contract::V1_1, _) => json!({ "after_id": null }),
+            (Contract::V1_1, _) => json!({ "after_id": self.newest_until(self.cursor).await? }),
         };
         self.send(notice("ready", &ready)).await?;
         if resumed.is_some() {

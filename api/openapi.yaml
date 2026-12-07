@@ -405,7 +405,9 @@ paths:
 
         In 1.0, the `id` of a `supervision_event` is its sequence and `ready`
         is `{"after": n}`. In 1.1, the `id` is the event's id and `ready` is
-        `{"after_id": id}`, with `null` when the stream starts from now.
+        `{"after_id": id}`: the resume point given, or else the newest event
+        within reach (`null` when there is none). A client that reconnects
+        before receiving any event resumes from it and misses nothing.
 
         Messages: `supervision_event` (data: an Event); `resync_required`
         when the stream cannot promise that no event was missed: before
