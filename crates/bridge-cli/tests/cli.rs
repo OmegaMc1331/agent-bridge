@@ -707,7 +707,10 @@ fn integration_commands_read_manage_and_report_through_the_command_line() {
     let codex_home_text = codex_home.to_string_lossy().into_owned();
     home.run_with(
         &["start", "--port", &port_text],
-        &[("CODEX_HOME", &codex_home_text)],
+        &[
+            ("CODEX_HOME", &codex_home_text),
+            ("AGENT_BRIDGE_LOG", "trace"),
+        ],
     )
     .succeeds();
 
@@ -895,10 +898,19 @@ fn integration_commands_read_manage_and_report_through_the_command_line() {
         .iter()
         .map(|(name, value)| (*name, value.as_str()))
         .collect();
+    // What a hook receives can hold anything; none of it may be kept.
+    let secret = unique("AB-SECRET-ext24");
+    let prompt = json!({
+        "hook_event_name": "UserPromptSubmit",
+        "session_id": "x",
+        "prompt": format!("private words {secret}"),
+        "transcript_path": format!("/home/someone/{secret}.jsonl"),
+        "cwd": "/somewhere",
+    });
     let hook = home.run_input(
         &["adapter", "hook", "claude-code"],
         &run,
-        br#"{"hook_event_name":"UserPromptSubmit","session_id":"x","prompt":"private words","cwd":"/somewhere"}"#,
+        prompt.to_string().as_bytes(),
     );
     hook.succeeds();
     assert!(hook.stdout().is_empty() && hook.stderr().is_empty());
@@ -921,6 +933,18 @@ fn integration_commands_read_manage_and_report_through_the_command_line() {
         "{}",
         listed.stdout()
     );
+    let tool = json!({
+        "hook_event_name": "PostToolUse",
+        "tool_name": "Bash",
+        "tool_input": {"command": format!("curl -H 'Authorization: {secret}'")},
+        "tool_response": {"stdout": secret},
+    });
+    home.run_input(
+        &["adapter", "hook", "claude-code"],
+        &run,
+        tool.to_string().as_bytes(),
+    )
+    .succeeds();
     let agent_events = home.run(&["events", "list", "--category", "agent", "--json"]);
     agent_events.succeeds();
     let agent_events = agent_events.json();
@@ -1034,4 +1058,15 @@ fn integration_commands_read_manage_and_report_through_the_command_line() {
             .json()["agent_state"],
         "unknown"
     );
+
+    home.run(&["stop", "--yes"]).succeeds();
+    home.wait_until_stopped();
+    for file in files_under(&home.data()) {
+        let bytes = std::fs::read(&file).expect("data file");
+        assert!(
+            !contains(&bytes, &secret) && !contains(&bytes, "private words"),
+            "{} keeps what a hook received",
+            file.display()
+        );
+    }
 }
