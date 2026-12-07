@@ -459,7 +459,12 @@ fn g06_g10_g14_sessions_run_in_their_own_worktree_and_protect_it() {
         .map(|worktree| PathBuf::from(worktree["path"].as_str().unwrap()).join("notes.txt"))
         .collect();
     for (path, worktree) in paths.iter().zip([&home, &left, &right]) {
-        let content = wait_for("the agent's file", || std::fs::read_to_string(path).ok());
+        // The file exists before the fixture has written its line.
+        let content = wait_for("the agent's file", || {
+            std::fs::read_to_string(path)
+                .ok()
+                .filter(|content| content.ends_with('\n'))
+        });
         assert_eq!(
             content.trim(),
             format!("written in {}", worktree["path"].as_str().unwrap())
