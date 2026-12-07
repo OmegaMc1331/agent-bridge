@@ -22,7 +22,7 @@ import {
 
 // The schema of the candidate's database; every published release uses an
 // older one.
-const CANDIDATE_SCHEMA = 4;
+const CANDIDATE_SCHEMA = 5;
 
 const volatile = (name) =>
   name.startsWith("logs") || name === "daemon.json" || name === "daemon.lock" || name.includes(".backup");
@@ -179,6 +179,24 @@ async function linkedToWorktrees(box, seeded) {
   }
 }
 
+// An update turns nothing on: no token exists, every built-in adapter is
+// off, and profiles made before keep working without a new review.
+async function integrationsStartOff(box) {
+  const tokens = await api(box, "GET", "/api/v1/integration-tokens");
+  assert.equal(tokens.status, 200, JSON.stringify(tokens.body));
+  assert.deepEqual(tokens.body, []);
+  const integrations = await api(box, "GET", "/api/v1/integrations");
+  assert.equal(integrations.status, 200, JSON.stringify(integrations.body));
+  const builtIn = integrations.body.filter((integration) => integration.type === "builtin_adapter");
+  assert.ok(builtIn.length >= 3, JSON.stringify(integrations.body));
+  for (const integration of builtIn) {
+    assert.equal(integration.enabled, false, `${integration.id} is off after the update`);
+  }
+  const profile = (await api(box, "GET", "/api/v1/agents")).body.find((item) => item.id === "upgrade-check");
+  assert.equal(profile.verified, true, "a profile made before the update needs no new review");
+  assert.equal(profile.adapter ?? null, null);
+}
+
 async function upgradeFrom(t, source) {
   const box = prepare(t);
   if (older) {
@@ -205,6 +223,7 @@ async function upgradeFrom(t, source) {
   await started(box, candidate.version);
   assert.deepEqual(await view(box), seeded, "projects, profiles, sessions, layouts and preferences are kept");
   await linkedToWorktrees(box, seeded);
+  await integrationsStartOff(box);
   assert.ok(
     readdirSync(box.data).some((name) => {
       const backup = /^agent-bridge\.db\.schema-(\d+)\.\d+\.backup$/.exec(name);
