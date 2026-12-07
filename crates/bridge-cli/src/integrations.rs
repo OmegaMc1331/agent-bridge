@@ -212,6 +212,8 @@ pub enum TokenCommand {
     Create(TokenCreate),
     #[command(about = "List integration tokens")]
     List(Output),
+    #[command(about = "List the permissions a token can be given")]
+    Scopes(Output),
     #[command(about = "Revoke an integration token; programs using it lose access at once")]
     Revoke {
         id: String,
@@ -848,6 +850,25 @@ pub fn token(command: TokenCommand) -> Outcome {
                         &token_rows(&tokens),
                     );
                 }
+            }
+        }
+        TokenCommand::Scopes(output) => {
+            let scopes = admin(&info, "GET", "/api/v1/integration-scopes", None)?;
+            if output.json {
+                print_json(&scopes);
+            } else {
+                let rows: Vec<Vec<String>> = scopes
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter(|scope| scope["grantable"] == true)
+                    .map(|scope| {
+                        ["scope", "description"]
+                            .map(|key| scope[key].as_str().unwrap_or_default().to_owned())
+                            .to_vec()
+                    })
+                    .collect();
+                table(&["SCOPE", "ALLOWS"], &rows);
             }
         }
         TokenCommand::Revoke { id, yes, output } => {

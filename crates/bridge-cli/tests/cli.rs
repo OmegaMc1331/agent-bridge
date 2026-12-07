@@ -757,6 +757,24 @@ fn integration_commands_read_manage_and_report_through_the_command_line() {
     let listed = home.run(&["token", "list"]);
     listed.succeeds();
     assert!(listed.stdout().contains("dashboard") && !listed.stdout().contains(&secret));
+    let scopes = home.run(&["token", "scopes"]);
+    scopes.succeeds();
+    assert!(
+        scopes.stdout().contains("git:status:read"),
+        "{}",
+        scopes.stdout()
+    );
+    assert!(
+        !scopes.stdout().contains("agent-events:write"),
+        "only scopes a token can be given are offered"
+    );
+    assert_eq!(
+        home.run(&["token", "scopes", "--json"])
+            .json()
+            .as_array()
+            .map(Vec::len),
+        Some(10)
+    );
     assert_eq!(
         home.run(&["token", "create", "--name", "x", "--scope", "admin"])
             .code(),
