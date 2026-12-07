@@ -39,6 +39,7 @@ const SCENARIOS = [
   "S-10",
   "S-11",
   "S-12",
+  "S-13",
 ];
 const KINDS = ["ascii", "unicode", "ansi", "long", "cursor", "nonewline", "alt"];
 const { values: options } = parseArgs({
@@ -1318,6 +1319,368 @@ async function supervisedOutput() {
   }
 }
 
+// S-13: the public integration API must not cost a terminal its output, its
+// speed or its input either. While a terminal prints, three programs read
+// through an integration token what an integration would (sessions, events,
+// notifications, metrics and the Git status of the working tree), waiting as
+// long as they are told when refused; three subscriptions follow the event
+// stream; a fourth stops reading once it has opened; and an agent in another
+// session reports through its adapter just under the rate Agent Bridge takes.
+const INTEGRATION_SCOPES = [
+  "projects:read",
+  "repositories:read",
+  "worktrees:read",
+  "git:status:read",
+  "sessions:read",
+  "executions:read",
+  "metrics:read",
+  "events:read",
+  "notifications:read",
+];
+// Runs in the reporting session. It sends what an adapter sends and nothing
+// else, about 15 events a second, until its terminal closes.
+const REPORTER = `
+const env = process.env;
+let sequence = Date.now() * 1000;
+let accepted = 0;
+let refused = 0;
+let running = true;
+process.stdin.on("data", () => {});
+process.stdin.on("end", () => { running = false; });
+async function report(type, detail) {
+  sequence = Math.max(sequence + 1, Date.now() * 1000);
+  const response = await fetch(env.AGENT_BRIDGE_URL + "/api/integrations/v1/agent-events", {
+    method: "POST",
+    headers: { Authorization: "Bearer " + env.AGENT_BRIDGE_ADAPTER_TOKEN, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      protocol_version: "1.0",
+      event_id: crypto.randomUUID(),
+      source: env.AGENT_BRIDGE_ADAPTER,
+      session_id: env.AGENT_BRIDGE_SESSION_ID,
+      execution_id: env.AGENT_BRIDGE_EXECUTION_ID,
+      event_type: type,
+      occurred_at: Date.now(),
+      sequence,
+      payload: detail === undefined ? {} : { detail },
+    }),
+  });
+  await response.arrayBuffer();
+  if (response.ok) accepted += 1;
+  else refused += 1;
+}
+await report("agent_connected", "startup");
+console.log("REPORTER READY");
+for (let turn = 0; running; turn += 1) {
+  const started = Date.now();
+  try {
+    await report(turn % 2 === 0 ? "turn_started" : "turn_completed");
+  } catch {
+    refused += 1;
+  }
+  if (turn % 50 === 0) console.log("REPORTED " + accepted + " REFUSED " + refused);
+  await new Promise((resolve) => setTimeout(resolve, Math.max(0, 66 - (Date.now() - started))));
+}
+`;
+let integrationSetup = null;
+
+async function integrationGet(secret, path) {
+  const { port } = daemonInfo();
+  const response = await fetch(`http://127.0.0.1:${port}/api/integrations/v1${path}`, {
+    headers: { Authorization: `Bearer ${secret}` },
+  });
+  const text = await response.text();
+  return { status: response.status, retryAfter: Number(response.headers.get("retry-after") ?? 1), body: text };
+}
+
+async function prepareIntegrations() {
+  if (integrationSetup) return integrationSetup;
+  const dir = join(harness.home, "integration");
+  mkdirSync(dir, { recursive: true });
+  const manifest = join(dir, "manifest.json");
+  writeFileSync(
+    manifest,
+    JSON.stringify({
+      manifest_version: 1,
+      id: "qualification-adapter",
+      name: "Qualification adapter",
+      version: "1.0.0",
+      type: "adapter",
+      agent: "Qualification agent",
+      protocol_version: "1.0",
+      description: "Reports turns as fast as Agent Bridge takes them, for the runtime qualification.",
+      permissions: ["agent-events:write"],
+      capabilities: ["agent_connected", "turn_started", "turn_completed"],
+    }),
+  );
+  harness.cli(["integrations", "add", manifest, "--json"]);
+  harness.cli(["integrations", "enable", "qualification-adapter", "--yes", "--json"]);
+  const reporter = join(dir, "reporter.mjs");
+  writeFileSync(reporter, REPORTER);
+  await api("POST", "/api/v1/agents", {
+    id: "qualification-reporter",
+    name: "Qualification reporter",
+    command: process.execPath,
+    args: [reporter],
+    adapter: "qualification-adapter",
+  });
+  profiles.add("qualification-reporter");
+  const token = (name) =>
+    api("POST", "/api/v1/integration-tokens", {
+      name,
+      scopes: INTEGRATION_SCOPES,
+      resources: { kind: "all" },
+      expires_in_days: 1,
+    });
+  const readers = (await token("Qualification readers")).secret;
+  const stalled = (await token("Qualification subscriber that stops reading")).secret;
+  const worktrees = await integrationGet(readers, "/worktrees");
+  if (worktrees.status !== 200) throw new Error(`listing working trees answered ${worktrees.status}`);
+  integrationSetup = { readers, stalled, worktree: JSON.parse(worktrees.body).items[0].id };
+  return integrationSetup;
+}
+
+// Follows the event stream as an integration would, checking that events
+// come once each and in order.
+function followStream(secret, reporterId, problems) {
+  const controller = new AbortController();
+  const seen = { ready: false, events: 0, reported: 0, resyncs: 0, last: 0 };
+  const done = (async () => {
+    const { port } = daemonInfo();
+    const response = await fetch(`http://127.0.0.1:${port}/api/integrations/v1/events/stream`, {
+      headers: { Authorization: `Bearer ${secret}`, Accept: "text/event-stream" },
+      signal: controller.signal,
+    });
+    if (response.status !== 200) {
+      problems.push(`a subscription answered ${response.status}`);
+      return;
+    }
+    const decoder = new TextDecoder();
+    let buffer = "";
+    for await (const chunk of response.body) {
+      buffer += decoder.decode(chunk, { stream: true });
+      let end;
+      while ((end = buffer.indexOf("\n\n")) >= 0) {
+        const block = buffer.slice(0, end);
+        buffer = buffer.slice(end + 2);
+        const field = (name) =>
+          block
+            .split("\n")
+            .find((line) => line.startsWith(`${name}:`))
+            ?.slice(name.length + 1)
+            .trim();
+        const kind = field("event");
+        if (kind === "ready") seen.ready = true;
+        else if (kind === "resync") seen.resyncs += 1;
+        else if (kind === "supervision_event") {
+          const sequence = Number(field("id"));
+          if (sequence <= seen.last) problems.push(`a subscription got event ${sequence} after ${seen.last}`);
+          seen.last = sequence;
+          seen.events += 1;
+          if (JSON.parse(field("data")).session_id === reporterId) seen.reported += 1;
+        }
+      }
+    }
+  })().catch((error) => {
+    if (error.name !== "AbortError") problems.push(`a subscription failed: ${error.message}`);
+  });
+  return {
+    seen,
+    stop: async () => {
+      controller.abort();
+      await done;
+    },
+  };
+}
+
+// Opens the event stream and stops reading it, as a program that hangs would.
+async function stallStream(secret) {
+  const { port } = daemonInfo();
+  const socket = connect({ host: "127.0.0.1", port });
+  await new Promise((resolve, reject) => {
+    let head = "";
+    socket.once("error", reject);
+    socket.on("data", function opened(chunk) {
+      head += chunk.toString("utf8");
+      if (head.includes("event: ready")) {
+        socket.off("data", opened);
+        socket.pause();
+        resolve();
+      }
+    });
+    socket.write(
+      `GET /api/integrations/v1/events/stream HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\n` +
+        `Authorization: Bearer ${secret}\r\nAccept: text/event-stream\r\n\r\n`,
+    );
+  });
+  return () => socket.destroy();
+}
+
+function integrationLoad(session, setup, reporterId, problems, metrics) {
+  let running = true;
+  let wake = () => undefined;
+  const stopped = new Promise((resolve) => {
+    wake = resolve;
+  });
+  const latencies = [];
+  let refused = 0;
+  const reads = [
+    "/sessions",
+    "/events?limit=100",
+    "/notifications?limit=50",
+    `/sessions/${session.id}/metrics?range=5m`,
+    `/worktrees/${setup.worktree}/status`,
+  ];
+  const reader = async (offset) => {
+    for (let turn = offset; running; turn++) {
+      const started = now();
+      try {
+        const answer = await integrationGet(setup.readers, reads[turn % reads.length]);
+        if (answer.status === 429) {
+          refused += 1;
+          await Promise.race([sleep(Math.min(answer.retryAfter * 1000, 2000)), stopped]);
+        } else if (answer.status !== 200) {
+          problems.push(`GET ${reads[turn % reads.length]} answered ${answer.status}: ${answer.body}`);
+          running = false;
+        } else {
+          latencies.push(now() - started);
+        }
+      } catch (error) {
+        problems.push(`an integration read failed: ${error.message}`);
+        running = false;
+      }
+    }
+  };
+  const followers = [0, 1, 2].map(() => followStream(setup.readers, reporterId, problems));
+  const readers = [0, 1, 2].map(reader);
+  return async () => {
+    running = false;
+    wake();
+    await Promise.all(readers);
+    await Promise.all(followers.map((follower) => follower.stop()));
+    metrics.integrationReads = latencies.length;
+    metrics.integrationReadP95Ms = latencies.length > 0 ? round(percentile(latencies, 95)) : null;
+    metrics.integrationRefused = refused;
+    metrics.streamEvents = Math.min(...followers.map((follower) => follower.seen.events));
+    metrics.streamAdapterEvents = Math.min(...followers.map((follower) => follower.seen.reported));
+    metrics.streamResyncs = followers.reduce((sum, follower) => sum + follower.seen.resyncs, 0);
+    if (latencies.length === 0) problems.push("no integration read finished while the terminal printed");
+    for (const follower of followers) {
+      if (!follower.seen.ready) problems.push("a subscription never said it was ready");
+    }
+    if (metrics.streamAdapterEvents === 0) problems.push("a subscription saw nothing the adapter reported");
+  };
+}
+
+async function subscriptionsOpen() {
+  return (await api("GET", "/api/v1/status")).integrations?.subscriptions ?? null;
+}
+
+async function integratedOutput() {
+  const setup = await prepareIntegrations();
+  const opened = [];
+  const clients = [];
+  const problems = [];
+  const results = [];
+  try {
+    const quietRun = await burst("ascii", heaviest, {
+      id: "S-13",
+      name: `${heaviest} lines without integrations`,
+    });
+    results.push(quietRun);
+    const reporter = await api("POST", "/api/v1/sessions", {
+      project_id: project.id,
+      profile_id: "qualification-reporter",
+      name: "Qualification reporter",
+      cols: COLS,
+      rows: ROWS,
+    });
+    opened.push(reporter);
+    const reporterTerminal = await new TerminalClient(reporter.id).open();
+    clients.push(reporterTerminal);
+    await reporterTerminal.waitFor("REPORTER READY", 30_000);
+    const stopStalled = await stallStream(setup.stalled);
+    try {
+      // The load starts before the output and ends after it, so the time
+      // measured is the output's alone.
+      const underLoad = (typed) => {
+        let stop = async () => undefined;
+        return {
+          prepare: async ({ session, problems: runProblems, metrics }) => {
+            stop = integrationLoad(session, setup, reporter.id, runProblems, metrics);
+            try {
+              await until(async () => (await subscriptionsOpen()) >= 4, "the subscriptions to open", 10_000, 50);
+              metrics.subscriptionsOpen = await subscriptionsOpen();
+            } catch (error) {
+              await stop();
+              throw error;
+            }
+          },
+          during: async ({ main, done }) => {
+            try {
+              if (typed) {
+                for (let index = 0; index < 20; index += 1) {
+                  main.type(`probe-${index}\r`);
+                  await sleep(20);
+                }
+              }
+              await main.waitFor(done, budget(heaviest));
+              if (typed) await main.waitFor("LINE probe-19", 30_000);
+            } finally {
+              await stop();
+            }
+          },
+        };
+      };
+      const loaded = await burst("ascii", heaviest, {
+        id: "S-13",
+        name: `${heaviest} lines under integration load`,
+        ...underLoad(false),
+      });
+      loaded.metrics.withoutIntegrationsMs = quietRun.metrics.ms;
+      if (quietRun.ok && loaded.metrics.ms > quietRun.metrics.ms * 2 + 3000) {
+        loaded.problems.push(
+          `the output took ${loaded.metrics.ms} ms under integration load, ${quietRun.metrics.ms} ms without`,
+        );
+      }
+      results.push(loaded);
+      const typed = await burst("ascii", heaviest, {
+        id: "S-13",
+        name: `20 lines typed during ${heaviest} lines under integration load`,
+        ...underLoad(true),
+        after: async ({ session, problems: runProblems }) => {
+          const lines = (await exported(session.id, "all")).lines;
+          const echoed = lines.filter((line) => /^LINE probe-\d+$/.test(line)).map((line) => line.slice(5));
+          const expected = Array.from({ length: 20 }, (_, index) => `probe-${index}`);
+          if (echoed.join(",") !== expected.join(",")) {
+            runProblems.push(`the agent read ${JSON.stringify(echoed)} instead of each line once, in order`);
+          }
+        },
+      });
+      typed.problems = typed.problems.filter(
+        (problem) => !/^line \d+ (reads|follows)|^the last line/.test(problem),
+      );
+      results.push(typed);
+    } finally {
+      stopStalled();
+    }
+  } catch (error) {
+    problems.push(String(error.message ?? error));
+  } finally {
+    await finish(opened, clients, problems);
+  }
+  // Nothing an integration opened outlives it.
+  const metrics = {};
+  const started = now();
+  try {
+    await until(async () => (await subscriptionsOpen()) === 0, "every subscription to end", 45_000, 250);
+    metrics.subscriptionsEndedMs = round(now() - started);
+  } catch (error) {
+    problems.push(String(error.message ?? error));
+  }
+  results.push({ id: "S-13", name: "subscriptions end with their clients", problems, metrics });
+  return results;
+}
+
 // The first session of a daemon makes the system load what it then keeps for
 // the life of the process: on Windows, the pseudo-console, sockets and job
 // objects take tens of handles. One session started, watched, read through
@@ -1369,6 +1732,7 @@ const RUNNERS = {
   "S-10": boundedMemory,
   "S-11": gitDuringOutput,
   "S-12": supervisedOutput,
+  "S-13": integratedOutput,
 };
 
 async function main() {
