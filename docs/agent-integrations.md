@@ -4,7 +4,7 @@ Agent Bridge ships adapters for three agents. Each is off until you turn it on, 
 
 | Agent | Versions | Capabilities | Native qualification | Status |
 |---|---|---|---|---|
-| Claude Code | 2.1.337 (Windows 11) | Connected, disconnected, turn started, completed, failed, input requested, approval requested, approval resolved | Real interaction: two prompts, one approval, exit; every event seen, attributed to the right run, nothing private kept | **Stable** |
+| Claude Code | 2.1.337 (Windows 11) | Connected, disconnected, turn started, completed, failed, input requested, approval requested, approval resolved | Real interaction: two prompts, one approval, exit, then one more prompt with an approval on the release candidate; every event seen except `turn_failed` and `input_requested`, which no prompt caused, each attributed to the right run; no prompt, tool or credential in events, notifications, runs or logs | **Stable** |
 | Codex CLI | 0.174.0 (Windows 11) | Turn completed | Launch settings and the conflict check with a real configuration; no turn reported by a real Codex | Experimental |
 | OpenCode | 1.19.4 (Windows 11) | Connected, disconnected, turn started, completed, failed, input requested, approval requested, approval resolved (declared) | Started and stopped only: the start was reported, the stop was not | Experimental |
 | Gemini CLI | none | none | Not installed on the qualification machine | Not shipped |
@@ -16,6 +16,10 @@ The adapter protocol itself, the hook and notify commands and the example adapte
 ## Turning an adapter on
 
 **Settings → Integrations**, open the adapter, read what it does, then **Turn on…** and confirm. The dialog says which agent it is for, how it works, what changes, what the adapter receives from the agent, what it sends to Agent Bridge, and how to turn it off. From the command line: `agent-bridge integrations inspect claude-code`, then `agent-bridge integrations enable claude-code`.
+
+![Settings → Integrations: the Claude Code adapter on, the Codex and OpenCode adapters experimental and off, and an example adapter registered from a manifest, off](images/integrations.png)
+
+![The confirmation before turning the Claude Code adapter on: the settings file Agent Bridge writes in its own data folder, the option added to sessions, the variables they get, and a line saying the agent's own configuration files are not changed](images/integration-enable.png)
 
 Then choose the adapter in the profiles that should use it (**Settings → Agents → Adapter**). Sessions already running are not changed; sessions started afterwards are.
 
@@ -48,6 +52,8 @@ No adapter edits your agent's configuration. Each one gives the sessions Agent B
 
 **What it sends.** Only the hook name and, where there is one, the kind of notification, the start or end reason or the error category, mapped to the protocol's closed lists. The hook command reads at most 1 MiB, keeps those few fields, drops the rest before sending, and never writes anything to a file or the terminal. It never returns a decision: it cannot allow or block a tool, add context or stop a turn.
 
+![The Claude Code adapter turned on, in Settings → Integrations: the events it reports and does not report, how it works, what it receives, what it sends, its one permission for the run it reports on, and how to turn it off](images/integration-enabled.png)
+
 **Real qualification** (2026-12-07, Claude Code 2.1.337 on Windows 11, Agent Bridge built from the release branch, a throwaway repository with synthetic content, the user's own Claude Code sign-in):
 
 1. Turned on from Settings → Integrations; a profile running `claude` with the adapter.
@@ -56,8 +62,11 @@ No adapter edits your agent's configuration. Each one gives the sessions Agent B
 4. In manual permission mode for that session, prompt "Create a file named ok.txt containing OK.": `approval_requested` (tool permission); the view showed "Waiting for approval" with no way to approve from Agent Bridge. Answered in the terminal: `approval_resolved`, then `turn_completed`.
 5. `/exit`: `agent_disconnected` (exit), the run ended with code 0, the state returned to unknown.
 6. A second session: the adapter turned off while Claude Code ran. The settings file was removed, the state became unknown at once, Claude Code went on and exited normally.
+7. Again with the release candidate (the Windows build CI made of commit `fbddd76`), in the same throwaway repository and a new data folder: prompt "Create a file named note.txt containing OK." in manual mode gave `agent_connected` (startup), `turn_started`, `approval_requested` (tool permission) three seconds later, `approval_resolved` once answered in the terminal, `turn_completed`, and on `/exit` `agent_disconnected` (exit) and an exit with code 0.
 
-Afterwards, neither the database (journal, notifications, runs, integrations), the logs nor the data folder held the prompts, the file name, the tool name, the transcript path or any credential. `~/.claude/settings.json` was byte for byte the same.
+Afterwards, the journal, notifications, runs, integrations and logs held none of the prompts, the file name, the tool name, the transcript path or any credential. The session's stored terminal does hold what Claude Code showed on screen, the prompt included, as it does for every session whatever the adapter ([session lifecycle](session-lifecycle.md#renaming-and-deleting)); deleting the session removes it. `~/.claude/settings.json` was byte for byte the same.
+
+![The Supervision view during step 7: the Claude Code session running and quiet, its agent state "Waiting for approval" reported by the Claude Code adapter 10 seconds earlier, with a note that Agent Bridge shows what the agent says, does not check it, and that the answer belongs in the agent's terminal](images/agent-state.png)
 
 **Limitations.** Only the Windows build of Claude Code was used. The hooks run Agent Bridge's own executable; if you move or reinstall it while a session runs, that session's hooks fail silently until it is restarted. A hook takes at most about two seconds when Agent Bridge does not answer; the settings file gives each hook 10 seconds before Claude Code stops waiting for it.
 

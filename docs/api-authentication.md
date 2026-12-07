@@ -32,6 +32,10 @@ A token cannot create, change, list or revoke tokens, change its own scopes or r
 
 In **Settings → API tokens**, choose **Create token**, give it a name that says which program uses it, tick the permissions it needs, choose all projects or some, and an expiry. The token is shown once with a **Copy** button.
 
+![Creating a token: a name, the read scopes each with what it allows (sessions, events and notifications chosen), all projects or only some, and an expiry](images/token-create.png)
+
+![Settings → API tokens with two tokens: one for all projects with three scopes, one limited to a project with two; each shows when it was created, when it expires and when it was last used, never its secret](images/tokens.png)
+
 From the command line:
 
 ```sh

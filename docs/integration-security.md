@@ -42,6 +42,6 @@ Nothing new listens on the network, calls a remote service or sends telemetry. A
 
 ## Privacy
 
-Agent Bridge stores and logs, for agent events, only the event type, its `detail` from a closed list, the adapter, the session, the run and the times. It never stores or logs hook input, prompts, conversations, transcripts or their paths, tool names or arguments, messages, tokens or credentials. The tests send synthetic secrets through every hook and check that no file in the data folder, the logs included at the most verbose level, contains them (EXT-24); the real qualification with Claude Code checked the same on real data ([agent-integrations.md](agent-integrations.md#claude-code)).
+Agent Bridge stores and logs, for agent events, only the event type, its `detail` from a closed list, the adapter, the session, the run and the times. It never stores or logs hook input, prompts, conversations, transcripts or their paths, tool names or arguments, messages, tokens or credentials. What an agent shows in its terminal is another matter: as for every session since v0.2.0, the session's screen and scrollback are kept until the session is deleted, adapter or not. The tests send synthetic secrets through every hook and check that no file in the data folder, the logs included at the most verbose level, contains them (EXT-24); the real qualification with Claude Code checked the same on real data ([agent-integrations.md](agent-integrations.md#claude-code)).
 
 Diagnostics show counts (active credentials, open subscriptions, refused requests), never contents.
