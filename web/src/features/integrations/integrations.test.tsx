@@ -300,6 +300,10 @@ describe("the reported agent state", () => {
     expect(within(cell).getByText("Waiting for approval")).toBeInTheDocument();
     expect(within(cell).getByText("via Claude Code")).toBeInTheDocument();
     expect(cell.getAttribute("title")).toMatch(/Reported by the Claude Code adapter.*does not check it/);
+    useIntegrations.setState({ integrations: [integration({ name: "Claude Code adapter" })] });
+    await waitFor(() =>
+      expect(cell.getAttribute("title")).toMatch(/^Reported by the Claude Code adapter just now\./),
+    );
     expect(screen.queryByRole("button", { name: /approve|allow|accept/i })).toBeNull();
     expect(await accessibilityViolations(container)).toEqual([]);
   });

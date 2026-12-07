@@ -202,7 +202,8 @@ export const AGENT_STATE_LABELS: Record<AgentState, string> = {
 /** Says where an agent state comes from, and how old it is. */
 export function agentProvenance(report: AgentReport, adapterName: string, now = Date.now()): string {
   const age = ago(report.received_at, now);
-  const base = `Reported by the ${adapterName} adapter ${age === "just now" ? "just now" : age}. Agent Bridge shows what the agent says; it does not check it.`;
+  const adapter = /\badapter$/i.test(adapterName) ? adapterName : `${adapterName} adapter`;
+  const base = `Reported by the ${adapter} ${age}. Agent Bridge shows what the agent says; it does not check it.`;
   return report.freshness === "stale" || now >= report.valid_until
     ? `${base} No report since then: it may be out of date.`
     : base;
