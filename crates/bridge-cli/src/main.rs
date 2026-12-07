@@ -1,4 +1,6 @@
+mod adapter;
 mod client;
+mod integrations;
 mod launcher;
 
 use std::io::{self, BufRead, IsTerminal, Write};
@@ -63,6 +65,35 @@ enum Command {
     Open,
     #[command(hide = true)]
     Serve(ServeArgs),
+    #[command(subcommand, about = "List projects")]
+    Projects(integrations::ProjectsCommand),
+    #[command(subcommand, about = "List and show sessions")]
+    Sessions(integrations::SessionsCommand),
+    #[command(subcommand, about = "List working trees and show their Git status")]
+    Worktrees(integrations::WorktreesCommand),
+    #[command(subcommand, about = "List or follow supervision events")]
+    Events(integrations::EventsCommand),
+    #[command(subcommand, about = "List notifications")]
+    Notifications(integrations::NotificationsCommand),
+    #[command(subcommand, about = "Create, list and revoke integration tokens")]
+    Token(integrations::TokenCommand),
+    #[command(subcommand, about = "List, inspect, turn on and turn off integrations")]
+    Integrations(integrations::IntegrationsCommand),
+    #[command(subcommand, about = "Export and import agent profiles")]
+    Profiles(integrations::ProfilesCommand),
+    #[command(subcommand, hide = true)]
+    Adapter(AdapterCommand),
+}
+
+#[derive(Subcommand)]
+enum AdapterCommand {
+    /// Run by an agent's hooks; reads the hook input on standard input.
+    Hook { adapter: String },
+    /// Run by an agent's notify program; reads the JSON argument.
+    Notify {
+        adapter: String,
+        payload: Option<String>,
+    },
 }
 
 #[derive(Args, Clone, Copy)]
@@ -112,6 +143,35 @@ fn main() -> ExitCode {
         Some(Command::Status(args)) => status(args),
         Some(Command::Open) => open(),
         Some(Command::Serve(args)) => return serve(args),
+        Some(Command::Projects(command)) => {
+            return integrations::exit(integrations::projects(command));
+        }
+        Some(Command::Sessions(command)) => {
+            return integrations::exit(integrations::sessions(command));
+        }
+        Some(Command::Worktrees(command)) => {
+            return integrations::exit(integrations::worktrees(command));
+        }
+        Some(Command::Events(command)) => return integrations::exit(integrations::events(command)),
+        Some(Command::Notifications(command)) => {
+            return integrations::exit(integrations::notifications(command));
+        }
+        Some(Command::Token(command)) => return integrations::exit(integrations::token(command)),
+        Some(Command::Integrations(command)) => {
+            return integrations::exit(integrations::integrations(command));
+        }
+        Some(Command::Profiles(command)) => {
+            return integrations::exit(integrations::profiles(command));
+        }
+        // An agent waits for these: they always succeed and print nothing.
+        Some(Command::Adapter(AdapterCommand::Hook { adapter })) => {
+            adapter::hook(&adapter);
+            return ExitCode::SUCCESS;
+        }
+        Some(Command::Adapter(AdapterCommand::Notify { adapter, payload })) => {
+            adapter::notify(&adapter, payload.as_deref());
+            return ExitCode::SUCCESS;
+        }
     };
     match result {
         Ok(code) => code,

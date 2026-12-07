@@ -1,0 +1,179 @@
+//! The commands agents run through their own hook or notification
+//! mechanism. They read what the agent gives them, keep only the kind of
+//! event, and send that to Agent Bridge with the credential of the run.
+//! They print nothing, never fail the agent, and give up after two seconds.
+
+use std::io::Read;
+
+use agent_bridge_sdk::{AdapterClient, AgentEvent};
+use serde_json::Value;
+
+/// More than any hook input; the rest is read and dropped unparsed.
+const MAX_INPUT: u64 = 1024 * 1024;
+
+fn one_of(value: Option<&str>, allowed: &[&str]) -> Option<String> {
+    value
+        .filter(|value| allowed.contains(value))
+        .map(str::to_owned)
+}
+
+/// Maps a Claude Code hook input to an agent event. Only the hook name and
+/// a few closed-list fields are read; everything else is dropped.
+pub fn claude_code(input: &Value) -> Option<AgentEvent> {
+    let field = |name: &str| input.get(name).and_then(Value::as_str);
+    let event = match field("hook_event_name")? {
+        "SessionStart" => {
+            let mut event = AgentEvent::new("agent_connected");
+            event.detail = one_of(
+                field("source"),
+                &["startup", "resume", "clear", "compact", "fork"],
+            );
+            event
+        }
+        "SessionEnd" => {
+            let detail = match field("reason") {
+                Some("prompt_input_exit") => "exit",
+                Some("logout") => "logout",
+                Some("clear") => "clear",
+                Some("resume") => "resume",
+                _ => "other",
+            };
+            AgentEvent::new("agent_disconnected").with_detail(detail)
+        }
+        "UserPromptSubmit" => AgentEvent::new("turn_started"),
+        "Stop" => AgentEvent::new("turn_completed"),
+        "StopFailure" => {
+            let detail = match field("error") {
+                Some("rate_limit") => "rate_limit",
+                Some("authentication_failed") => "authentication",
+                Some("billing_error") => "billing",
+                Some("server_error") => "server_error",
+                _ => "other",
+            };
+            AgentEvent::new("turn_failed").with_detail(detail)
+        }
+        "Notification" => match field("notification_type")? {
+            "permission_prompt" => {
+                AgentEvent::new("approval_requested").with_detail("tool_permission")
+            }
+            "idle_prompt" => AgentEvent::new("input_requested").with_detail("prompt"),
+            "elicitation_dialog" | "elicitation_url_dialog" => {
+                AgentEvent::new("input_requested").with_detail("elicitation")
+            }
+            "agent_needs_input" => AgentEvent::new("input_requested").with_detail("question"),
+            _ => return None,
+        },
+        "PermissionRequest" => AgentEvent::new("approval_requested").with_detail("tool_permission"),
+        "PermissionDenied" => AgentEvent::new("approval_resolved").with_detail("denied"),
+        "PostToolUse" => AgentEvent::new("approval_resolved"),
+        _ => return None,
+    };
+    Some(event)
+}
+
+/// Maps the JSON argument Codex gives its notify program.
+pub fn codex(input: &Value) -> Option<AgentEvent> {
+    (input.get("type").and_then(Value::as_str) == Some("agent-turn-complete"))
+        .then(|| AgentEvent::new("turn_completed"))
+}
+
+fn send(adapter: &str, event: Option<AgentEvent>) {
+    let Some(event) = event else { return };
+    // Started outside Agent Bridge, or by another adapter: nothing to do.
+    if std::env::var("AGENT_BRIDGE_ADAPTER").ok().as_deref() != Some(adapter) {
+        return;
+    }
+    if let Ok(client) = AdapterClient::from_environment() {
+        let _ = client.send(&event);
+    }
+}
+
+pub fn hook(adapter: &str) {
+    let mut input = Vec::new();
+    let mut stdin = std::io::stdin().lock();
+    if (&mut stdin)
+        .take(MAX_INPUT)
+        .read_to_end(&mut input)
+        .is_err()
+    {
+        return;
+    }
+    let _ = std::io::copy(&mut stdin, &mut std::io::sink());
+    let Ok(value) = serde_json::from_slice::<Value>(&input) else {
+        return;
+    };
+    drop(input);
+    let event = match adapter {
+        "claude-code" => claude_code(&value),
+        _ => None,
+    };
+    send(adapter, event);
+}
+
+pub fn notify(adapter: &str, payload: Option<&str>) {
+    let Some(value) = payload.and_then(|payload| serde_json::from_str::<Value>(payload).ok())
+    else {
+        return;
+    };
+    let event = match adapter {
+        "codex" => codex(&value),
+        _ => None,
+    };
+    send(adapter, event);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn only_the_kind_of_hook_survives() {
+        let prompt = json!({
+            "hook_event_name": "UserPromptSubmit",
+            "session_id": "abc",
+            "transcript_path": "/home/someone/.claude/x.jsonl",
+            "prompt": "private request",
+            "cwd": "/home/someone/project"
+        });
+        let event = claude_code(&prompt).expect("event");
+        assert_eq!(event, AgentEvent::new("turn_started"));
+        let permission = json!({
+            "hook_event_name": "PermissionRequest",
+            "tool_name": "Bash",
+            "tool_input": {"command": "rm -rf build"}
+        });
+        assert_eq!(
+            claude_code(&permission),
+            Some(AgentEvent::new("approval_requested").with_detail("tool_permission"))
+        );
+        let start = json!({"hook_event_name": "SessionStart", "source": "something new"});
+        assert_eq!(claude_code(&start).expect("event").detail, None);
+        let failure = json!({"hook_event_name": "StopFailure", "error": "rate_limit", "error_details": "secret"});
+        assert_eq!(
+            claude_code(&failure).expect("event").detail.as_deref(),
+            Some("rate_limit")
+        );
+        assert!(
+            claude_code(
+                &json!({"hook_event_name": "Notification", "notification_type": "auth_success"})
+            )
+            .is_none()
+        );
+        assert!(claude_code(&json!({"hook_event_name": "PreToolUse"})).is_none());
+        assert!(claude_code(&json!({"prompt": "x"})).is_none());
+    }
+
+    #[test]
+    fn codex_notifications_report_completed_turns_only() {
+        let complete = json!({
+            "type": "agent-turn-complete",
+            "thread-id": "t",
+            "turn-id": "u",
+            "input-messages": ["private"],
+            "last-assistant-message": "private"
+        });
+        assert_eq!(codex(&complete), Some(AgentEvent::new("turn_completed")));
+        assert!(codex(&json!({"type": "something-else"})).is_none());
+    }
+}

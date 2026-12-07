@@ -8,6 +8,7 @@ members = [
     "crates/bridge-git",
     "crates/bridge-daemon",
     "crates/bridge-cli",
+    "crates/bridge-sdk",
 ]
 
 
@@ -26,6 +27,7 @@ bridge-daemon = { path = "crates/bridge-daemon" }
 bridge-fixture = { path = "crates/bridge-fixture" }
 bridge-git = { path = "crates/bridge-git" }
 bridge-pty = { path = "crates/bridge-pty" }
+agent-bridge-sdk = { path = "crates/bridge-sdk" }
 bridge-storage = { path = "crates/bridge-storage" }
 
 anyhow = "1.0.100"

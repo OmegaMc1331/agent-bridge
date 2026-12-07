@@ -1,0 +1,32 @@
+[package]
+name = "agent-bridge-sdk"
+description = "Client for the local integration API of Agent Bridge"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+readme = "README.md"
+keywords = ["agent-bridge", "ai-agents", "sdk", "local-first"]
+categories = ["api-bindings", "development-tools"]
+publish = false
+
+[lib]
+name = "agent_bridge_sdk"
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+ureq.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+bridge-core.workspace = true
+bridge-daemon.workspace = true
+bridge-fixture.workspace = true
+tempfile.workspace = true
+tokio.workspace = true
+
+[lints]
+workspace = true

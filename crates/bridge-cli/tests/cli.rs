@@ -611,3 +611,427 @@ fn the_daemon_outlives_the_terminal_it_was_started_from() {
     let (code, health) = home.call(port, "GET", "/api/v1/health", None);
     assert_eq!(code, 200, "{health}");
 }
+
+impl Home {
+    fn run_input(&self, args: &[&str], environment: &[(&str, &str)], input: &[u8]) -> Run {
+        use std::io::Write as _;
+        let started = Instant::now();
+        let mut child = Command::new(env!("CARGO_BIN_EXE_agent-bridge"))
+            .args(args)
+            .env("AGENT_BRIDGE_HOME", self.data())
+            .env_remove("AGENT_BRIDGE_PORT")
+            .envs(environment.iter().copied())
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("agent-bridge runs");
+        if let Some(mut stdin) = child.stdin.take() {
+            let _ = stdin.write_all(input);
+        }
+        let output = child.wait_with_output().expect("agent-bridge ends");
+        Run {
+            output,
+            elapsed: started.elapsed(),
+        }
+    }
+}
+
+/// A copy of the fixture named like an agent, so a built-in adapter takes it.
+fn agent_named(root: &Path, name: &str) -> PathBuf {
+    let folder = root.join("agents");
+    std::fs::create_dir_all(&folder).expect("agents folder");
+    let path = folder.join(format!("{name}{}", std::env::consts::EXE_SUFFIX));
+    std::fs::copy(bridge_fixture::binary_path(), &path).expect("copy the fixture");
+    path
+}
+
+fn wait_for_json(path: &Path) -> Value {
+    let deadline = Instant::now() + WAIT;
+    loop {
+        if let Some(value) = std::fs::read_to_string(path)
+            .ok()
+            .and_then(|text| serde_json::from_str(&text).ok())
+        {
+            return value;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "{} never appeared",
+            path.display()
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+const RUN_VARIABLES: [&str; 5] = [
+    "AGENT_BRIDGE_URL",
+    "AGENT_BRIDGE_ADAPTER_TOKEN",
+    "AGENT_BRIDGE_ADAPTER",
+    "AGENT_BRIDGE_SESSION_ID",
+    "AGENT_BRIDGE_EXECUTION_ID",
+];
+
+fn run_environment(env: &Value) -> Vec<(&'static str, String)> {
+    RUN_VARIABLES
+        .iter()
+        .map(|name| (*name, env[*name].as_str().unwrap_or_default().to_owned()))
+        .collect()
+}
+
+#[test]
+fn integration_commands_read_manage_and_report_through_the_command_line() {
+    let home = Home::new();
+    let port = free_port();
+    let port_text = port.to_string();
+
+    let absent = home.run(&["projects", "list"]);
+    assert_eq!(absent.code(), 3);
+    assert!(
+        absent.stderr().contains("not running"),
+        "{}",
+        absent.stderr()
+    );
+    // A hook never fails or holds up the agent, even with Agent Bridge gone.
+    let hook = home.run_input(
+        &["adapter", "hook", "claude-code"],
+        &[],
+        br#"{"hook_event_name":"UserPromptSubmit","prompt":"private words"}"#,
+    );
+    hook.succeeds();
+    assert!(hook.stdout().is_empty() && hook.elapsed < Duration::from_secs(5));
+
+    let codex_home = home.dir.path().join("codex-home");
+    std::fs::create_dir_all(&codex_home).expect("codex home");
+    std::fs::write(codex_home.join("config.toml"), "notify = [\"notifier\"]\n").expect("config");
+    let codex_home_text = codex_home.to_string_lossy().into_owned();
+    home.run_with(
+        &["start", "--port", &port_text],
+        &[("CODEX_HOME", &codex_home_text)],
+    )
+    .succeeds();
+
+    let repo = git_repository(home.dir.path());
+    let (status, project) = home.call(
+        port,
+        "POST",
+        "/api/v1/projects",
+        Some(json!({"path": repo.to_string_lossy()})),
+    );
+    assert_eq!(status, 201, "{project}");
+    let projects = home.run(&["projects", "list", "--json"]);
+    projects.succeeds();
+    assert_eq!(projects.json()[0]["id"], project["id"]);
+    assert!(
+        home.run(&["projects", "list"])
+            .succeeds()
+            .stdout()
+            .contains("FOLDER")
+    );
+    let worktrees = home.run(&["worktrees", "list", "--json"]);
+    worktrees.succeeds();
+    if let Some(id) = worktrees.json()[0]["id"].as_str() {
+        let status = home.run(&["worktrees", "status", id, "--json"]);
+        status.succeeds();
+        assert_eq!(status.json()["branch"], "main");
+    }
+
+    // Tokens: the secret is shown once, never listed, and revocation asks first.
+    let created = home.run(&[
+        "token",
+        "create",
+        "--name",
+        "dashboard",
+        "--scope",
+        "sessions:read,events:read",
+        "--json",
+    ]);
+    created.succeeds();
+    let created = created.json();
+    let secret = created["secret"].as_str().expect("secret").to_owned();
+    assert!(secret.starts_with("abt_"));
+    let token_id = created["token"]["id"].as_str().expect("id").to_owned();
+    let listed = home.run(&["token", "list"]);
+    listed.succeeds();
+    assert!(listed.stdout().contains("dashboard") && !listed.stdout().contains(&secret));
+    assert_eq!(
+        home.run(&["token", "create", "--name", "x", "--scope", "admin"])
+            .code(),
+        5
+    );
+    let unconfirmed = home.run(&["token", "revoke", &token_id]);
+    assert_eq!(unconfirmed.code(), 5);
+    assert!(unconfirmed.stderr().contains("--yes"));
+    home.run(&["token", "revoke", &token_id, "--yes"])
+        .succeeds();
+    assert_eq!(
+        home.run(&["token", "list", "--json"]).json()[0]["state"],
+        "revoked"
+    );
+
+    // Integrations: inspected, refused while Codex sets its own notify program.
+    let list = home.run(&["integrations", "list", "--json"]);
+    list.succeeds();
+    let ids: Vec<String> = list
+        .json()
+        .as_array()
+        .expect("list")
+        .iter()
+        .filter_map(|item| item["id"].as_str().map(str::to_owned))
+        .collect();
+    for id in ["claude-code", "codex", "opencode"] {
+        assert!(ids.iter().any(|known| known == id), "{ids:?}");
+    }
+    assert_eq!(home.run(&["integrations", "inspect", "nothing"]).code(), 4);
+    let inspected = home.run(&["integrations", "inspect", "claude-code"]);
+    inspected.succeeds();
+    assert!(
+        inspected.stdout().contains("Turning it on:"),
+        "{}",
+        inspected.stdout()
+    );
+    let conflict = home.run(&["integrations", "enable", "codex", "--yes"]);
+    assert_eq!(conflict.code(), 5);
+    assert!(
+        conflict.stdout().contains("Conflict:"),
+        "{}",
+        conflict.stdout()
+    );
+    std::fs::remove_file(codex_home.join("config.toml")).expect("remove config");
+    home.run(&["integrations", "enable", "codex", "--yes", "--json"])
+        .succeeds();
+    assert_eq!(
+        home.run(&["integrations", "enable", "claude-code"]).code(),
+        5
+    );
+    let enabled = home.run(&["integrations", "enable", "claude-code", "--yes", "--json"]);
+    enabled.succeeds();
+    assert_eq!(enabled.json()["enabled"], true);
+    let settings_path = home
+        .data()
+        .join("adapters")
+        .join("claude-code")
+        .join("settings.json");
+    let settings: Value =
+        serde_json::from_str(&std::fs::read_to_string(&settings_path).expect("settings"))
+            .expect("json");
+    let command = settings["hooks"]["Stop"][0]["hooks"][0]["command"]
+        .as_str()
+        .expect("command");
+    assert!(
+        command.ends_with("\" adapter hook claude-code"),
+        "{command}"
+    );
+
+    // A session of an agent named claude gets the hooks and a run credential;
+    // the hook command reports what the agent does.
+    let claude = agent_named(home.dir.path(), "claude");
+    let mut args = vec!["write-env".to_owned(), "claude-env.json".to_owned()];
+    args.extend(RUN_VARIABLES.iter().map(|name| (*name).to_owned()));
+    let (status, body) = home.call(
+        port,
+        "POST",
+        "/api/v1/agents",
+        Some(json!({
+            "id": "claude-sim", "name": "Claude (simulated)", "command": claude.to_string_lossy(),
+            "args": args, "adapter": "claude-code", "env": {"EXAMPLE_API_KEY": "not-a-real-key-123"}
+        })),
+    );
+    assert_eq!(status, 201, "{body}");
+
+    let mut watch = Command::new(env!("CARGO_BIN_EXE_agent-bridge"))
+        .args(["events", "watch", "--json", "--category", "process"])
+        .env("AGENT_BRIDGE_HOME", home.data())
+        .env_remove("AGENT_BRIDGE_PORT")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("watch");
+    let (lines_tx, lines_rx) = std::sync::mpsc::channel();
+    let stdout = watch.stdout.take().expect("stdout");
+    std::thread::spawn(move || {
+        use std::io::BufRead as _;
+        for line in std::io::BufReader::new(stdout)
+            .lines()
+            .map_while(Result::ok)
+        {
+            if lines_tx.send(line).is_err() {
+                return;
+            }
+        }
+    });
+    std::thread::sleep(Duration::from_millis(1500));
+    let (status, session) = home.call(
+        port,
+        "POST",
+        "/api/v1/sessions",
+        Some(json!({"project_id": project["id"], "profile_id": "claude-sim", "cols": 80, "rows": 24})),
+    );
+    assert_eq!(status, 201, "{session}");
+    let session_id = session["id"].as_str().expect("id").to_owned();
+    let watched: Value =
+        serde_json::from_str(&lines_rx.recv_timeout(WAIT).expect("a watched event"))
+            .expect("a JSON event per line");
+    assert_eq!(watched["session_id"], session["id"]);
+    assert_eq!(watched["category"], "process");
+    let _ = watch.kill();
+    let _ = watch.wait();
+
+    let env = wait_for_json(&repo.join("claude-env.json"));
+    assert_eq!(
+        env["INJECTED_ARGS"],
+        json!(["--settings", settings_path.to_string_lossy()])
+    );
+    assert_eq!(env["AGENT_BRIDGE_ADAPTER"], "claude-code");
+    assert!(
+        env["AGENT_BRIDGE_ADAPTER_TOKEN"]
+            .as_str()
+            .expect("credential")
+            .starts_with("aba_")
+    );
+    let run = run_environment(&env);
+    let run: Vec<(&str, &str)> = run
+        .iter()
+        .map(|(name, value)| (*name, value.as_str()))
+        .collect();
+    let hook = home.run_input(
+        &["adapter", "hook", "claude-code"],
+        &run,
+        br#"{"hook_event_name":"UserPromptSubmit","session_id":"x","prompt":"private words","cwd":"/somewhere"}"#,
+    );
+    hook.succeeds();
+    assert!(hook.stdout().is_empty() && hook.stderr().is_empty());
+    let shown = home.run(&["sessions", "show", &session_id, "--json"]);
+    shown.succeeds();
+    assert_eq!(shown.json()["agent_state"], "turn_running");
+    assert_eq!(shown.json()["agent"]["adapter"], "claude-code");
+    home.run_input(
+        &["adapter", "hook", "claude-code"],
+        &run,
+        br#"{"hook_event_name":"Notification","notification_type":"permission_prompt","message":"private"}"#,
+    )
+    .succeeds();
+    let listed = home.run(&["sessions", "list"]);
+    listed.succeeds();
+    assert!(
+        listed
+            .stdout()
+            .contains("waiting_for_approval (claude-code, fresh)"),
+        "{}",
+        listed.stdout()
+    );
+    let agent_events = home.run(&["events", "list", "--category", "agent", "--json"]);
+    agent_events.succeeds();
+    let agent_events = agent_events.json();
+    let recorded = agent_events["events"].as_array().expect("events");
+    assert!(!recorded.is_empty());
+    assert!(!agent_events.to_string().contains("private"));
+    assert_eq!(
+        home.run(&["sessions", "show", "00000000-0000-4000-8000-000000000000"])
+            .code(),
+        4
+    );
+
+    // Codex gets its notify program on the command line, and reports turns.
+    let codex = agent_named(home.dir.path(), "codex");
+    let mut args = vec!["write-env".to_owned(), "codex-env.json".to_owned()];
+    args.extend(RUN_VARIABLES.iter().map(|name| (*name).to_owned()));
+    let (status, body) = home.call(
+        port,
+        "POST",
+        "/api/v1/agents",
+        Some(json!({"id": "codex-sim", "name": "Codex (simulated)", "command": codex.to_string_lossy(), "args": args, "adapter": "codex"})),
+    );
+    assert_eq!(status, 201, "{body}");
+    let (status, codex_session) = home.call(
+        port,
+        "POST",
+        "/api/v1/sessions",
+        Some(
+            json!({"project_id": project["id"], "profile_id": "codex-sim", "cols": 80, "rows": 24}),
+        ),
+    );
+    assert_eq!(status, 201, "{codex_session}");
+    let env = wait_for_json(&repo.join("codex-env.json"));
+    let injected = env["INJECTED_ARGS"].as_array().expect("injected");
+    assert_eq!(injected[0], "-c");
+    let notify = injected[1].as_str().expect("notify");
+    assert!(
+        notify.starts_with("notify=['") && notify.ends_with("','adapter','notify','codex']"),
+        "{notify}"
+    );
+    let run = run_environment(&env);
+    let run: Vec<(&str, &str)> = run
+        .iter()
+        .map(|(name, value)| (*name, value.as_str()))
+        .collect();
+    home.run_with(
+        &[
+            "adapter",
+            "notify",
+            "codex",
+            r#"{"type":"agent-turn-complete","last-assistant-message":"private"}"#,
+        ],
+        &run,
+    )
+    .succeeds();
+    let codex_id = codex_session["id"].as_str().expect("id");
+    assert_eq!(
+        home.run(&["sessions", "show", codex_id, "--json"]).json()["agent_state"],
+        "turn_completed"
+    );
+
+    // Profiles travel without secrets and come back unverified.
+    let exported_path = home.dir.path().join("claude-sim.json");
+    let exported_text = exported_path.to_string_lossy().into_owned();
+    let exported = home.run(&[
+        "profiles",
+        "export",
+        "claude-sim",
+        "--output",
+        &exported_text,
+    ]);
+    exported.succeeds();
+    assert!(exported.stderr().contains("Note:"), "{}", exported.stderr());
+    let file = std::fs::read_to_string(&exported_path).expect("exported");
+    assert!(!file.contains("not-a-real-key-123"), "{file}");
+    assert_eq!(
+        serde_json::from_str::<Value>(&file).expect("json")["environment"]["EXAMPLE_API_KEY"],
+        Value::Null
+    );
+    assert_eq!(home.run(&["profiles", "import", &exported_text]).code(), 5);
+    let imported = home.run(&["profiles", "import", &exported_text, "--yes", "--json"]);
+    imported.succeeds();
+    let imported = imported.json();
+    assert_eq!(imported["verified"], false);
+    let (status, refused) = home.call(
+        port,
+        "POST",
+        "/api/v1/sessions",
+        Some(json!({"project_id": project["id"], "profile_id": imported["id"], "cols": 80, "rows": 24})),
+    );
+    assert_eq!(status, 409, "{refused}");
+
+    let notifications = home.run(&["notifications", "list", "--json"]);
+    notifications.succeeds();
+    assert!(notifications.json()["items"].is_array());
+
+    // Turning the adapter off ends the runs using it and removes its file.
+    let disabled = home.run(&["integrations", "disable", "claude-code", "--json"]);
+    disabled.succeeds();
+    let disabled = disabled.json();
+    assert!(disabled["ended_runs"].as_u64().expect("ended") >= 1);
+    assert!(!settings_path.exists());
+    home.run_input(
+        &["adapter", "hook", "claude-code"],
+        &run,
+        br#"{"hook_event_name":"Stop"}"#,
+    )
+    .succeeds();
+    assert_eq!(
+        home.run(&["sessions", "show", &session_id, "--json"])
+            .json()["agent_state"],
+        "unknown"
+    );
+}
