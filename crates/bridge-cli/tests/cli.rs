@@ -1070,3 +1070,111 @@ fn integration_commands_read_manage_and_report_through_the_command_line() {
         );
     }
 }
+
+/// Answers every connection with `response`, whatever was asked.
+fn answering(response: String) -> u16 {
+    use std::io::{Read, Write};
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+    let port = listener.local_addr().expect("address").port();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { break };
+            let mut request = [0u8; 16 * 1024];
+            let _ = stream.read(&mut request);
+            let _ = stream.write_all(response.as_bytes());
+        }
+    });
+    port
+}
+
+fn http(status: &str, body: &str) -> String {
+    format!(
+        "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nRetry-After: 1\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    )
+}
+
+#[test]
+fn ext25_a_hook_never_fails_or_holds_up_its_agent_whatever_agent_bridge_does() {
+    let home = Home::new();
+    // Takes connections and never answers.
+    let silent = TcpListener::bind("127.0.0.1:0").expect("bind");
+    let cases = [
+        ("stopped, or moved to another port", free_port()),
+        ("silent", silent.local_addr().expect("address").port()),
+        (
+            "a malformed answer",
+            answering(http("202 Accepted", "{\"status\":")),
+        ),
+        ("not HTTP", answering("hello\r\n\r\n".to_owned())),
+        (
+            "saturated",
+            answering(http(
+                "429 Too Many Requests",
+                r#"{"error":{"code":"rate_limited","message":"Too many requests"}}"#,
+            )),
+        ),
+        (
+            "the run ended or Agent Bridge restarted",
+            answering(http(
+                "401 Unauthorized",
+                r#"{"error":{"code":"credential_expired","message":"The credential has expired"}}"#,
+            )),
+        ),
+        (
+            "another protocol version",
+            answering(http(
+                "400 Bad Request",
+                r#"{"error":{"code":"unsupported_protocol_version","message":"Use 2.0"}}"#,
+            )),
+        ),
+    ];
+    let session = uuid::Uuid::new_v4().to_string();
+    let execution = uuid::Uuid::new_v4().to_string();
+    let credential = format!("aba_{}", "0".repeat(64));
+    for (case, port) in cases {
+        let url = format!("http://127.0.0.1:{port}");
+        for (adapter, args, input) in [
+            (
+                "claude-code",
+                vec!["adapter", "hook", "claude-code"],
+                br#"{"hook_event_name":"Stop"}"#.as_slice(),
+            ),
+            (
+                "codex",
+                vec![
+                    "adapter",
+                    "notify",
+                    "codex",
+                    r#"{"type":"agent-turn-complete"}"#,
+                ],
+                b"".as_slice(),
+            ),
+        ] {
+            let run = home.run_input(
+                &args,
+                &[
+                    ("AGENT_BRIDGE_URL", &url),
+                    ("AGENT_BRIDGE_ADAPTER_TOKEN", &credential),
+                    ("AGENT_BRIDGE_ADAPTER", adapter),
+                    ("AGENT_BRIDGE_SESSION_ID", &session),
+                    ("AGENT_BRIDGE_EXECUTION_ID", &execution),
+                ],
+                input,
+            );
+            assert_eq!(run.code(), 0, "{adapter} with Agent Bridge {case}");
+            assert!(
+                run.stdout().is_empty() && run.stderr().is_empty(),
+                "{adapter} with Agent Bridge {case} printed {:?} {:?}",
+                run.stdout(),
+                run.stderr()
+            );
+            assert!(
+                run.elapsed < Duration::from_secs(5),
+                "{adapter} with Agent Bridge {case} took {:?}",
+                run.elapsed
+            );
+        }
+    }
+    drop(silent);
+}
