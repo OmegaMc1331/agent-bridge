@@ -37,7 +37,9 @@ export function NewSessionDialog({
       : (sortedProjects[0]?.id ?? ""),
   );
   const [profile, setProfile] = useState(
-    () => profiles.find((candidate) => candidate.availability.status === "available")?.id ?? "",
+    () =>
+      profiles.find((candidate) => candidate.verified && candidate.availability.status === "available")?.id ??
+      "",
   );
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
@@ -110,7 +112,11 @@ export function NewSessionDialog({
             variant="primary"
             busy={busy}
             disabled={
-              !chosen || chosen.availability.status !== "available" || !project || Boolean(worktreeProblem)
+              !chosen ||
+              !chosen.verified ||
+              chosen.availability.status !== "available" ||
+              !project ||
+              Boolean(worktreeProblem)
             }
           >
             Start session
@@ -194,7 +200,7 @@ export function NewSessionDialog({
           ) : (
             <div className="grid gap-1.5 sm:grid-cols-2">
               {profiles.map((candidate) => {
-                const available = candidate.availability.status === "available";
+                const available = candidate.verified && candidate.availability.status === "available";
                 const selected = candidate.id === profile;
                 return (
                   <label
@@ -228,7 +234,19 @@ export function NewSessionDialog({
             </div>
           )}
         </fieldset>
-        {chosen && chosen.availability.status !== "available" ? (
+        {chosen && !chosen.verified ? (
+          <Callout tone="warn" title={`${chosen.name} has not been reviewed`}>
+            It was imported from a file.{" "}
+            <button
+              type="button"
+              className="text-accent underline-offset-2 hover:underline"
+              onClick={() => openDialog({ kind: "review-profile", profile: chosen })}
+            >
+              Review what it runs
+            </button>{" "}
+            before starting a session with it.
+          </Callout>
+        ) : chosen && chosen.availability.status !== "available" ? (
           <Callout tone="warn" title={`${chosen.name} cannot be started`}>
             {chosen.availability.message ?? `${chosen.command} was not found.`} Install it, make sure it is on
             your PATH, then restart Agent Bridge — or{" "}

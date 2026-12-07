@@ -2,7 +2,8 @@ import { create } from "zustand";
 
 import type { AgentProfile, CreateMode, Preset, Project, Session, Worktree } from "../api/types";
 
-export type SettingsTab = "terminal" | "shortcuts" | "agents" | "git" | "supervision" | "about";
+export type SettingsTab =
+  "terminal" | "shortcuts" | "agents" | "integrations" | "tokens" | "git" | "supervision" | "about";
 
 export type DialogRequest =
   | { kind: "import-project" }
@@ -17,6 +18,9 @@ export type DialogRequest =
   | { kind: "settings"; tab: SettingsTab }
   | { kind: "edit-profile"; profile: AgentProfile | null; preset: Preset | null }
   | { kind: "delete-profile"; profile: AgentProfile }
+  | { kind: "export-profile"; profile: AgentProfile }
+  | { kind: "import-profile" }
+  | { kind: "review-profile"; profile: AgentProfile }
   | { kind: "palette" }
   | { kind: "layouts" }
   | {

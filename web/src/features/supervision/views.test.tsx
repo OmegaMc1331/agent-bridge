@@ -144,7 +144,7 @@ describe("the supervision view", () => {
     expect(useSupervision.getState().selected).toBe("s-3");
     await user.keyboard("{ArrowUp}{Enter}");
     const detail = await screen.findByTestId("supervision-detail");
-    expect(within(detail).getByText(/no integration reports what this agent is doing/)).toBeInTheDocument();
+    expect(within(detail).getByText(/no adapter reports what this agent is doing/)).toBeInTheDocument();
     await waitFor(() => expect(within(detail).getAllByTestId("run-row")).toHaveLength(2));
     expect(within(detail).getByText("Restarted (code 0)")).toBeInTheDocument();
     expect(within(detail).getByRole("img", { name: /CPU \(% of one core\): 30%/ })).toBeInTheDocument();

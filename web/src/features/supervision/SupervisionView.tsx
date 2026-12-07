@@ -7,12 +7,15 @@ import { Button, IconButton } from "../../components/Button";
 import { Callout } from "../../components/Field";
 import { usePageVisible } from "../../hooks/usePageVisible";
 import { useApp } from "../../stores/app";
+import { useIntegrations } from "../../stores/integrations";
 import { type SortKey, type StateFilter, useSupervision, visibleRows } from "../../stores/supervision";
 import { StatusBadge } from "../sessions/status";
 import { selectClass } from "../settings/TerminalSettings";
 import {
   ACTIVITY_LABELS,
+  AGENT_STATE_LABELS,
   READING_LABELS,
+  agentProvenance,
   ago,
   bytes,
   clock,
@@ -229,7 +232,7 @@ function SessionTable({ rows }: { rows: SupervisionRow[] }) {
             Branch
           </th>
           <th scope="col" className="px-2 py-1 font-medium">
-            Agent
+            Agent (reported)
           </th>
         </tr>
       </thead>
@@ -299,11 +302,8 @@ function SessionTable({ rows }: { rows: SupervisionRow[] }) {
                   (execution?.branch ?? "—")
                 )}
               </td>
-              <td
-                className="px-2 py-1.5 text-ink-faint"
-                title="No integration reports what this agent is doing"
-              >
-                Unknown
+              <td className="px-2 py-1.5">
+                <AgentCell row={row} />
               </td>
             </tr>
           );
@@ -503,7 +503,9 @@ function Detail({ row }: { row: SupervisionRow }) {
         <dt className="text-ink-faint">Last input</dt>
         <dd className="text-ink-muted">{ago(row.last_input_at)}</dd>
         <dt className="text-ink-faint">Agent state</dt>
-        <dd className="text-ink-muted">Unknown: no integration reports what this agent is doing.</dd>
+        <dd className="text-ink-muted">
+          <AgentDetails row={row} />
+        </dd>
         <dt className="text-ink-faint">Resources</dt>
         <dd className="text-ink-muted">
           {READING_LABELS[row.resources.reading]}
@@ -601,5 +603,64 @@ export function SupervisionView() {
         {row ? <Detail row={row} /> : null}
       </div>
     </section>
+  );
+}
+
+function useAdapterName(): (id: string) => string {
+  const integrations = useIntegrations((state) => state.integrations);
+  const loaded = useIntegrations((state) => state.loaded);
+  const refresh = useIntegrations((state) => state.refresh);
+  useEffect(() => {
+    if (!loaded) void refresh().catch(() => undefined);
+  }, [loaded, refresh]);
+  return (id) => integrations.find((item) => item.id === id)?.name ?? id;
+}
+
+const AGENT_TONES: Record<string, string> = {
+  waiting_for_approval: "text-warn",
+  waiting_for_input: "text-info",
+  turn_failed: "text-danger",
+  turn_running: "text-accent",
+};
+
+/** What the agent reports, marked as reported, never as observed. */
+function AgentCell({ row }: { row: SupervisionRow }) {
+  const adapterName = useAdapterName();
+  const report = row.agent;
+  if (!report) {
+    return (
+      <span className="text-ink-faint" title="No adapter reports what this agent is doing">
+        Unknown
+      </span>
+    );
+  }
+  const stale = report.freshness === "stale";
+  return (
+    <span title={agentProvenance(report, adapterName(report.adapter))} data-testid="agent-state">
+      <span className={stale ? "text-ink-faint" : (AGENT_TONES[report.state] ?? "text-ink-muted")}>
+        {AGENT_STATE_LABELS[report.state]}
+      </span>
+      <span className="block text-[11px] text-ink-faint">
+        {stale ? "no recent report" : `via ${adapterName(report.adapter)}`}
+      </span>
+    </span>
+  );
+}
+
+function AgentDetails({ row }: { row: SupervisionRow }) {
+  const adapterName = useAdapterName();
+  const report = row.agent;
+  if (!report) {
+    return <>Unknown: no adapter reports what this agent is doing.</>;
+  }
+  return (
+    <>
+      <span className="text-ink">{AGENT_STATE_LABELS[report.state]}</span>
+      {". "}
+      {agentProvenance(report, adapterName(report.adapter))}
+      {report.state === "waiting_for_approval" || report.state === "waiting_for_input"
+        ? " Answer in the agent's terminal."
+        : ""}
+    </>
   );
 }

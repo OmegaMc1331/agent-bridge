@@ -47,6 +47,10 @@ export interface AgentProfile {
   updated_at: number;
   availability: Availability;
   inherited_overrides: string[];
+  /** The adapter that reports what this agent does, if any. */
+  adapter: string | null;
+  /** False for an imported profile nobody has reviewed yet: it cannot start sessions. */
+  verified: boolean;
 }
 
 export interface ProfileInput {
@@ -55,6 +59,7 @@ export interface ProfileInput {
   command: string;
   args: string[];
   env: Record<string, string | null>;
+  adapter?: string | null;
 }
 
 export interface Preset {
@@ -273,6 +278,7 @@ export type ServerEvent =
   | { type: "session_activity"; id: string; unread: boolean }
   | { type: "projects_changed" }
   | { type: "profiles_changed" }
+  | { type: "integrations_changed" }
   | { type: "workspace_changed"; revision: number }
   | { type: "preferences_changed"; preferences: Preferences }
   | { type: "layouts_changed" }
@@ -561,7 +567,7 @@ export interface Comparison {
 }
 
 export type Severity = "info" | "warning" | "error";
-export type EventCategory = "process" | "terminal" | "resources" | "git" | "supervision";
+export type EventCategory = "process" | "terminal" | "resources" | "git" | "agent" | "supervision";
 export type EventKind =
   | "session_started"
   | "session_stopping"
@@ -583,9 +589,27 @@ export type EventKind =
   | "worktree_removed"
   | "worktree_missing"
   | "git_operation_failed"
+  | "agent_connected"
+  | "agent_disconnected"
+  | "agent_turn_started"
+  | "agent_turn_completed"
+  | "agent_turn_failed"
+  | "agent_turn_interrupted"
+  | "agent_input_requested"
+  | "agent_input_received"
+  | "agent_approval_requested"
+  | "agent_approval_resolved"
+  | "agent_state_changed"
   | "events_dropped";
 
-export const EVENT_CATEGORIES: EventCategory[] = ["process", "terminal", "resources", "git", "supervision"];
+export const EVENT_CATEGORIES: EventCategory[] = [
+  "process",
+  "terminal",
+  "resources",
+  "git",
+  "agent",
+  "supervision",
+];
 export const SEVERITIES: Severity[] = ["info", "warning", "error"];
 
 export interface SupervisionEvent {
@@ -662,7 +686,30 @@ export interface SupervisionRow {
   running_for_ms: number | null;
   unread: boolean;
   resources: ResourceView;
-  agent_state: "unknown";
+  agent_state: AgentState;
+  agent: AgentReport | null;
+}
+
+export type AgentState =
+  | "unknown"
+  | "turn_running"
+  | "waiting_for_input"
+  | "waiting_for_approval"
+  | "turn_completed"
+  | "turn_failed"
+  | "interrupted";
+
+/** What an agent says it is doing, as its adapter reported it; Agent Bridge does not check it. */
+export interface AgentReport {
+  state: AgentState;
+  source: "adapter";
+  adapter: string;
+  execution_id: string;
+  last_event: string;
+  received_at: number;
+  reported_at: number | null;
+  valid_until: number;
+  freshness: "fresh" | "stale";
 }
 
 export interface JournalStats {
@@ -766,7 +813,11 @@ export type RuleTrigger =
   | { type: "memory_above"; mib: number; seconds: number }
   | { type: "git_changed" }
   | { type: "git_operation_failed" }
-  | { type: "worktree_missing" };
+  | { type: "worktree_missing" }
+  | { type: "agent_turn_completed" }
+  | { type: "agent_turn_failed" }
+  | { type: "agent_input_requested" }
+  | { type: "agent_approval_requested" };
 
 export type ScopeKind = "all" | "project" | "worktree" | "profile" | "session";
 
@@ -788,3 +839,100 @@ export type RuleInput = Pick<
   NotificationRule,
   "name" | "trigger" | "scope" | "center" | "desktop" | "enabled" | "cooldown_seconds"
 >;
+
+export type IntegrationStatus =
+  "available" | "enabled" | "disabled" | "incompatible" | "experimental" | "error";
+
+export interface IntegrationView {
+  id: string;
+  name: string;
+  version: string;
+  description: string;
+  type: "builtin_adapter" | "external" | "profile_package";
+  adapter: boolean;
+  agent: string | null;
+  stability: "stable" | "experimental" | null;
+  status: IntegrationStatus;
+  enabled: boolean;
+  protocol_version: string;
+  tested_versions: string | null;
+  capabilities: string[];
+  requested_permissions: string[];
+  granted_permissions: string[];
+  registered_at: number | null;
+  updated_at: number | null;
+  last_error: string | null;
+}
+
+export interface IntegrationDetail extends IntegrationView {
+  capability_matrix: { event: string; supported: boolean; source: string }[];
+  mechanism: string | null;
+  changes: string[];
+  data_received: string | null;
+  data_sent: string | null;
+  conflicts: string[];
+  disable_steps: string | null;
+  profiles: { id: string; name: string; uses_adapter: boolean; runs_agent: boolean }[];
+}
+
+export interface DisabledIntegration extends IntegrationView {
+  ended_runs: number;
+  removed_files: string[];
+  kept_files: string[];
+}
+
+export type TokenResources =
+  | { kind: "all" }
+  | { kind: "projects"; ids: string[] }
+  | { kind: "worktree"; id: string }
+  | { kind: "session"; id: string };
+
+export interface IntegrationToken {
+  id: string;
+  name: string;
+  scopes: string[];
+  resources: TokenResources;
+  created_at: number;
+  expires_at: number | null;
+  last_used_at: number | null;
+  revoked_at: number | null;
+  state: "active" | "expired" | "revoked";
+}
+
+export interface ScopeInfo {
+  scope: string;
+  description: string;
+  grantable: boolean;
+}
+
+export interface TokenInput {
+  name: string;
+  scopes: string[];
+  resources: TokenResources;
+  expires_in_days: number | null;
+}
+
+export interface PortableProfile {
+  format_version: number;
+  name: string;
+  program: string;
+  args: string[];
+  environment: Record<string, string | null>;
+  adapter: string | null;
+}
+
+export interface ExportedProfile {
+  profile: PortableProfile;
+  warnings: string[];
+}
+
+export interface ImportPreview {
+  name: string;
+  program: string;
+  args: string[];
+  environment: string[];
+  values_to_set: string[];
+  adapter: string | null;
+  resolved_program: string | null;
+  warnings: string[];
+}

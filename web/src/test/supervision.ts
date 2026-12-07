@@ -62,6 +62,7 @@ export function row(overrides: Partial<SupervisionRow> = {}): SupervisionRow {
       reason: null,
     },
     agent_state: "unknown",
+    agent: null,
     ...overrides,
   };
 }

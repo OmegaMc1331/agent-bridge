@@ -1,5 +1,10 @@
 import { api } from "../api/client";
 import { DeleteProfileDialog, ProfileEditorDialog } from "../features/agents/ProfileEditor";
+import {
+  ExportProfileDialog,
+  ImportProfileDialog,
+  ReviewProfileDialog,
+} from "../features/agents/ProfileTransfer";
 import { SettingsDialog } from "../features/agents/SettingsDialog";
 import { CommandPalette } from "../features/commands/Palette";
 import {
@@ -94,6 +99,12 @@ function DialogFor({ dialog, onClose }: { dialog: OpenDialog; onClose: () => voi
       return <ProfileEditorDialog profile={dialog.profile} preset={dialog.preset} onClose={onClose} />;
     case "delete-profile":
       return <DeleteProfileDialog profile={dialog.profile} onClose={onClose} />;
+    case "export-profile":
+      return <ExportProfileDialog profile={dialog.profile} onClose={onClose} />;
+    case "import-profile":
+      return <ImportProfileDialog onClose={onClose} />;
+    case "review-profile":
+      return <ReviewProfileDialog profile={dialog.profile} onClose={onClose} />;
     case "palette":
       return <CommandPalette onClose={onClose} />;
     case "layouts":

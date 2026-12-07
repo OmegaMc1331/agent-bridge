@@ -1,4 +1,6 @@
 import type {
+  AgentReport,
+  AgentState,
   EventCategory,
   EventKind,
   Execution,
@@ -68,6 +70,7 @@ export const CATEGORY_LABELS: Record<EventCategory, string> = {
   terminal: "Terminal",
   resources: "Resources",
   git: "Git",
+  agent: "Agent (reported)",
   supervision: "Supervision",
 };
 
@@ -98,6 +101,17 @@ export const KIND_LABELS: Record<EventKind, string> = {
   worktree_removed: "Working tree removed",
   worktree_missing: "Working tree missing",
   git_operation_failed: "Git operation failed",
+  agent_connected: "Agent connected",
+  agent_disconnected: "Agent disconnected",
+  agent_turn_started: "Turn started",
+  agent_turn_completed: "Turn completed",
+  agent_turn_failed: "Turn failed",
+  agent_turn_interrupted: "Turn interrupted",
+  agent_input_requested: "Waiting for input",
+  agent_input_received: "Input received",
+  agent_approval_requested: "Waiting for approval",
+  agent_approval_resolved: "Approval answered",
+  agent_state_changed: "Agent state changed",
   events_dropped: "Events dropped",
 };
 
@@ -146,6 +160,10 @@ export const TRIGGER_LABELS: Record<RuleTrigger["type"], string> = {
   git_changed: "Git changes in a working tree",
   git_operation_failed: "A Git operation failed",
   worktree_missing: "A working tree in use is missing",
+  agent_turn_completed: "An agent reports a completed turn",
+  agent_turn_failed: "An agent reports a failed turn",
+  agent_input_requested: "An agent reports it is waiting for input",
+  agent_approval_requested: "An agent reports it is waiting for approval",
 };
 
 export const SCOPE_LABELS: Record<ScopeKind, string> = {
@@ -169,4 +187,23 @@ export function triggerText(trigger: RuleTrigger): string {
 
 export function silenceText(seconds: number): string {
   return seconds < 60 ? `${seconds} seconds` : `${seconds / 60} minute${seconds === 60 ? "" : "s"}`;
+}
+
+export const AGENT_STATE_LABELS: Record<AgentState, string> = {
+  unknown: "Unknown",
+  turn_running: "Working",
+  waiting_for_input: "Waiting for input",
+  waiting_for_approval: "Waiting for approval",
+  turn_completed: "Turn completed",
+  turn_failed: "Turn failed",
+  interrupted: "Interrupted",
+};
+
+/** Says where an agent state comes from, and how old it is. */
+export function agentProvenance(report: AgentReport, adapterName: string, now = Date.now()): string {
+  const age = ago(report.received_at, now);
+  const base = `Reported by the ${adapterName} adapter ${age === "just now" ? "just now" : age}. Agent Bridge shows what the agent says; it does not check it.`;
+  return report.freshness === "stale" || now >= report.valid_until
+    ? `${base} No report since then: it may be out of date.`
+    : base;
 }

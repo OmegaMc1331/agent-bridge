@@ -9,17 +9,24 @@ import type {
   CreateWorktreeInput,
   DaemonStatus,
   DirectoryListing,
+  DisabledIntegration,
   EventFilters,
   EventPage,
   Execution,
   ExportFormat,
   ExportScope,
+  ExportedProfile,
   FileDiff,
   GitOperation,
   History,
+  ImportPreview,
+  IntegrationDetail,
+  IntegrationToken,
+  IntegrationView,
   Layout,
   NotificationPage,
   NotificationRule,
+  PortableProfile,
   Preferences,
   PreferencesPatch,
   Preset,
@@ -28,10 +35,12 @@ import type {
   RemovalCheck,
   RuleInput,
   SavedLayout,
+  ScopeInfo,
   Session,
   SessionMetrics,
   SupervisionOverview,
   TerminalExport,
+  TokenInput,
   Workspace,
   Worktree,
   WorktreeList,
@@ -210,6 +219,32 @@ export const api = {
       request<Availability>("POST", "/agents/validate", { command, env, profile_id: profileId ?? null }),
     environment: (profileId: string) =>
       request<{ env: Record<string, string> }>("GET", `/agents/${id(profileId)}/environment`),
+    exportProfile: (profileId: string) => request<ExportedProfile>("GET", `/agents/${id(profileId)}/export`),
+    previewImport: (profile: PortableProfile) =>
+      request<ImportPreview>("POST", "/agents/import/preview", { profile }),
+    importProfile: (profile: PortableProfile) => request<AgentProfile>("POST", "/agents/import", { profile }),
+    verify: (profileId: string) => request<AgentProfile>("POST", `/agents/${id(profileId)}/verify`),
+  },
+
+  integrations: {
+    list: () => request<IntegrationView[]>("GET", "/integrations"),
+    get: (integrationId: string) => request<IntegrationDetail>("GET", `/integrations/${id(integrationId)}`),
+    register: (manifest: unknown) => request<IntegrationView>("POST", "/integrations", manifest),
+    remove: (integrationId: string) => request<null>("DELETE", `/integrations/${id(integrationId)}`),
+    enable: (integrationId: string) =>
+      request<IntegrationView>("POST", `/integrations/${id(integrationId)}/enable`, { confirm: true }),
+    disable: (integrationId: string) =>
+      request<DisabledIntegration>("POST", `/integrations/${id(integrationId)}/disable`),
+  },
+
+  tokens: {
+    list: () => request<IntegrationToken[]>("GET", "/integration-tokens"),
+    scopes: () => request<ScopeInfo[]>("GET", "/integration-scopes"),
+    create: (input: TokenInput) =>
+      request<{ token: IntegrationToken; secret: string }>("POST", "/integration-tokens", input),
+    revoke: (tokenId: string) =>
+      request<IntegrationToken>("POST", `/integration-tokens/${id(tokenId)}/revoke`),
+    remove: (tokenId: string) => request<null>("DELETE", `/integration-tokens/${id(tokenId)}`),
   },
 
   sessions: {

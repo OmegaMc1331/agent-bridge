@@ -3,6 +3,7 @@ import { useEffect } from "react";
 import { EventStream } from "../api/events";
 import { useApp } from "../stores/app";
 import { handleGitEvent, refreshVisible } from "../stores/git";
+import { useIntegrations } from "../stores/integrations";
 import {
   handleSupervisionEvent,
   startSupervision,
@@ -61,6 +62,14 @@ export function useEventStream(enabled: boolean): void {
             break;
           case "profiles_changed":
             app.refreshProfiles().catch(() => resync());
+            break;
+          case "integrations_changed":
+            if (useIntegrations.getState().loaded) {
+              useIntegrations
+                .getState()
+                .refresh()
+                .catch(() => undefined);
+            }
             break;
           case "workspace_changed":
             workspaceAnnounced(event.revision);

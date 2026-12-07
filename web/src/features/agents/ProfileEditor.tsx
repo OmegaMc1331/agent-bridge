@@ -1,12 +1,14 @@
 import { CircleCheck, CircleX } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { ApiError, api } from "../../api/client";
 import type { AgentProfile, Availability, Preset } from "../../api/types";
 import { Button } from "../../components/Button";
 import { Dialog } from "../../components/Dialog";
-import { Callout, Code, TextAreaField, TextField } from "../../components/Field";
+import { Callout, Code, FieldShell, TextAreaField, TextField } from "../../components/Field";
 import { useApp } from "../../stores/app";
+import { usableAdapters, useIntegrations } from "../../stores/integrations";
+import { selectClass } from "../settings/TerminalSettings";
 import { EnvironmentEditor, environmentInput, rowsFromProfile } from "./EnvironmentEditor";
 
 export function parseArguments(text: string): string[] {
@@ -35,6 +37,15 @@ export function ProfileEditorDialog({
   const [error, setError] = useState<string | null>(null);
   const environment = environmentInput(envRows);
   const setProfiles = useApp((state) => state.setProfileList);
+  const [adapter, setAdapter] = useState(profile?.adapter ?? "");
+  const integrations = useIntegrations((state) => state.integrations);
+  const integrationsLoaded = useIntegrations((state) => state.loaded);
+  const refreshIntegrations = useIntegrations((state) => state.refresh);
+  useEffect(() => {
+    if (!integrationsLoaded) void refreshIntegrations().catch(() => undefined);
+  }, [integrationsLoaded, refreshIntegrations]);
+  const adapters = usableAdapters(integrations);
+  const current = integrations.find((item) => item.id === adapter);
 
   const validate = async () => {
     if (!command.trim() || environment.error) return;
@@ -60,6 +71,7 @@ export function ProfileEditorDialog({
       command: command.trim(),
       args: parseArguments(args),
       env: environment.env,
+      adapter: adapter === "" ? null : adapter,
     };
     try {
       const saved = profile ? await api.agents.update(profile.id, input) : await api.agents.create(input);
@@ -150,6 +162,35 @@ export function ProfileEditorDialog({
           inherited={profile?.inherited_overrides ?? []}
           error={environment.error}
         />
+        <FieldShell
+          label="Adapter"
+          hint={
+            adapters.length === 0 && !current
+              ? "No adapter is turned on. Turn one on in Settings → Integrations to see what this agent reports."
+              : "Reports what the agent says it is doing, for the sessions Agent Bridge starts with this profile."
+          }
+        >
+          {({ id, describedBy }) => (
+            <select
+              id={id}
+              aria-describedby={describedBy}
+              value={adapter}
+              onChange={(event) => setAdapter(event.target.value)}
+              className={selectClass}
+            >
+              <option value="">None</option>
+              {adapters.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.name}
+                  {item.stability === "experimental" ? " (experimental)" : ""}
+                </option>
+              ))}
+              {current && !adapters.includes(current) ? (
+                <option value={current.id}>{current.name} (turned off)</option>
+              ) : null}
+            </select>
+          )}
+        </FieldShell>
         <Callout tone="info">
           Agent Bridge starts exactly this command. It never adds flags that skip the agent&apos;s own
           permission or approval prompts.
