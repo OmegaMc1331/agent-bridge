@@ -28,9 +28,42 @@ pub struct PortableProfile {
     pub adapter: Option<String>,
 }
 
+/// What to share beyond the portable minimum. Nothing is chosen for the
+/// person: every field they add is one they picked.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Selection {
+    /// Arguments to include, by position (from 0).
+    #[serde(default)]
+    pub args: Vec<usize>,
+    /// Variables whose value is included; the others keep their name only.
+    #[serde(default)]
+    pub values: Vec<String>,
+    /// Variables left out, name included.
+    #[serde(default)]
+    pub omit: Vec<String>,
+    /// The program as configured, folder included, rather than its file name.
+    #[serde(default)]
+    pub program_path: bool,
+    #[serde(default)]
+    pub without_adapter: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Mode {
+    /// The program's name, the variables' names and the adapter: nothing a
+    /// person typed as an argument or a value.
+    Portable,
+    Custom,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct Exported {
+    pub mode: Mode,
     pub profile: PortableProfile,
+    /// The file, exactly as it is saved.
+    pub text: String,
     pub warnings: Vec<String>,
 }
 
@@ -48,7 +81,9 @@ const SENSITIVE: &[&str] = &[
     "CERT",
 ];
 
-pub fn sensitive_name(name: &str) -> bool {
+/// A hint shown when someone chooses to share a value; never what decides
+/// whether a value is shared.
+fn sensitive_name(name: &str) -> bool {
     let upper = name.to_ascii_uppercase();
     SENSITIVE.iter().any(|word| upper.contains(word))
 }
@@ -71,113 +106,159 @@ fn personal(value: &str, homes: &[String]) -> bool {
         || normalized.contains("/home/")
 }
 
-/// Long runs of letters and digits with no path or word structure are kept
-/// out: they are usually keys.
-fn looks_like_key(value: &str) -> bool {
-    let candidate = value.rsplit('=').next().unwrap_or(value);
-    candidate.len() >= 24
-        && candidate
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
-        && candidate.chars().any(|c| c.is_ascii_digit())
-        && candidate.chars().any(|c| c.is_ascii_alphabetic())
+fn has_folder(program: &str) -> bool {
+    program.contains('/') || program.contains('\\')
 }
 
-fn secret_flag(arg: &str) -> bool {
-    let name = arg.trim_start_matches('-');
-    arg.starts_with('-') && sensitive_name(name.split('=').next().unwrap_or(name))
+fn file_name(program: &str) -> String {
+    program
+        .rsplit(['/', '\\'])
+        .next()
+        .filter(|name| !name.is_empty())
+        .unwrap_or(program)
+        .to_owned()
 }
 
-pub fn export(profile: &AgentProfile) -> Exported {
+fn plural(count: usize, one: &str, many: &str) -> String {
+    if count == 1 {
+        format!("1 {one}")
+    } else {
+        format!("{count} {many}")
+    }
+}
+
+pub fn export(
+    profile: &AgentProfile,
+    mode: Mode,
+    selection: &Selection,
+) -> Result<Exported, ApiError> {
+    if mode == Mode::Portable
+        && (!selection.args.is_empty()
+            || !selection.values.is_empty()
+            || !selection.omit.is_empty()
+            || selection.program_path
+            || selection.without_adapter)
+    {
+        return Err(ApiError::bad_request(
+            "selection_needs_custom",
+            "choose fields to share in a custom export",
+        ));
+    }
+    if let Some(index) = selection
+        .args
+        .iter()
+        .find(|index| **index >= profile.args.len())
+    {
+        return Err(ApiError::bad_request(
+            "unknown_argument",
+            format!("the profile has no argument {}", index + 1),
+        ));
+    }
+    if let Some(name) = selection
+        .values
+        .iter()
+        .chain(&selection.omit)
+        .find(|name| !profile.env.contains_key(*name))
+    {
+        return Err(ApiError::bad_request(
+            "unknown_variable",
+            format!("the profile has no variable {name}"),
+        ));
+    }
+    if let Some(name) = selection
+        .values
+        .iter()
+        .find(|name| selection.omit.contains(name))
+    {
+        return Err(ApiError::bad_request(
+            "conflicting_selection",
+            format!("{name} cannot be both shared and left out"),
+        ));
+    }
     let homes = homes();
     let mut warnings = Vec::new();
-    let program = if personal(&profile.command, &homes) {
-        let name = Path::new(&profile.command).file_name().map_or_else(
-            || profile.command.clone(),
-            |name| name.to_string_lossy().into_owned(),
-        );
+    let program = if has_folder(&profile.command) && !selection.program_path {
+        let name = file_name(&profile.command);
         warnings.push(format!(
-            "The program path is in your user folder; the file names only {name}, found through PATH on import."
+            "The program is written as {name}, without its folder: on the other computer it is looked up through PATH. Check which program it finds after importing."
         ));
         name
     } else {
+        if has_folder(&profile.command) && personal(&profile.command, &homes) {
+            warnings.push(
+                "You chose to share the program's folder, which is in your user folder.".to_owned(),
+            );
+        }
         profile.command.clone()
     };
     let mut args = Vec::new();
-    let mut skip_value = false;
     for (index, arg) in profile.args.iter().enumerate() {
-        if skip_value {
-            skip_value = false;
-            warnings.push(format!(
-                "Argument {} was left out: it follows an option that looks like it takes a secret.",
-                index + 1
-            ));
-            continue;
-        }
-        if secret_flag(arg) {
-            if arg.contains('=') {
-                warnings.push(format!(
-                    "Argument {} was left out: it looks like it holds a secret.",
-                    index + 1
-                ));
-            } else {
-                warnings.push(format!(
-                    "Argument {} was left out: it looks like an option that takes a secret.",
-                    index + 1
-                ));
-                skip_value = true;
-            }
-            continue;
-        }
-        if looks_like_key(arg) {
-            warnings.push(format!(
-                "Argument {} was left out: it looks like a key.",
-                index + 1
-            ));
+        if !selection.args.contains(&index) {
             continue;
         }
         if personal(arg, &homes) {
             warnings.push(format!(
-                "Argument {} was left out: it holds a path in your user folder.",
+                "You chose to share argument {}, which holds a path in your user folder.",
                 index + 1
             ));
-            continue;
         }
         args.push(arg.clone());
     }
+    let left_out = profile.args.len() - args.len();
+    if left_out > 0 {
+        warnings.push(format!(
+            "{} left out. Choose a custom export to share the ones you pick.",
+            plural(left_out, "argument is", "arguments are")
+        ));
+    }
     let mut environment = BTreeMap::new();
+    let mut without_value = 0;
     for (name, value) in &profile.env {
-        let kept = if sensitive_name(name) {
-            warnings.push(format!(
-                "The value of {name} was left out: its name suggests a secret."
-            ));
-            None
-        } else if looks_like_key(value) {
-            warnings.push(format!(
-                "The value of {name} was left out: it looks like a key."
-            ));
-            None
-        } else if personal(value, &homes) {
-            warnings.push(format!(
-                "The value of {name} was left out: it holds a path in your user folder."
-            ));
+        if selection.omit.contains(name) {
+            continue;
+        }
+        if selection.values.contains(name) {
+            if sensitive_name(name) {
+                warnings.push(format!(
+                    "You chose to share the value of {name}, whose name suggests a secret."
+                ));
+            }
+            if personal(value, &homes) {
+                warnings.push(format!(
+                    "You chose to share the value of {name}, which holds a path in your user folder."
+                ));
+            }
+            environment.insert(name.clone(), Some(value.clone()));
+        } else {
+            without_value += 1;
+            environment.insert(name.clone(), None);
+        }
+    }
+    if without_value > 0 {
+        warnings.push(format!(
+            "The values of {} are left out: whoever imports the profile sets them.",
+            plural(without_value, "variable", "variables")
+        ));
+    }
+    let profile = PortableProfile {
+        format_version: FORMAT_VERSION,
+        name: profile.name.clone(),
+        program,
+        args,
+        environment,
+        adapter: if selection.without_adapter {
             None
         } else {
-            Some(value.clone())
-        };
-        environment.insert(name.clone(), kept);
-    }
-    Exported {
-        profile: PortableProfile {
-            format_version: FORMAT_VERSION,
-            name: profile.name.clone(),
-            program,
-            args,
-            environment,
-            adapter: profile.adapter.clone(),
+            profile.adapter.clone()
         },
+    };
+    let text = serde_json::to_string_pretty(&profile).map_err(ApiError::internal)? + "\n";
+    Ok(Exported {
+        mode,
+        profile,
+        text,
         warnings,
-    }
+    })
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -246,13 +327,31 @@ pub fn check(
         args: args.clone(),
         env: env.clone(),
     };
-    let cwd = std::env::current_dir().unwrap_or_else(|_| std::env::temp_dir());
-    let resolved_program = bridge_core::launch::resolve(&config, &cwd)
-        .ok()
-        .map(|program| program.path.to_string_lossy().into_owned());
-    if resolved_program.is_none() {
-        warnings.push(format!("{program} was not found on this computer."));
+    if let Some(path) = profile
+        .environment
+        .keys()
+        .find(|name| bridge_core::launch::is_path_variable(name))
+    {
+        warnings.push(format!(
+            "The profile sets {path}, which decides where {program} is looked up: check the folders it lists."
+        ));
     }
+    let relative = has_folder(&program) && !Path::new(&program).is_absolute();
+    let resolved_program = if relative {
+        warnings.push(format!(
+            "{program} is a path inside the project folder: each session runs the file found there, which the project's content decides."
+        ));
+        None
+    } else {
+        let cwd = std::env::current_dir().unwrap_or_else(|_| std::env::temp_dir());
+        let resolved = bridge_core::launch::resolve(&config, &cwd)
+            .ok()
+            .map(|program| program.path.to_string_lossy().into_owned());
+        if resolved.is_none() {
+            warnings.push(format!("{program} was not found on this computer."));
+        }
+        resolved
+    };
     warnings.push(
         "Nothing runs when you import. Review the program, arguments and variables, then mark the profile as reviewed before starting a session with it."
             .to_owned(),
@@ -291,24 +390,45 @@ pub fn imported(id: String, checked: Checked) -> AgentProfile {
 mod tests {
     use super::*;
 
+    // Values no detector would take for secrets: short, without digits, with
+    // spaces, over several lines, inside a URL, a bare argument, under a plain
+    // variable name, a personal path, an identifier inside a sentence.
+    const SECRETS: &[&str] = &[
+        "hunter",
+        "correct horse battery staple",
+        "first line\nsecond line",
+        "someone:pass@example.test",
+        "plainword",
+        "someone\\private",
+        "/home/someone",
+        "acct-in-the-middle",
+    ];
+
     fn profile() -> AgentProfile {
+        let strings = |values: &[&str]| values.iter().map(|value| (*value).to_owned()).collect();
         AgentProfile {
-            id: "claude".to_owned(),
-            name: "Claude".to_owned(),
-            command: "claude".to_owned(),
-            args: vec![
-                "--model".to_owned(),
-                "opus".to_owned(),
-                "--api-key".to_owned(),
-                "sk-not-a-real-key".to_owned(),
-                "--token=abc".to_owned(),
-                "a1b2c3d4e5f6a1b2c3d4e5f6a1b2".to_owned(),
-                "/home/someone/notes".to_owned(),
-            ],
+            id: "agent".to_owned(),
+            name: "Agent".to_owned(),
+            command: "C:\\Users\\someone\\tools\\agent.exe".to_owned(),
+            args: strings(&[
+                "--model",
+                "small",
+                "hunter",
+                "--endpoint",
+                "https://someone:pass@example.test/repo",
+                "plainword",
+                "--notes=/home/someone/notes",
+                "run acct-in-the-middle now",
+            ]),
             env: BTreeMap::from([
-                ("ANTHROPIC_API_KEY".to_owned(), "not-real".to_owned()),
                 ("EDITOR".to_owned(), "vim".to_owned()),
-                ("CACHE".to_owned(), "C:\\Users\\someone\\cache".to_owned()),
+                (
+                    "LABEL".to_owned(),
+                    "correct horse battery staple".to_owned(),
+                ),
+                ("MOTD".to_owned(), "first line\nsecond line".to_owned()),
+                ("CACHE".to_owned(), "C:\\Users\\someone\\private".to_owned()),
+                ("SERVICE_TOKEN".to_owned(), "hunter".to_owned()),
             ]),
             adapter: Some("claude-code".to_owned()),
             verified: true,
@@ -317,32 +437,113 @@ mod tests {
         }
     }
 
-    #[test]
-    fn export_leaves_out_secrets_and_personal_paths() {
-        let exported = export(&profile());
-        assert_eq!(exported.profile.args, vec!["--model", "opus"]);
-        assert_eq!(exported.profile.environment["ANTHROPIC_API_KEY"], None);
-        assert_eq!(
-            exported.profile.environment["EDITOR"].as_deref(),
-            Some("vim")
-        );
-        assert_eq!(exported.profile.environment["CACHE"], None);
-        assert_eq!(exported.warnings.len(), 7);
-        let text = serde_json::to_string(&exported.profile).unwrap();
-        for secret in ["not-real", "sk-not", "abc", "someone"] {
-            assert!(!text.contains(secret), "{secret}");
+    fn assert_no_secret(text: &str) {
+        for secret in SECRETS {
+            assert!(!text.contains(secret), "{secret:?} in {text}");
         }
     }
 
     #[test]
-    fn import_never_verifies_and_refuses_unknown_fields() {
-        let exported = export(&profile());
-        let checked = check(&exported.profile, |adapter| adapter == "claude-code").unwrap();
+    fn portable_export_holds_no_argument_and_no_value() {
+        let exported = export(&profile(), Mode::Portable, &Selection::default()).unwrap();
+        assert_eq!(exported.mode, Mode::Portable);
+        assert!(exported.profile.args.is_empty());
+        assert_eq!(exported.profile.program, "agent.exe");
+        assert_eq!(exported.profile.name, "Agent");
+        assert_eq!(exported.profile.adapter.as_deref(), Some("claude-code"));
         assert_eq!(
-            checked.preview.values_to_set,
-            vec!["ANTHROPIC_API_KEY", "CACHE"]
+            exported.profile.environment.keys().collect::<Vec<_>>(),
+            vec!["CACHE", "EDITOR", "LABEL", "MOTD", "SERVICE_TOKEN"]
         );
-        let imported = imported("claude-2".to_owned(), checked);
+        assert!(exported.profile.environment.values().all(Option::is_none));
+        assert_no_secret(&exported.text);
+        assert!(!exported.text.contains("vim") && !exported.text.contains("small"));
+        assert_eq!(
+            exported.text,
+            serde_json::to_string_pretty(&exported.profile).unwrap() + "\n"
+        );
+        assert!(
+            exported
+                .warnings
+                .iter()
+                .any(|warning| warning.contains("PATH"))
+        );
+        assert!(
+            exported
+                .warnings
+                .iter()
+                .any(|warning| warning.contains("8 arguments"))
+        );
+    }
+
+    #[test]
+    fn custom_export_holds_only_what_was_picked() {
+        let selection = Selection {
+            args: vec![0, 1],
+            values: vec!["EDITOR".to_owned(), "SERVICE_TOKEN".to_owned()],
+            omit: vec!["CACHE".to_owned()],
+            ..Selection::default()
+        };
+        let exported = export(&profile(), Mode::Custom, &selection).unwrap();
+        assert_eq!(exported.profile.args, vec!["--model", "small"]);
+        let environment = &exported.profile.environment;
+        assert_eq!(environment["EDITOR"].as_deref(), Some("vim"));
+        assert_eq!(environment["SERVICE_TOKEN"].as_deref(), Some("hunter"));
+        assert_eq!(environment["LABEL"], None);
+        assert!(!environment.contains_key("CACHE"));
+        assert!(
+            exported
+                .warnings
+                .iter()
+                .any(|warning| warning.contains("SERVICE_TOKEN"))
+        );
+        let text = exported.text.replace("\"hunter\"", "");
+        assert_no_secret(&text);
+        let whole = Selection {
+            program_path: true,
+            without_adapter: true,
+            ..Selection::default()
+        };
+        let exported = export(&profile(), Mode::Custom, &whole).unwrap();
+        assert_eq!(exported.profile.program, profile().command);
+        assert_eq!(exported.profile.adapter, None);
+    }
+
+    #[test]
+    fn a_selection_names_what_the_profile_has() {
+        let picked = |selection: Selection, mode| export(&profile(), mode, &selection).is_err();
+        let arg = Selection {
+            args: vec![0],
+            ..Selection::default()
+        };
+        assert!(
+            picked(arg, Mode::Portable),
+            "a choice needs a custom export"
+        );
+        let missing = Selection {
+            args: vec![8],
+            ..Selection::default()
+        };
+        assert!(picked(missing, Mode::Custom));
+        let unknown = Selection {
+            values: vec!["HOME".to_owned()],
+            ..Selection::default()
+        };
+        assert!(picked(unknown, Mode::Custom));
+        let both = Selection {
+            values: vec!["EDITOR".to_owned()],
+            omit: vec!["EDITOR".to_owned()],
+            ..Selection::default()
+        };
+        assert!(picked(both, Mode::Custom));
+    }
+
+    #[test]
+    fn import_never_verifies_and_refuses_unknown_fields() {
+        let exported = export(&profile(), Mode::Portable, &Selection::default()).unwrap();
+        let checked = check(&exported.profile, |adapter| adapter == "claude-code").unwrap();
+        assert_eq!(checked.preview.values_to_set.len(), 5);
+        let imported = imported("agent-2".to_owned(), checked);
         assert!(!imported.verified);
         assert_eq!(imported.adapter.as_deref(), Some("claude-code"));
         let unknown = check(&exported.profile, |_| false).unwrap();
@@ -354,5 +555,40 @@ mod tests {
         let mut future = exported.profile;
         future.format_version = 2;
         assert!(check(&future, |_| true).is_err());
+    }
+
+    #[test]
+    fn files_written_by_earlier_versions_still_import() {
+        let earlier = serde_json::json!({
+            "format_version": 1,
+            "name": "Claude",
+            "program": "claude",
+            "args": ["--model", "opus"],
+            "environment": {"EDITOR": "vim", "ANTHROPIC_API_KEY": null},
+            "adapter": "claude-code"
+        });
+        let profile: PortableProfile = serde_json::from_value(earlier).unwrap();
+        let checked = check(&profile, |_| true).unwrap();
+        assert_eq!(checked.preview.args, vec!["--model", "opus"]);
+        assert_eq!(checked.env["EDITOR"], "vim");
+        assert_eq!(checked.preview.values_to_set, vec!["ANTHROPIC_API_KEY"]);
+        assert!(!imported("claude".to_owned(), checked).verified);
+    }
+
+    #[test]
+    fn import_points_at_what_decides_the_program() {
+        let profile = PortableProfile {
+            format_version: FORMAT_VERSION,
+            name: "Local".to_owned(),
+            program: "tools/agent".to_owned(),
+            args: Vec::new(),
+            environment: BTreeMap::from([("PATH".to_owned(), None)]),
+            adapter: None,
+        };
+        let checked = check(&profile, |_| true).unwrap();
+        assert_eq!(checked.preview.resolved_program, None);
+        let warnings = checked.preview.warnings.join("\n");
+        assert!(warnings.contains("inside the project folder"), "{warnings}");
+        assert!(warnings.contains("The profile sets PATH"), "{warnings}");
     }
 }

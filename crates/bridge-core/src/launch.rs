@@ -78,7 +78,7 @@ pub fn spawn_spec(
     })
 }
 
-fn is_path_variable(name: &str) -> bool {
+pub fn is_path_variable(name: &str) -> bool {
     if cfg!(windows) {
         name.eq_ignore_ascii_case("PATH")
     } else {

@@ -15,6 +15,7 @@ import type {
   Execution,
   ExportFormat,
   ExportScope,
+  ExportSelection,
   ExportedProfile,
   FileDiff,
   GitOperation,
@@ -220,10 +221,13 @@ export const api = {
     environment: (profileId: string) =>
       request<{ env: Record<string, string> }>("GET", `/agents/${id(profileId)}/environment`),
     exportProfile: (profileId: string) => request<ExportedProfile>("GET", `/agents/${id(profileId)}/export`),
+    exportCustom: (profileId: string, selection: ExportSelection) =>
+      request<ExportedProfile>("POST", `/agents/${id(profileId)}/export`, { mode: "custom", selection }),
     previewImport: (profile: PortableProfile) =>
       request<ImportPreview>("POST", "/agents/import/preview", { profile }),
     importProfile: (profile: PortableProfile) => request<AgentProfile>("POST", "/agents/import", { profile }),
-    verify: (profileId: string) => request<AgentProfile>("POST", `/agents/${id(profileId)}/verify`),
+    verify: (profileId: string, updatedAt: number) =>
+      request<AgentProfile>("POST", `/agents/${id(profileId)}/verify`, { updated_at: updatedAt }),
   },
 
   integrations: {

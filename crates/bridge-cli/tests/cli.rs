@@ -1038,9 +1038,60 @@ fn integration_commands_read_manage_and_report_through_the_command_line() {
     assert!(exported.stderr().contains("Note:"), "{}", exported.stderr());
     let file = std::fs::read_to_string(&exported_path).expect("exported");
     assert!(!file.contains("not-a-real-key-123"), "{file}");
+    let portable: Value = serde_json::from_str(&file).expect("json");
+    assert_eq!(portable["environment"]["EXAMPLE_API_KEY"], Value::Null);
+    assert_eq!(portable["args"], json!([]), "no argument leaves unpicked");
+    let (_, preview) = home.call(port, "GET", "/api/v1/agents/claude-sim/export", None);
     assert_eq!(
-        serde_json::from_str::<Value>(&file).expect("json")["environment"]["EXAMPLE_API_KEY"],
-        Value::Null
+        preview["text"].as_str(),
+        Some(file.as_str()),
+        "the file is the preview"
+    );
+    let custom_path = home.dir.path().join("claude-custom.json");
+    let custom_text = custom_path.to_string_lossy().into_owned();
+    let unconfirmed = home.run(&[
+        "profiles",
+        "export",
+        "claude-sim",
+        "--custom",
+        "--arg",
+        "1",
+        "--output",
+        &custom_text,
+    ]);
+    assert_eq!(unconfirmed.code(), 5, "a custom export is confirmed");
+    assert!(!custom_path.exists());
+    let custom = home.run(&[
+        "profiles",
+        "export",
+        "claude-sim",
+        "--custom",
+        "--arg",
+        "1",
+        "--value",
+        "EXAMPLE_API_KEY",
+        "--yes",
+        "--output",
+        &custom_text,
+    ]);
+    custom.succeeds();
+    let custom_file = std::fs::read_to_string(&custom_path).expect("custom export");
+    assert!(
+        custom.stderr().contains(&custom_file),
+        "the preview is the file: {}",
+        custom.stderr()
+    );
+    let picked: Value = serde_json::from_str(&custom_file).expect("json");
+    assert_eq!(picked["args"], json!(["write-env"]));
+    assert_eq!(
+        picked["environment"]["EXAMPLE_API_KEY"],
+        "not-a-real-key-123"
+    );
+    assert_eq!(
+        home.run(&["profiles", "export", "claude-sim", "--arg", "1"])
+            .code(),
+        2,
+        "picking needs --custom"
     );
     assert_eq!(home.run(&["profiles", "import", &exported_text]).code(), 5);
     let imported = home.run(&["profiles", "import", &exported_text, "--yes", "--json"]);

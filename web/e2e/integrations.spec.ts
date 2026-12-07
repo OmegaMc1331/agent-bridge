@@ -160,11 +160,22 @@ test("integrations, tokens, reported agent state and portable profiles from the 
     await settings.getByRole("button", { name: `Export Example ${browserName}` }).click();
     const exported = page.getByRole("dialog", { name: `Export Example ${browserName}` });
     await expect(exported.getByLabel("File contents")).toContainText('"adapter": "example-agent"');
+    await expect(exported.getByLabel("File contents")).toContainText('"args": []');
+    await exported.getByRole("radio", { name: /Custom/ }).click();
+    await exported.getByRole("checkbox", { name: "--auto" }).check();
+    await expect(exported.getByLabel("File contents")).toContainText('"--auto"');
+    await expect(exported.getByRole("button", { name: "Save file" })).toBeDisabled();
+    await exported.getByRole("checkbox", { name: /I checked the file above/ }).check();
+    await expectAccessible(page, "dialog[open]:last-of-type");
+    const shown = await exported.getByLabel("File contents").textContent();
     const download = page.waitForEvent("download");
     await exported.getByRole("button", { name: "Save file" }).click();
     const file = join(state().home, `exported-${browserName}.json`);
     await (await download).saveAs(file);
-    expect(JSON.parse(readFileSync(file, "utf8")).format_version).toBe(1);
+    const saved = readFileSync(file, "utf8");
+    expect(saved).toBe(shown);
+    expect(JSON.parse(saved).format_version).toBe(1);
+    expect(JSON.parse(saved).args).toEqual(["--auto"]);
 
     await settings.getByRole("button", { name: "Import" }).click();
     const importing = page.getByRole("dialog", { name: "Import an agent profile" });

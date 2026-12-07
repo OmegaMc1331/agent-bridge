@@ -227,21 +227,103 @@ describe("portable profiles", () => {
     await waitFor(() => expect(imported).toHaveBeenCalled());
   });
 
-  it("shows an export without its secret values", async () => {
+  it("shows the portable file exactly as saved, with no argument and no value", async () => {
+    const portable = {
+      format_version: 1,
+      name: "Imported agent",
+      program: "agent",
+      args: [],
+      environment: { API_URL: null },
+      adapter: null,
+    };
+    const text = `${JSON.stringify(portable, null, 2)}\n`;
+    const exported = vi.spyOn(api.agents, "exportProfile").mockResolvedValue({
+      mode: "portable",
+      profile: portable,
+      text,
+      warnings: ["1 argument is left out."],
+    });
+    const custom = vi.spyOn(api.agents, "exportCustom");
+    const { container } = render(
+      <ExportProfileDialog profile={profile({ verified: true })} onClose={() => undefined} />,
+    );
+    expect(await screen.findByText("1 argument is left out.")).toBeInTheDocument();
+    expect(screen.getByLabelText("File contents").textContent).toBe(text);
+    expect(screen.queryByTestId("export-choices")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Save file" })).toBeEnabled();
+    expect(exported).toHaveBeenCalledWith("imported");
+    expect(custom).not.toHaveBeenCalled();
+    expect(await accessibilityViolations(container)).toEqual([]);
+  });
+
+  it("shares in a custom export only what is picked, after confirmation", async () => {
+    const user = userEvent.setup();
     vi.spyOn(api.agents, "exportProfile").mockResolvedValue({
+      mode: "portable",
       profile: {
         format_version: 1,
         name: "Imported agent",
         program: "agent",
         args: [],
-        environment: { API_KEY: null },
+        environment: {},
         adapter: null,
       },
-      warnings: ["The value of API_KEY was left out."],
+      text: "{}\n",
+      warnings: [],
     });
-    render(<ExportProfileDialog profile={profile({ verified: true })} onClose={() => undefined} />);
-    expect(await screen.findByText("The value of API_KEY was left out.")).toBeInTheDocument();
-    expect(screen.getByLabelText("File contents").textContent).toContain('"API_KEY": null');
+    const custom = vi.spyOn(api.agents, "exportCustom").mockImplementation(async (_id, selection) => ({
+      mode: "custom",
+      profile: {
+        format_version: 1,
+        name: "Imported agent",
+        program: "agent",
+        args: [],
+        environment: {},
+        adapter: null,
+      },
+      text: `custom ${JSON.stringify(selection)}\n`,
+      warnings: [],
+    }));
+    const { container } = render(
+      <ExportProfileDialog profile={profile({ verified: true })} onClose={() => undefined} />,
+    );
+    await user.click(await screen.findByRole("radio", { name: /Custom/ }));
+    const choices = await screen.findByTestId("export-choices");
+    expect(within(choices).getByRole("checkbox", { name: "--fast" })).not.toBeChecked();
+    expect(within(choices).getByRole("combobox", { name: "What to share of API_URL" })).toHaveValue("name");
+    await waitFor(() =>
+      expect(custom).toHaveBeenLastCalledWith("imported", {
+        args: [],
+        values: [],
+        omit: [],
+        program_path: false,
+        without_adapter: false,
+      }),
+    );
+    await user.click(within(choices).getByRole("checkbox", { name: "--fast" }));
+    await user.selectOptions(
+      within(choices).getByRole("combobox", { name: "What to share of API_URL" }),
+      "value",
+    );
+    await waitFor(() =>
+      expect(custom).toHaveBeenLastCalledWith("imported", {
+        args: [0],
+        values: ["API_URL"],
+        omit: [],
+        program_path: false,
+        without_adapter: false,
+      }),
+    );
+    await waitFor(() =>
+      expect(screen.getByLabelText("File contents").textContent).toBe(
+        `custom ${JSON.stringify({ args: [0], values: ["API_URL"], omit: [], program_path: false, without_adapter: false })}\n`,
+      ),
+    );
+    const save = screen.getByRole("button", { name: "Save file" });
+    expect(save).toBeDisabled();
+    await user.click(screen.getByRole("checkbox", { name: /I checked the file above/ }));
+    expect(save).toBeEnabled();
+    expect(await accessibilityViolations(container)).toEqual([]);
   });
 
   it("allows an imported profile only after review", async () => {
@@ -252,7 +334,7 @@ describe("portable profiles", () => {
     expect(screen.getByText("/usr/bin/agent")).toBeInTheDocument();
     expect(screen.getByText("API_URL")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Allow this profile" }));
-    await waitFor(() => expect(verify).toHaveBeenCalledWith("imported"));
+    await waitFor(() => expect(verify).toHaveBeenCalledWith("imported", 1));
   });
 });
 

@@ -314,7 +314,9 @@ pub enum IntegrationsCommand {
 
 #[derive(Subcommand)]
 pub enum ProfilesCommand {
-    #[command(about = "Write an agent profile to a file, without secrets")]
+    #[command(
+        about = "Write an agent profile to a file: the program, the variable names and the adapter, no argument and no value unless you pick them"
+    )]
     Export {
         id: String,
         #[arg(
@@ -323,6 +325,42 @@ pub enum ProfilesCommand {
             help = "Write to this file instead of the standard output"
         )]
         output: Option<PathBuf>,
+        #[arg(
+            long,
+            help = "Choose what to share beyond the program, the variable names and the adapter"
+        )]
+        custom: bool,
+        #[arg(
+            long = "arg",
+            value_name = "NUMBER",
+            requires = "custom",
+            help = "Share this argument, counted from 1 (repeatable)"
+        )]
+        args: Vec<usize>,
+        #[arg(
+            long = "value",
+            value_name = "NAME",
+            requires = "custom",
+            help = "Share the value of this variable (repeatable)"
+        )]
+        values: Vec<String>,
+        #[arg(
+            long = "omit",
+            value_name = "NAME",
+            requires = "custom",
+            help = "Leave this variable out, name included (repeatable)"
+        )]
+        omit: Vec<String>,
+        #[arg(
+            long,
+            requires = "custom",
+            help = "Share the program with its folder rather than its file name"
+        )]
+        program_path: bool,
+        #[arg(long, requires = "custom", help = "Leave the adapter out")]
+        without_adapter: bool,
+        #[arg(long, help = "Do not ask before writing a custom export")]
+        yes: bool,
     },
     #[command(
         about = "Import an agent profile from a file; nothing runs, and it must be reviewed before use"
@@ -756,8 +794,8 @@ fn confirm(question: &str, yes: bool) -> Result<(), Failure> {
             "confirmation needed: run again with --yes",
         ));
     }
-    print!("{question} [y/N] ");
-    let _ = std::io::stdout().flush();
+    eprint!("{question} [y/N] ");
+    let _ = std::io::stderr().flush();
     let mut answer = String::new();
     std::io::stdin()
         .read_line(&mut answer)
@@ -1089,13 +1127,52 @@ fn describe(detail: &Value) {
 pub fn profiles(command: ProfilesCommand) -> Outcome {
     let info = running()?;
     match command {
-        ProfilesCommand::Export { id, output } => {
-            let exported = admin(&info, "GET", &format!("/api/v1/agents/{id}/export"), None)?;
+        ProfilesCommand::Export {
+            id,
+            output,
+            custom,
+            args,
+            values,
+            omit,
+            program_path,
+            without_adapter,
+            yes,
+        } => {
+            let path = format!("/api/v1/agents/{id}/export");
+            let exported = if custom {
+                let mut positions = Vec::new();
+                for number in args {
+                    positions.push(
+                        number
+                            .checked_sub(1)
+                            .ok_or_else(|| Failure::new(FAILED, "arguments are counted from 1"))?,
+                    );
+                }
+                let body = json!({
+                    "mode": "custom",
+                    "selection": {
+                        "args": positions,
+                        "values": values,
+                        "omit": omit,
+                        "program_path": program_path,
+                        "without_adapter": without_adapter,
+                    },
+                });
+                admin(&info, "POST", &path, Some(&body))?
+            } else {
+                admin(&info, "GET", &path, None)?
+            };
             for warning in exported["warnings"].as_array().cloned().unwrap_or_default() {
                 eprintln!("Note: {}", warning.as_str().unwrap_or_default());
             }
-            let text =
-                serde_json::to_string_pretty(&exported["profile"]).unwrap_or_default() + "\n";
+            let text = exported["text"].as_str().unwrap_or_default().to_owned();
+            if custom {
+                eprintln!("The file will hold exactly this:\n{text}");
+                confirm(
+                    "Anyone with this file can read what you chose to share. Write it?",
+                    yes,
+                )?;
+            }
             match output {
                 Some(path) => {
                     std::fs::write(&path, text).map_err(|error| {

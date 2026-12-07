@@ -1493,11 +1493,8 @@ fn ext30_profiles_export_without_secrets_and_import_unreviewed() {
     assert!(!text.contains("k3y-value-not-real") && !text.contains("token-value-not-real"));
     assert_eq!(exported["profile"]["format_version"], 1);
     assert!(exported["profile"]["environment"]["SERVICE_TOKEN"].is_null());
-    assert_eq!(exported["profile"]["environment"]["EDITOR"], "vim");
-    assert_eq!(
-        exported["profile"]["args"],
-        json!(["args", "--model", "small"])
-    );
+    assert!(exported["profile"]["environment"]["EDITOR"].is_null());
+    assert_eq!(exported["profile"]["args"], json!([]));
     assert!(!exported["warnings"].as_array().unwrap().is_empty());
 
     let mut profile = exported["profile"].clone();
@@ -1508,6 +1505,7 @@ fn ext30_profiles_export_without_secrets_and_import_unreviewed() {
             .to_string_lossy()
     );
     profile["environment"]["SERVICE_TOKEN"] = Value::Null;
+    profile["args"] = json!(["args"]);
     let (status, preview) = daemon.call(
         "POST",
         "/api/v1/agents/import/preview",
@@ -1515,7 +1513,7 @@ fn ext30_profiles_export_without_secrets_and_import_unreviewed() {
         Some(json!({"profile": profile})),
     );
     assert_eq!(status, 200, "{preview}");
-    assert_eq!(preview["values_to_set"], json!(["SERVICE_TOKEN"]));
+    assert_eq!(preview["values_to_set"], json!(["EDITOR", "SERVICE_TOKEN"]));
     assert!(preview.get("env").is_none());
     let (status, imported) = daemon.call(
         "POST",
@@ -1550,7 +1548,7 @@ fn ext30_profiles_export_without_secrets_and_import_unreviewed() {
         "POST",
         &format!("/api/v1/agents/{id}/verify"),
         Some(&owner),
-        None,
+        Some(json!({"updated_at": imported["updated_at"]})),
     );
     assert_eq!(status, 200);
     assert_eq!(verified["verified"], true);
@@ -2124,3 +2122,6 @@ mod cursors;
 
 #[path = "integrations/isolation.rs"]
 mod isolation;
+
+#[path = "integrations/profiles.rs"]
+mod profiles;

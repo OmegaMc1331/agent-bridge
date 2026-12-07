@@ -222,7 +222,7 @@ pub fn router(app: Arc<App>) -> Router {
         )
         .route(
             "/api/v1/agents/{id}/export",
-            get(integrations::export_profile),
+            get(integrations::export_profile).post(integrations::export_profile_custom),
         )
         .route(
             "/api/v1/agents/{id}/verify",

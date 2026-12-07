@@ -921,8 +921,25 @@ export interface PortableProfile {
   adapter: string | null;
 }
 
+export type ExportMode = "portable" | "custom";
+
+/** What a custom export shares beyond the program, the variable names and the adapter. */
+export interface ExportSelection {
+  /** Arguments to include, by position from 0. */
+  args: number[];
+  /** Variables whose value is included. */
+  values: string[];
+  /** Variables left out, name included. */
+  omit: string[];
+  program_path: boolean;
+  without_adapter: boolean;
+}
+
 export interface ExportedProfile {
+  mode: ExportMode;
   profile: PortableProfile;
+  /** The file, exactly as it is saved. */
+  text: string;
   warnings: string[];
 }
 

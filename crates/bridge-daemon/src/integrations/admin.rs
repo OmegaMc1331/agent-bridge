@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use super::adapters::{self, BuiltIn, Capability};
-use super::profiles::{self, Exported, PortableProfile, Preview};
+use super::profiles::{self, Exported, Mode, PortableProfile, Preview, Selection};
 use super::registry::{IntegrationView, Kind, Manifest, ManifestType, manifest_of, new_record};
 use super::{Access, MAX_TOKEN_NAME_CHARS, Resources, Scope, now_plus_days};
 use crate::App;
@@ -626,6 +626,27 @@ pub async fn refresh_adapters(app: &App) {
     }
 }
 
+pub fn imported_profile(app: &App, id: &str) -> bool {
+    app.integrations
+        .registry
+        .record(&format!("profile:{id}"))
+        .is_some()
+}
+
+pub async fn unreview_profile(app: &App, id: &str) -> Result<(), ApiError> {
+    if let Some(mut record) = app.integrations.registry.record(&format!("profile:{id}")) {
+        record.enabled = false;
+        record.updated_at = now_ms();
+        app.integrations
+            .registry
+            .save(&app.database, record)
+            .await?;
+        tracing::info!(profile = %id, "imported agent profile changed, to be reviewed again");
+        let _ = app.events.send(Event::IntegrationsChanged);
+    }
+    Ok(())
+}
+
 pub async fn forget_profile(app: &App, id: &str) {
     let package = format!("profile:{id}");
     if app.integrations.registry.record(&package).is_some()
@@ -647,7 +668,32 @@ pub async fn export_profile(
     UrlPath(id): UrlPath<String>,
 ) -> ApiResult<Exported> {
     let profile = load_profile(&app, &id).await?;
-    Ok(Json(profiles::export(&profile)))
+    Ok(Json(profiles::export(
+        &profile,
+        Mode::Portable,
+        &Selection::default(),
+    )?))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ExportBody {
+    mode: Mode,
+    #[serde(default)]
+    selection: Selection,
+}
+
+pub async fn export_profile_custom(
+    State(app): State<Arc<App>>,
+    UrlPath(id): UrlPath<String>,
+    ApiJson(body): ApiJson<ExportBody>,
+) -> ApiResult<Exported> {
+    let profile = load_profile(&app, &id).await?;
+    Ok(Json(profiles::export(
+        &profile,
+        body.mode,
+        &body.selection,
+    )?))
 }
 
 #[derive(Deserialize)]
@@ -697,11 +743,25 @@ pub async fn import_profile(
     ))
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct VerifyBody {
+    /// The version of the profile that was reviewed.
+    updated_at: i64,
+}
+
 pub async fn verify_profile(
     State(app): State<Arc<App>>,
     UrlPath(id): UrlPath<String>,
+    ApiJson(body): ApiJson<VerifyBody>,
 ) -> ApiResult<ProfileView> {
     let mut profile = load_profile(&app, &id).await?;
+    if profile.updated_at != body.updated_at {
+        return Err(ApiError::conflict(
+            "profile_changed",
+            "the profile changed after you opened it; review it again",
+        ));
+    }
     if !profile.verified {
         profile.verified = true;
         profile.updated_at = now_ms();

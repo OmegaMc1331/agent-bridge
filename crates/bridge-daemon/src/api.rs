@@ -540,11 +540,30 @@ pub async fn update_profile(
     ApiJson(body): ApiJson<ProfileBody>,
 ) -> ApiResult<ProfileView> {
     let mut profile = load_profile(&app, &id).await?;
+    let before = (
+        profile.command.clone(),
+        profile.args.clone(),
+        profile.env.clone(),
+        profile.adapter.clone(),
+    );
     profile.name = validate::display_name("name", &body.name)?;
     profile.command = validate::command(&body.command)?;
     profile.args = validate::args(&body.args)?;
     profile.env = validate::environment_update(&body.env, &profile.env)?;
     profile.adapter = profile_adapter(&app, body.adapter.as_ref())?;
+    let changed = before
+        != (
+            profile.command.clone(),
+            profile.args.clone(),
+            profile.env.clone(),
+            profile.adapter.clone(),
+        );
+    // What was reviewed in an imported profile is what it runs, so a change
+    // to it is reviewed again.
+    if changed && profile.verified && crate::integrations::imported_profile(&app, &id) {
+        profile.verified = false;
+        crate::integrations::unreview_profile(&app, &id).await?;
+    }
     profile.updated_at = now_ms();
     app.database.update_profile(&profile).await?;
     let _ = app.events.send(Event::ProfilesChanged);
