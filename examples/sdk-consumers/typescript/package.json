@@ -1,0 +1,10 @@
+{
+  "name": "agent-bridge-sdk-consumer",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Reads Agent Bridge through the TypeScript SDK; check.mjs installs the packaged SDK",
+  "scripts": {
+    "start": "node index.mjs"
+  }
+}

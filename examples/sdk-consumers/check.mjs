@@ -1,0 +1,129 @@
+#!/usr/bin/env node
+// Packages both SDKs as a release ships them, installs each package in a
+// project of its own outside this repository, and runs that project against
+// a real Agent Bridge. Everything happens in a temporary folder.
+//
+//   node examples/sdk-consumers/check.mjs path/to/agent-bridge
+
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import net from "node:net";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const root = path.resolve(here, "..", "..");
+const bin = path.resolve(process.argv[2] ?? "");
+if (!process.argv[2] || !fs.existsSync(bin)) {
+  console.error("usage: node check.mjs path/to/agent-bridge");
+  process.exit(2);
+}
+const windows = process.platform === "win32";
+const work = fs.mkdtempSync(path.join(os.tmpdir(), "ab-sdk-consumers-"));
+const data = path.join(work, "data");
+
+function run(command, args, options = {}) {
+  return execFileSync(command, args, {
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "inherit"],
+    ...options,
+  });
+}
+
+// npm is a batch file on Windows, which only a shell runs; its script is not.
+function npm(args, options) {
+  return windows
+    ? run(process.execPath, [path.join(path.dirname(process.execPath), "node_modules", "npm", "bin", "npm-cli.js"), ...args], options)
+    : run("npm", args, options);
+}
+
+// The Rust SDK as `cargo package` makes it, unpacked like a downloaded crate.
+const target = process.env.CARGO_TARGET_DIR ? path.resolve(process.env.CARGO_TARGET_DIR) : path.join(root, "target");
+run("cargo", ["package", "-p", "agent-bridge-sdk", "--allow-dirty", "--no-verify", "--locked"], { cwd: root });
+const version = JSON.parse(run("cargo", ["metadata", "--no-deps", "--format-version", "1"], { cwd: root })).packages.find(
+  (item) => item.name === "agent-bridge-sdk",
+).version;
+const crate = path.join(target, "package", `agent-bridge-sdk-${version}.crate`);
+assert.ok(fs.existsSync(crate), `${crate} was not made`);
+const vendor = path.join(work, "vendor");
+fs.mkdirSync(vendor);
+// The tar of Windows itself: the one Git brings reads C: as a host name.
+const tar = windows ? path.join(process.env.SystemRoot ?? "C:/Windows", "System32", "tar.exe") : "tar";
+run(tar, ["-xzf", crate, "-C", vendor]);
+const rustProject = path.join(work, "rust");
+fs.cpSync(path.join(here, "rust"), rustProject, { recursive: true });
+const manifest = path.join(rustProject, "Cargo.toml");
+const unpacked = path.join(vendor, `agent-bridge-sdk-${version}`).replaceAll("\\", "/");
+fs.writeFileSync(
+  manifest,
+  fs.readFileSync(manifest, "utf8").replace('path = "../../../crates/bridge-sdk"', `path = "${unpacked}"`),
+);
+fs.copyFileSync(path.join(root, "Cargo.lock"), path.join(rustProject, "Cargo.lock"));
+run("cargo", ["build", "--quiet"], {
+  cwd: rustProject,
+  env: { ...process.env, CARGO_TARGET_DIR: path.join(work, "rust-target") },
+});
+const rustConsumer = path.join(work, "rust-target", "debug", `agent-bridge-sdk-consumer${windows ? ".exe" : ""}`);
+
+// The TypeScript SDK as `npm pack` makes it, installed from the tarball.
+const sdk = path.join(root, "sdk", "typescript");
+// npm 10 prints a list, npm 11 and later an object keyed by package name.
+const listed = JSON.parse(npm(["pack", "--json", "--pack-destination", work], { cwd: sdk }));
+const packed = Array.isArray(listed) ? listed[0] : Object.values(listed)[0];
+const tarball = path.join(work, packed.filename);
+const tsProject = path.join(work, "typescript");
+fs.cpSync(path.join(here, "typescript"), tsProject, { recursive: true });
+npm(["install", "--no-audit", "--no-fund", "--ignore-scripts", tarball], { cwd: tsProject });
+// The consumer is type-checked against the declarations the package ships.
+run(process.execPath, [
+  path.join(sdk, "node_modules", "typescript", "bin", "tsc"),
+  "--noEmit",
+  "--allowJs",
+  "--checkJs",
+  "--module",
+  "nodenext",
+  "--target",
+  "es2022",
+  "--strict",
+  path.join(tsProject, "index.mjs"),
+]);
+
+const port = await new Promise((resolve) => {
+  const server = net.createServer();
+  server.listen(0, "127.0.0.1", () => {
+    const { port } = server.address();
+    server.close(() => resolve(port));
+  });
+});
+const env = { ...process.env, AGENT_BRIDGE_HOME: data, AGENT_BRIDGE_PORT: "" };
+const cli = (...args) => run(bin, args, { env });
+cli("start", "--port", String(port));
+try {
+  const created = JSON.parse(cli("token", "create", "--name", "SDK consumers", "--scope", "sessions:read,events:read", "--json"));
+  assert.match(created.secret, /^abt_[0-9a-f]{16}_[0-9a-f]{64}$/);
+  const consumerEnv = {
+    ...process.env,
+    AGENT_BRIDGE_URL: `http://127.0.0.1:${port}`,
+    AGENT_BRIDGE_TOKEN: created.secret,
+  };
+  for (const [name, command, args, cwd] of [
+    ["rust", rustConsumer, [], rustProject],
+    ["typescript", process.execPath, ["index.mjs"], tsProject],
+  ]) {
+    const summary = JSON.parse(run(command, args, { cwd, env: consumerEnv }));
+    assert.equal(summary.sdk, name);
+    assert.equal(summary.api_version, "1.0");
+    assert.equal(summary.product_version, version);
+    assert.deepEqual(summary.sessions, []);
+    assert.equal(typeof summary.events, "number");
+    assert.equal(summary.ready, true, `${name}: the stream starts with ready`);
+    assert.equal(summary.projects, "insufficient_scope", `${name}: a scope it lacks is refused`);
+    const from = name === "rust" ? path.basename(crate) : packed.filename;
+    console.log(`${name} SDK from ${from} against Agent Bridge ${summary.product_version}: ok`);
+  }
+} finally {
+  cli("stop");
+  fs.rmSync(work, { recursive: true, force: true, maxRetries: 5 });
+}

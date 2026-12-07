@@ -159,12 +159,19 @@ jobs:
           npm ci
           npm run typecheck
           npm run build
-          AGENT_BRIDGE_BIN="$GITHUB_WORKSPACE/target/debug/agent-bridge${suffix}"           AGENT_BRIDGE_FIXTURE="$GITHUB_WORKSPACE/target/debug/bridge-fixture${suffix}"           npm test
+          export AGENT_BRIDGE_BIN="$GITHUB_WORKSPACE/target/debug/agent-bridge${suffix}"
+          export AGENT_BRIDGE_FIXTURE="$GITHUB_WORKSPACE/target/debug/bridge-fixture${suffix}"
+          npm test
       - name: Custom adapter example
         run: |
           suffix=""
           if [ "${{ runner.os }}" = "Windows" ]; then suffix=".exe"; fi
           node examples/custom-adapter/check.mjs "target/debug/agent-bridge${suffix}"
+      - name: SDK packages in projects of their own
+        run: |
+          suffix=""
+          if [ "${{ runner.os }}" = "Windows" ]; then suffix=".exe"; fi
+          node examples/sdk-consumers/check.mjs "target/debug/agent-bridge${suffix}"
 
   installer-lint:
     name: Installer scripts lint
