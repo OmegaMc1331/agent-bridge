@@ -1,0 +1,25 @@
+{
+  "version": "agent-bridge 0.4.0",
+  "machine": {
+    "os": "Windows_NT 10.0.26100",
+    "platform": "win32",
+    "arch": "x64",
+    "cpu": "AMD EPYC 9V74 80-Core Processor",
+    "cores": 4,
+    "memoryGiB": 16,
+    "node": "v24.22.3",
+    "commit": "470d05b"
+  },
+  "sessions": 10,
+  "idleRssMiB": 24.9,
+  "internalReadMs": {
+    "sessions": {
+      "count": 200,
+      "p50": 1.15,
+      "p95": 1.46,
+      "p99": 5.96,
+      "max": 80.93
+    }
+  },
+  "integrationApi": false
+}

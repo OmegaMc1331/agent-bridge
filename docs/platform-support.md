@@ -36,6 +36,16 @@ Real-agent runs (Codex, Claude Code, OpenCode) and the performance figures in [t
 
 Words used here: *native* means run on a processor of that architecture; *emulated* means run through Rosetta or another translator; *simulated* means the installer is made to believe it runs on another system (`uname` and `sysctl` replaced), without running the binary; *cross-compiled* means built on another architecture.
 
+### Integrations
+
+| Platform | How the integration API, SDKs and adapters are tested |
+|---|---|
+| Windows x64 | In CI: the daemon's integration tests (EXT scenarios), both SDKs in projects of their own and the example adapter against a real daemon, the end-to-end test of the new views. In the runtime qualification: S-13 and the integration measurements. On a developer machine: Claude Code, Codex CLI and OpenCode with their adapters ([agent integrations](agent-integrations.md)). |
+| Linux x64 | In CI as on Windows; after publication, the SDK packages attached to the release against the published binary. S-13 and the integration measurements. |
+| Linux arm64 | S-13 and the integration measurements, with a synthetic agent reporting through the adapter commands. |
+| macOS, Apple silicon | In CI as on Windows. S-13 and the integration measurements. |
+| macOS, Intel | S-13 and the integration measurements, with a synthetic agent reporting through the adapter commands. |
+
 ## Browsers
 
 The interface needs a browser from the last few years with WebSockets, ES2022 and Content Security Policy Level 3.

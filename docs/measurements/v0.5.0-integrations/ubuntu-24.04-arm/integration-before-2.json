@@ -1,0 +1,25 @@
+{
+  "version": "agent-bridge 0.4.0",
+  "machine": {
+    "os": "Linux 7.0.0-1020-azure",
+    "platform": "linux",
+    "arch": "arm64",
+    "cpu": "unknown",
+    "cores": 4,
+    "memoryGiB": 15.6,
+    "node": "v24.22.3",
+    "commit": "470d05b"
+  },
+  "sessions": 10,
+  "idleRssMiB": 18.5,
+  "internalReadMs": {
+    "sessions": {
+      "count": 200,
+      "p50": 0.46,
+      "p95": 0.68,
+      "p99": 1.18,
+      "max": 1.35
+    }
+  },
+  "integrationApi": false
+}

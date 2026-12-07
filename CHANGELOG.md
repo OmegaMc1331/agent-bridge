@@ -37,6 +37,7 @@ Extensibility. Programs on your computer can read what Agent Bridge sees through
 - An adapter credential is visible to every process the agent starts; tokens do not protect against programs running under your own account, which can read the data folder.
 - Event streams deliver at least once; adapter events that cannot be sent are lost.
 - The checks that keep secrets out of exported profiles recognise common forms only.
+- On Linux x64 the daemon uses about 1.6 MiB more memory than v0.4.0 at idle and with up to four sessions (15.2 → 16.8 MiB at idle, +10.5%), almost all of it pages of its larger executable; on the other targets the difference stays under 10%. Terminal output, input, reconnection and Git reads show no regression on any target ([runtime qualification](docs/runtime-qualification.md#v050-against-v040)).
 - The limitations of v0.4.0 remain, apart from the agent state, which an adapter now reports.
 
 ## [0.4.0] - 2026-12-06
