@@ -1496,3 +1496,86 @@ async fn f04_events_and_their_notifications_are_saved_together_or_not_at_all() {
         "the notification of the first event went with it"
     );
 }
+
+#[tokio::test]
+async fn a_full_page_tells_whether_another_follows() {
+    use bridge_core::supervision::{
+        Category, EventKind, EventPayload, EventSource, Notification, Severity, SupervisionEvent,
+    };
+    use bridge_storage::{EventQuery, MAX_EVENT_PAGE, NotificationQuery};
+    let (database, _dir) = open().await;
+    let event = || SupervisionEvent {
+        id: Uuid::new_v4(),
+        sequence: 0,
+        occurred_at: bridge_core::model::now_ms(),
+        kind: EventKind::TerminalUnread,
+        category: Category::Terminal,
+        source: EventSource::Terminal,
+        severity: Severity::Info,
+        project_id: None,
+        repository_id: None,
+        worktree_id: None,
+        session_id: None,
+        execution_id: None,
+        subject: None,
+        summary: "New output not yet viewed".into(),
+        payload: EventPayload::None,
+    };
+    let notify = |event: &SupervisionEvent| {
+        Some((
+            Notification {
+                id: Uuid::new_v4(),
+                event_id: Some(event.id),
+                event_sequence: Some(event.sequence),
+                rule_id: None,
+                kind: event.kind,
+                severity: event.severity,
+                title: "terminal".into(),
+                body: event.summary.clone(),
+                project_id: None,
+                worktree_id: None,
+                session_id: None,
+                execution_id: None,
+                desktop: false,
+                created_at: event.occurred_at,
+                read_at: None,
+            },
+            format!("event:{}", event.id),
+        ))
+    };
+    let mut events: Vec<SupervisionEvent> = (0..MAX_EVENT_PAGE + 2).map(|_| event()).collect();
+    database.insert_journal(&mut events, notify).await.unwrap();
+    let newest = database
+        .list_events(&EventQuery {
+            limit: MAX_EVENT_PAGE + 1,
+            ..EventQuery::default()
+        })
+        .await
+        .unwrap();
+    assert_eq!(newest.len(), MAX_EVENT_PAGE + 1);
+    let oldest = database
+        .list_events(&EventQuery {
+            after: Some(0),
+            limit: MAX_EVENT_PAGE + 1,
+            ..EventQuery::default()
+        })
+        .await
+        .unwrap();
+    assert_eq!(oldest.len(), MAX_EVENT_PAGE + 1);
+    let notifications = database
+        .list_notifications(&NotificationQuery {
+            limit: MAX_EVENT_PAGE + 1,
+            ..NotificationQuery::default()
+        })
+        .await
+        .unwrap();
+    assert_eq!(notifications.len(), MAX_EVENT_PAGE + 1);
+    let capped = database
+        .list_events(&EventQuery {
+            limit: usize::MAX,
+            ..EventQuery::default()
+        })
+        .await
+        .unwrap();
+    assert_eq!(capped.len(), MAX_EVENT_PAGE + 1);
+}

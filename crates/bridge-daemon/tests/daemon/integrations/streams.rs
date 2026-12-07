@@ -41,7 +41,7 @@ const COPY_EVENTS: &str =
 
 /// A daemon whose journal holds `count` copies of a real event, with an owner
 /// token and the project the event belongs to.
-fn daemon_with_events(count: i64) -> (Daemon, String, Value) {
+pub(super) fn daemon_with_events(count: i64) -> (Daemon, String, Value) {
     let daemon = Daemon::start();
     let owner = daemon.browser_token();
     fixture_profile(&daemon, &owner, "holder", &["args"]);

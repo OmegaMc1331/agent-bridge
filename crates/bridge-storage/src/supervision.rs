@@ -8,6 +8,8 @@ use sqlx::{QueryBuilder, Row, Sqlite, Transaction};
 
 use crate::{Database, StorageError, optional_uuid, parse_uuid};
 
+/// The largest page a caller shows. A read returns one item more, so the
+/// caller can tell whether another page follows.
 pub const MAX_EVENT_PAGE: usize = 500;
 pub const RULES_SEEDED: &str = "notification_rules_seeded";
 pub const AGENT_RULES_SEEDED: &str = "agent_notification_rules_seeded";
@@ -338,7 +340,7 @@ impl Database {
         } else {
             " ORDER BY sequence DESC LIMIT "
         });
-        builder.push_bind(i64::try_from(query.limit.clamp(1, MAX_EVENT_PAGE)).unwrap_or(1));
+        builder.push_bind(i64::try_from(query.limit.clamp(1, MAX_EVENT_PAGE + 1)).unwrap_or(1));
         builder
             .build()
             .fetch_all(&self.pool)
@@ -388,7 +390,7 @@ impl Database {
             query.severities.iter().map(|item| item.as_str()),
         );
         builder.push(" ORDER BY rowid DESC LIMIT ");
-        builder.push_bind(i64::try_from(query.limit.clamp(1, MAX_EVENT_PAGE)).unwrap_or(1));
+        builder.push_bind(i64::try_from(query.limit.clamp(1, MAX_EVENT_PAGE + 1)).unwrap_or(1));
         builder
             .build()
             .fetch_all(&self.pool)

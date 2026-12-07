@@ -384,3 +384,38 @@ fn hard21_cursors_a_token_cannot_use_are_refused() {
         assert_eq!(refused.status, 400, "{query} {headers:?}: {}", refused.body);
     }
 }
+
+#[test]
+fn a_page_of_the_largest_size_says_whether_another_follows() {
+    let (daemon, owner, _) = super::streams::daemon_with_events(600);
+    let (_, secret) = create_token(&daemon, &owner, &["events:read"], None);
+    let (status, first) = public11(&daemon, &secret, "/events?limit=500");
+    assert_eq!(status, 200, "{first}");
+    assert_eq!(first["events"].as_array().map(Vec::len), Some(500));
+    assert_eq!(first["more"], true, "older events remain");
+    let mut seen = 500;
+    let mut oldest = first["before_id"].as_str().expect("before_id").to_owned();
+    let mut more = true;
+    while more {
+        let (status, page) = public11(
+            &daemon,
+            &secret,
+            &format!("/events?limit=500&before_id={oldest}"),
+        );
+        assert_eq!(status, 200, "{page}");
+        seen += page["events"].as_array().map_or(0, Vec::len);
+        more = page["more"] == true;
+        if let Some(id) = page["before_id"].as_str() {
+            oldest = id.to_owned();
+        }
+    }
+    assert!(seen > 600, "every event was paged through: {seen}");
+    let (status, ahead) = public11(
+        &daemon,
+        &secret,
+        &format!("/events?limit=500&after_id={oldest}"),
+    );
+    assert_eq!(status, 200, "{ahead}");
+    assert_eq!(ahead["events"].as_array().map(Vec::len), Some(500));
+    assert_eq!(ahead["more"], true, "newer events remain");
+}
