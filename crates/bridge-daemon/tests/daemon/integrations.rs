@@ -495,6 +495,79 @@ fn ext02_tokens_are_shown_once_stored_as_digests_and_revocable() {
 }
 
 #[test]
+fn ext05_every_route_refuses_a_token_without_its_scope() {
+    let daemon = Daemon::start();
+    let owner = daemon.browser_token();
+    fixture_profile(&daemon, &owner, "holder", &["args"]);
+    let project = import_named_project(&daemon, &owner, "scoped");
+    let session = create_session(&daemon, &owner, &project, "holder");
+    let first = |path: &str| {
+        let (_, list) = public(&daemon, &daemon.info.token, path);
+        list["items"][0]["id"].as_str().expect("an item").to_owned()
+    };
+    let repository = first("/repositories");
+    let worktree = first("/worktrees");
+    let id_for = |template: &str| {
+        let resource = template.trim_start_matches(API).split('/').nth(1);
+        match resource {
+            Some("projects") => project["id"].as_str().unwrap().to_owned(),
+            Some("repositories") => repository.clone(),
+            Some("worktrees") => worktree.clone(),
+            _ => session["id"].as_str().unwrap().to_owned(),
+        }
+    };
+    let (_, capabilities) = public(&daemon, &daemon.info.token, "/capabilities");
+    let endpoints = capabilities["endpoints"].as_array().expect("endpoints");
+    let scopes = [
+        "projects:read",
+        "repositories:read",
+        "worktrees:read",
+        "git:status:read",
+        "sessions:read",
+        "executions:read",
+        "metrics:read",
+        "events:read",
+        "notifications:read",
+    ];
+    for scope in scopes {
+        let (_, token) = create_token(&daemon, &owner, &[scope], None);
+        let bearer = format!("Bearer {token}");
+        for endpoint in endpoints {
+            let method = endpoint["method"].as_str().unwrap();
+            let template = endpoint["path"].as_str().unwrap();
+            let needed = endpoint["scope"].as_str();
+            let allowed = needed.is_none() || needed == Some(scope);
+            // An allowed stream would answer for as long as it is read.
+            if allowed && template.ends_with("/events/stream") {
+                continue;
+            }
+            let path = template.replace("{id}", &id_for(template));
+            let answer = raw(
+                &daemon,
+                method,
+                &path,
+                &[("Authorization", &bearer)],
+                (method == "POST").then(|| "{}".to_owned()),
+            );
+            if allowed {
+                assert_eq!(
+                    answer.status, 200,
+                    "{scope} on {method} {template}: {}",
+                    answer.body
+                );
+            } else {
+                assert_eq!(
+                    (answer.status, answer.body["error"]["code"].as_str()),
+                    (403, Some("insufficient_scope")),
+                    "{scope} on {method} {template}: {}",
+                    answer.body
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn ext06_a_token_reaches_only_its_projects_and_sessions() {
     let daemon = Daemon::start();
     let owner = daemon.browser_token();
