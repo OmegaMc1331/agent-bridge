@@ -9,16 +9,16 @@ It is for programs on your computer. Web pages cannot use it: Agent Bridge refus
 The package is **not published on npm**, and the `@agent-bridge` scope on npm is not reserved by this project. Each release of Agent Bridge attaches it:
 
 - `agent-bridge-sdk-<version>.tgz`: the package exactly as `npm pack` makes it, with `dist/` built;
-- its SHA-256 in the release's `SHA256SUMS`, and a GitHub build provenance attestation (`gh attestation verify agent-bridge-sdk-0.5.0.tgz --repo OmegaMc1331/agent-bridge`).
+- its SHA-256 in the release's `SHA256SUMS`, and a GitHub build provenance attestation (`gh attestation verify agent-bridge-sdk-0.5.1.tgz --repo OmegaMc1331/agent-bridge`).
 
 The SDK's version is the version of Agent Bridge it was released with. It works with any Agent Bridge that answers API version 1.x.
 
 ```sh
 sha256sum -c SHA256SUMS --ignore-missing
-npm install ./agent-bridge-sdk-0.5.0.tgz
+npm install ./agent-bridge-sdk-0.5.1.tgz
 ```
 
-npm records the file in your `package.json` (`"@agent-bridge/sdk": "file:agent-bridge-sdk-0.5.0.tgz"`); keep the file with your project. To build it yourself instead: `npm ci && npm run build && npm pack` in `sdk/typescript`.
+npm records the file in your `package.json` (`"@agent-bridge/sdk": "file:agent-bridge-sdk-0.5.1.tgz"`); keep the file with your project. To build it yourself instead: `npm ci && npm run build && npm pack` in `sdk/typescript`.
 
 Installing Agent Bridge itself never needs Node.js; only programs you write with the SDK do.
 

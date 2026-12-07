@@ -1,6 +1,6 @@
 {
   "name": "@agent-bridge/sdk",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "Client for the local integration API of Agent Bridge",
   "license": "MIT",
   "private": true,

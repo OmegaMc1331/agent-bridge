@@ -7,24 +7,24 @@
 The crate is **not published on crates.io**. Each release of Agent Bridge attaches it:
 
 - `agent-bridge-sdk-<version>.crate`: the package exactly as `cargo package` makes it;
-- its SHA-256 in the release's `SHA256SUMS`, and a GitHub build provenance attestation (`gh attestation verify agent-bridge-sdk-0.5.0.crate --repo OmegaMc1331/agent-bridge`).
+- its SHA-256 in the release's `SHA256SUMS`, and a GitHub build provenance attestation (`gh attestation verify agent-bridge-sdk-0.5.1.crate --repo OmegaMc1331/agent-bridge`).
 
 The SDK's version is the version of Agent Bridge it was released with. It works with any Agent Bridge that answers API version 1.x.
 
 ```sh
 sha256sum -c SHA256SUMS --ignore-missing
-tar -xzf agent-bridge-sdk-0.5.0.crate
+tar -xzf agent-bridge-sdk-0.5.1.crate
 ```
 
 ```toml
 [dependencies]
-agent-bridge-sdk = { path = "vendor/agent-bridge-sdk-0.5.0" }
+agent-bridge-sdk = { path = "vendor/agent-bridge-sdk-0.5.1" }
 ```
 
 You can also depend on the repository at a tag:
 
 ```toml
-agent-bridge-sdk = { git = "https://github.com/OmegaMc1331/agent-bridge", tag = "v0.5.0" }
+agent-bridge-sdk = { git = "https://github.com/OmegaMc1331/agent-bridge", tag = "v0.5.1" }
 ```
 
 Installing Agent Bridge itself never needs Rust; only programs you build with the SDK do.

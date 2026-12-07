@@ -17,7 +17,7 @@ package as `agent-bridge-sdk-<version>.tgz`, listed in the release's
 the file:
 
 ```sh
-npm install ./agent-bridge-sdk-0.5.0.tgz
+npm install ./agent-bridge-sdk-0.5.1.tgz
 ```
 
 or build it from the repository (`npm ci && npm run build` in

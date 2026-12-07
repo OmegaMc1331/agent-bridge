@@ -18,7 +18,7 @@ import { Subscription } from "./stream.js";
 export const API_MAJOR = 1;
 /** The version of the integration API this client asks for. */
 export const API_VERSION = "1.1";
-export const SDK_VERSION = "0.5.0";
+export const SDK_VERSION = "0.5.1";
 const PREFIX = "/api/integrations/v1";
 const DEFAULT_TIMEOUT_MS = 10_000;
 

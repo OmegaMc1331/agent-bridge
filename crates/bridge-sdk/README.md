@@ -13,19 +13,19 @@ attaches it as `agent-bridge-sdk-<version>.crate`, listed in the release's
 depend on the folder:
 
 ```sh
-tar -xzf agent-bridge-sdk-0.5.0.crate
+tar -xzf agent-bridge-sdk-0.5.1.crate
 ```
 
 ```toml
 [dependencies]
-agent-bridge-sdk = { path = "agent-bridge-sdk-0.5.0" }
+agent-bridge-sdk = { path = "agent-bridge-sdk-0.5.1" }
 ```
 
 or depend on the repository at a release tag:
 
 ```toml
 [dependencies]
-agent-bridge-sdk = { git = "https://github.com/OmegaMc1331/agent-bridge", tag = "v0.5.0" }
+agent-bridge-sdk = { git = "https://github.com/OmegaMc1331/agent-bridge", tag = "v0.5.1" }
 ```
 
 ## Read and follow
