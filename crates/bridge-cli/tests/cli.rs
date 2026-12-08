@@ -297,6 +297,43 @@ fn a_port_held_by_another_program_is_reported_and_never_replaced() {
 }
 
 #[test]
+fn n08_a_start_while_a_killed_daemon_still_holds_the_lock_starts_one_once_it_lets_go() {
+    let home = Home::new();
+    let port = free_port();
+    let port_text = port.to_string();
+    home.run(&["start", "--port", &port_text]).succeeds();
+    let details = std::fs::read(home.data().join("daemon.json")).expect("daemon.json");
+    let killed = home.info().expect("daemon.json")["pid"]
+        .as_u64()
+        .expect("pid");
+    kill(u32::try_from(killed).expect("pid"));
+    home.wait_until_stopped();
+
+    // What a daemon still exiting after a crash leaves: its details, and the
+    // lock, held until the process is gone.
+    std::fs::write(home.data().join("daemon.json"), &details).expect("daemon.json");
+    let lock = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(home.data().join("daemon.lock"))
+        .expect("daemon.lock");
+    lock.lock().expect("lock");
+    let exiting = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_secs(1));
+        drop(lock);
+    });
+    let started = home.run(&["start", "--port", &port_text]);
+    exiting.join().expect("lock let go");
+
+    started.succeeds();
+    assert!(started.elapsed >= Duration::from_secs(1));
+    let info = home.info().expect("daemon.json");
+    assert_ne!(info["pid"].as_u64(), Some(killed));
+    assert_eq!(info["port"].as_u64(), Some(u64::from(port)));
+    assert_eq!(home.run(&["status"]).code(), 0);
+}
+
+#[test]
 fn a_killed_daemon_takes_its_agents_down_and_leaves_interrupted_sessions() {
     let home = Home::new();
     let port = free_port();

@@ -43,12 +43,24 @@ pub fn ensure_running(
     port: u16,
     explicit: bool,
 ) -> anyhow::Result<(DaemonInfo, bool)> {
-    let info = match probe(paths)? {
-        State::Running(info) => info,
+    let answered = match probe(paths)? {
+        State::Running(info) => Some(info),
+        // The process holding the lock is starting, or it is a daemon still
+        // exiting after a crash, which lets go without ever answering: one is
+        // started then.
         State::Unresponsive(_) => wait_until_responsive(paths)?,
-        State::Stopped => match spawn(paths, port)? {
+        State::Stopped => None,
+    };
+    let info = match answered {
+        Some(info) => info,
+        None => match spawn(paths, port)? {
             Spawned::Ready(info) => return Ok((info, true)),
-            Spawned::AlreadyRunning => wait_until_responsive(paths)?,
+            Spawned::AlreadyRunning => wait_until_responsive(paths)?.with_context(|| {
+                format!(
+                    "Agent Bridge stopped while it was starting; see the logs in {}",
+                    paths.logs().display()
+                )
+            })?,
         },
     };
     if explicit && info.port != port {
@@ -60,15 +72,14 @@ pub fn ensure_running(
     Ok((info, false))
 }
 
-pub fn wait_until_responsive(paths: &Paths) -> anyhow::Result<DaemonInfo> {
+/// The daemon holding the lock once it answers, or `None` if the lock is let go
+/// first.
+pub fn wait_until_responsive(paths: &Paths) -> anyhow::Result<Option<DaemonInfo>> {
     let deadline = Instant::now() + STARTING_TIMEOUT;
     loop {
         match probe(paths)? {
-            State::Running(info) => return Ok(info),
-            State::Stopped => bail!(
-                "Agent Bridge stopped while it was starting; see the logs in {}",
-                paths.logs().display()
-            ),
+            State::Running(info) => return Ok(Some(info)),
+            State::Stopped => return Ok(None),
             State::Unresponsive(info) if Instant::now() >= deadline => {
                 return Err(unresponsive(paths, info.as_ref()));
             }
