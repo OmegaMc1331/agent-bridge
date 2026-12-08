@@ -69,6 +69,7 @@ const results = {
 };
 const count = (name, by = 1) => (results.counts[name] = (results.counts[name] ?? 0) + by);
 let restarting = false;
+let restarts = 0;
 let stopping = false;
 const startedAt = now();
 const elapsed = () => Math.round((now() - startedAt) / 1000);
@@ -484,6 +485,8 @@ async function main() {
         await sleep(500);
         continue;
       }
+      // A stream cut by a restart is told nothing, whatever the daemon does.
+      const generation = restarts;
       try {
         const revoked = await createToken(current(), ["events:read"]);
         const live = new EventStream(revoked.secret);
@@ -497,7 +500,8 @@ async function main() {
             const late = told.at - asked;
             results.latency.revocation.push(late);
             if (late > REVOCATION_BOUND_MS) failure("revocation", `${round(late)} ms`);
-          } else if (!restarting) failure("revocation", `told ${told?.kind ?? "nothing"}`);
+          } else if (restarting || restarts !== generation) count("revocations_cut_by_restart");
+          else failure("revocation", `told ${told?.kind ?? "nothing"}`);
           live.close();
         }
         await call(current(), "DELETE", `/api/v1/integration-tokens/${revoked.id}`);
@@ -644,6 +648,7 @@ async function main() {
         runsBefore.set(session.id, runs.length);
       }
       restarting = true;
+      restarts++;
       const hard = index % 2 === 1;
       const pid = daemonInfo().pid;
       const stoppedAt = now();
