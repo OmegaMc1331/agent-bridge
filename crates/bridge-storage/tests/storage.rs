@@ -1122,7 +1122,7 @@ async fn sup24_a_database_written_by_version_0_3_0_is_upgraded_without_loss() {
         0,
         "no run is invented"
     );
-    assert_eq!(database.event_bounds().await.unwrap().count, 0);
+    assert_eq!(database.event_range().await.unwrap(), (None, None));
     database.close().await;
 
     assert_eq!(schema_version(&path).await, 5);
@@ -1183,7 +1183,14 @@ async fn ext32_a_database_written_by_version_0_4_0_is_upgraded_without_loss() {
     let sessions = database.list_sessions().await.unwrap();
     assert!(sessions.iter().any(|session| session.exit_code == Some(3)));
     assert_eq!(database.latest_executions().await.unwrap().len(), 2);
-    assert_eq!(database.event_bounds().await.unwrap().count, 7);
+    let events = database
+        .list_events(&bridge_storage::EventQuery {
+            limit: 100,
+            ..bridge_storage::EventQuery::default()
+        })
+        .await
+        .unwrap();
+    assert_eq!(events.len(), 7);
     let rules = database.list_rules().await.unwrap();
     let custom_rule = rules
         .iter()
@@ -1252,7 +1259,14 @@ async fn sup17_retention_removes_the_oldest_records_and_nothing_else() {
     let mut recent: Vec<SupervisionEvent> =
         (0..250).map(|index| event(now - 1000 + index)).collect();
     database.insert_events(&mut recent).await.unwrap();
-    assert_eq!(database.event_bounds().await.unwrap().count, 300);
+    let stored = database
+        .list_events(&EventQuery {
+            limit: 500,
+            ..EventQuery::default()
+        })
+        .await
+        .unwrap();
+    assert_eq!(stored.len(), 300);
     for number in 1..=4 {
         database
             .insert_execution(&Execution {
@@ -1320,8 +1334,6 @@ async fn sup17_retention_removes_the_oldest_records_and_nothing_else() {
         }
     }
     assert_eq!(total, 100, "the 50 old events and the 50 beyond the limit");
-    let bounds = database.event_bounds().await.unwrap();
-    assert_eq!(bounds.count, 200);
     let page = database
         .list_events(&EventQuery {
             limit: 500,
@@ -1350,6 +1362,65 @@ async fn sup17_retention_removes_the_oldest_records_and_nothing_else() {
         "sessions are not trimmed"
     );
     assert_eq!(database.list_projects().await.unwrap().len(), 1);
+}
+
+// Every session list reads the latest runs. Runs of deleted sessions stay in
+// the history, and reading them made each list cost more as sessions came and
+// went (N-06).
+#[tokio::test]
+async fn n06_the_latest_runs_are_those_of_sessions_that_still_exist() {
+    use bridge_core::supervision::{Execution, ExecutionState, StopReason};
+    let (database, _dir) = open().await;
+    let mut project = project("/work/runs");
+    database.insert_project(&mut project).await.unwrap();
+    let profile = profile("runs");
+    database.insert_profile(&profile).await.unwrap();
+    let kept = session(&project, &profile, SessionStatus::Exited);
+    database.save_session(&kept).await.unwrap();
+    let deleted = session(&project, &profile, SessionStatus::Exited);
+    database.save_session(&deleted).await.unwrap();
+    let now = bridge_core::model::now_ms();
+    for (owner, number) in [(&kept, 1), (&kept, 2), (&deleted, 1)] {
+        database
+            .insert_execution(&Execution {
+                id: Uuid::new_v4(),
+                session_id: owner.id,
+                number,
+                session_name: owner.name.clone(),
+                project_id: Some(project.id),
+                repository_id: None,
+                worktree_id: None,
+                worktree_path: None,
+                branch: None,
+                profile_id: Some(profile.id.clone()),
+                profile_name: profile.name.clone(),
+                program: "runs".into(),
+                process_id: None,
+                state: ExecutionState::Exited,
+                stop_reason: Some(StopReason::ProcessExit),
+                exit_code: Some(0),
+                exit_signal: None,
+                error: None,
+                started_at: now + number,
+                ended_at: Some(now + 10 + number),
+            })
+            .await
+            .unwrap();
+    }
+    assert!(database.delete_session(deleted.id).await.unwrap());
+
+    let latest = database.latest_executions().await.unwrap();
+    assert_eq!(latest.len(), 1, "{latest:?}");
+    assert_eq!((latest[0].session_id, latest[0].number), (kept.id, 2));
+    assert_eq!(
+        database
+            .session_executions(deleted.id, 10)
+            .await
+            .unwrap()
+            .len(),
+        1,
+        "the deleted session's run stays in the history"
+    );
 }
 
 // A transaction that reads before it writes must not fail when another

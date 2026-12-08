@@ -819,7 +819,7 @@ pub async fn events(
     let more = events.len() > limit;
     events.truncate(limit);
     if version == Contract::V1_0 {
-        let latest = app.database.event_bounds().await?.latest;
+        let (_, latest) = app.database.event_range().await?;
         let oldest = events.iter().map(|event| event.sequence).min();
         let newest = events.iter().map(|event| event.sequence).max();
         return Ok(Json(EventPage {

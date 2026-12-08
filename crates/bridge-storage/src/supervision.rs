@@ -14,6 +14,19 @@ pub const MAX_EVENT_PAGE: usize = 500;
 pub const RULES_SEEDED: &str = "notification_rules_seeded";
 pub const AGENT_RULES_SEEDED: &str = "agent_notification_rules_seeded";
 
+// Two subqueries, each one search of the primary key: MIN and MAX in a single
+// statement make SQLite read every event.
+const EVENT_RANGE: &str = "SELECT (SELECT MIN(sequence) FROM supervision_events) AS oldest,
+        (SELECT MAX(sequence) FROM supervision_events) AS latest";
+
+// The latest run of each session that still exists. Runs of deleted sessions
+// stay in the history, up to its limit, and are not read here; the cross join
+// keeps sessions as the outer loop.
+const LATEST_EXECUTIONS: &str = "SELECT e.* FROM sessions s
+     CROSS JOIN session_executions e
+       ON e.session_id = s.id
+      AND e.number = (SELECT MAX(number) FROM session_executions WHERE session_id = s.id)";
+
 #[derive(Debug, Clone, Default)]
 pub struct EventQuery {
     pub before: Option<i64>,
@@ -31,13 +44,6 @@ pub struct EventQuery {
     pub since: Option<i64>,
     pub until: Option<i64>,
     pub text: Option<String>,
-}
-
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct EventBounds {
-    pub oldest: Option<i64>,
-    pub latest: Option<i64>,
-    pub count: i64,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -162,16 +168,12 @@ impl Database {
     }
 
     pub async fn latest_executions(&self) -> Result<Vec<Execution>, StorageError> {
-        sqlx::query(
-            "SELECT e.* FROM session_executions e
-             JOIN (SELECT session_id, MAX(number) AS number FROM session_executions GROUP BY session_id) latest
-               ON latest.session_id = e.session_id AND latest.number = e.number",
-        )
-        .fetch_all(&self.pool)
-        .await?
-        .iter()
-        .map(execution_from_row)
-        .collect()
+        sqlx::query(LATEST_EXECUTIONS)
+            .fetch_all(&self.pool)
+            .await?
+            .iter()
+            .map(execution_from_row)
+            .collect()
     }
 
     // Executions still marked running belong to a daemon that stopped without
@@ -254,27 +256,9 @@ impl Database {
             .transpose()
     }
 
-    pub async fn event_bounds(&self) -> Result<EventBounds, StorageError> {
-        let row = sqlx::query(
-            "SELECT MIN(sequence) AS oldest, MAX(sequence) AS latest, COUNT(*) AS count
-             FROM supervision_events",
-        )
-        .fetch_one(&self.pool)
-        .await?;
-        Ok(EventBounds {
-            oldest: row.try_get("oldest")?,
-            latest: row.try_get("latest")?,
-            count: row.try_get("count")?,
-        })
-    }
-
-    /// The oldest and the newest sequence kept, without counting the events.
+    /// The oldest and the newest sequence kept.
     pub async fn event_range(&self) -> Result<(Option<i64>, Option<i64>), StorageError> {
-        let row = sqlx::query(
-            "SELECT MIN(sequence) AS oldest, MAX(sequence) AS latest FROM supervision_events",
-        )
-        .fetch_one(&self.pool)
-        .await?;
+        let row = sqlx::query(EVENT_RANGE).fetch_one(&self.pool).await?;
         Ok((row.try_get("oldest")?, row.try_get("latest")?))
     }
 
@@ -301,11 +285,7 @@ impl Database {
         query: &EventQuery,
     ) -> Result<(Option<i64>, Option<i64>, Vec<SupervisionEvent>), StorageError> {
         let mut snapshot = self.pool.begin().await?;
-        let range = sqlx::query(
-            "SELECT MIN(sequence) AS oldest, MAX(sequence) AS latest FROM supervision_events",
-        )
-        .fetch_one(&mut *snapshot)
-        .await?;
+        let range = sqlx::query(EVENT_RANGE).fetch_one(&mut *snapshot).await?;
         let rows = events_page(query).build().fetch_all(&mut *snapshot).await?;
         snapshot.commit().await?;
         let page = rows.iter().map(event_from_row).collect::<Result<_, _>>()?;
@@ -845,4 +825,46 @@ async fn insert_notification(
     .execute(&mut **transaction)
     .await?;
     Ok(result.rows_affected() == 1)
+}
+
+#[cfg(test)]
+mod tests {
+    use sqlx::Row;
+
+    use super::{EVENT_RANGE, LATEST_EXECUTIONS};
+    use crate::Database;
+
+    async fn plan(database: &Database, query: &str) -> Vec<String> {
+        sqlx::query(sqlx::AssertSqlSafe(format!("EXPLAIN QUERY PLAN {query}")))
+            .fetch_all(&database.pool)
+            .await
+            .unwrap()
+            .iter()
+            .map(|row| row.get("detail"))
+            .collect()
+    }
+
+    // Both run on every session list and every stream catch-up: their cost
+    // must not grow with the history kept.
+    #[tokio::test]
+    async fn the_event_range_and_the_latest_runs_are_read_through_indexes() {
+        let dir = tempfile::tempdir().unwrap();
+        let database = Database::open(&dir.path().join("agent-bridge.db"))
+            .await
+            .unwrap();
+        let range = plan(&database, EVENT_RANGE).await;
+        assert!(
+            range
+                .iter()
+                .all(|step| !step.starts_with("SCAN supervision_events")),
+            "{range:?}"
+        );
+        let latest = plan(&database, LATEST_EXECUTIONS).await;
+        assert!(latest[0].starts_with("SCAN s "), "{latest:?}");
+        assert!(
+            latest.iter().skip(1).all(|step| !step.starts_with("SCAN")),
+            "{latest:?}"
+        );
+        database.close().await;
+    }
 }

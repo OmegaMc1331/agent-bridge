@@ -436,7 +436,7 @@ pub async fn list_events(
     let mut events = app.database.list_events(&filter).await?;
     let more = events.len() > limit;
     events.truncate(limit);
-    let bounds = app.database.event_bounds().await?;
+    let (_, latest) = app.database.event_range().await?;
     let oldest = events.iter().map(|event| event.sequence).min();
     let newest = events.iter().map(|event| event.sequence).max();
     Ok(Json(EventPage {
@@ -445,7 +445,7 @@ pub async fn list_events(
             .or(query.after)
             .or(query.before.map(|before| before - 1)),
         more,
-        latest: bounds.latest,
+        latest,
         events,
     }))
 }

@@ -23,8 +23,7 @@ mod supervision;
 
 pub use integrations::{GeneratedFile, IntegrationRecord, TokenRecord};
 pub use supervision::{
-    AGENT_RULES_SEEDED, EventBounds, EventQuery, MAX_EVENT_PAGE, NotificationQuery, RULES_SEEDED,
-    Trimmed,
+    AGENT_RULES_SEEDED, EventQuery, MAX_EVENT_PAGE, NotificationQuery, RULES_SEEDED, Trimmed,
 };
 
 const MIGRATIONS: &[(i64, &str, &str)] = &[
