@@ -8,9 +8,9 @@ Agent Bridge is one native binary per platform. It needs a modern browser and, f
 |---|---|---|
 | Windows 10 1809+ / 11, x64 | `x86_64-pc-windows-msvc` | Every suite on a developer machine (Windows 11, build 26200): Rust, web unit, end-to-end in Edge and Firefox, fidelity, real agents, performance. In CI (`windows-latest`): Rust tests, clippy, end-to-end in Chromium and Firefox, release build with a start-up test. |
 | Linux, x64 | `x86_64-unknown-linux-gnu` | In CI (`ubuntu-latest`): Rust tests, clippy, formatting, minimum Rust version, end-to-end in Chromium and Firefox, terminal fidelity, release build with a start-up test in a stripped environment. The published binary is built on Ubuntu 22.04 and needs glibc 2.35 or newer. |
-| Linux, arm64 | `aarch64-unknown-linux-gnu` | Built and start-up tested natively on arm64 runners: Ubuntu 22.04 by the release workflow, Ubuntu 24.04 in CI. The runtime qualification and the performance comparison run natively on `ubuntu-24.04-arm`. The Rust and end-to-end suites do not run on arm64, except the Git crate's tests, the daemon's working tree tests and the Git qualification, which run natively there. |
+| Linux, arm64 | `aarch64-unknown-linux-gnu` | Built and start-up tested natively on arm64 runners: Ubuntu 22.04 by the release workflow, Ubuntu 24.04 in CI. The runtime qualification and the performance comparison run natively on `ubuntu-24.04-arm`. The Rust and end-to-end suites do not run on arm64, except the Git crate's tests, the daemon's working tree, supervision and integration tests (security included) and the Git qualification, which run natively there. |
 | macOS 11+, Apple silicon | `aarch64-apple-darwin` | In CI (`macos-latest`): Rust tests, clippy, end-to-end in Chromium and Firefox, release build with a start-up test in a stripped environment. |
-| macOS 11+, Intel | `x86_64-apple-darwin` | Cross-compiled on Apple silicon by the release workflow, then run natively on an Intel Mac runner (`macos-15-intel`, checked to be an x86-64 processor without Rosetta): start-up test and installer tests before publication, public command after it. CI also builds it natively on that runner and runs the installer tests; the runtime qualification and the performance comparison run there natively. The Rust and end-to-end suites do not run on Intel, except the Git crate's tests, the daemon's working tree tests and the Git qualification, which run natively there. |
+| macOS 11+, Intel | `x86_64-apple-darwin` | Cross-compiled on Apple silicon by the release workflow, then run natively on an Intel Mac runner (`macos-15-intel`, checked to be an x86-64 processor without Rosetta): start-up test and installer tests before publication, public command after it. CI also builds it natively on that runner and runs the installer tests; the runtime qualification and the performance comparison run there natively. The Rust and end-to-end suites do not run on Intel, except the Git crate's tests, the daemon's working tree, supervision and integration tests (security included) and the Git qualification, which run natively there. |
 
 The runtime qualification ([runtime-qualification.md](runtime-qualification.md)) runs the terminal scenarios S-01 to S-13, the Git tests and the Git qualification, and the performance comparison (with and without an agent using Git) natively on all five targets, and the browser reload scenarios on Windows, Linux x64 and macOS Apple silicon.
 
@@ -40,13 +40,13 @@ Words used here: *native* means run on a processor of that architecture; *emulat
 
 | Platform | How the integration API, SDKs and adapters are tested |
 |---|---|
-| Windows x64 | In CI: the daemon's integration tests (EXT scenarios), both SDKs in projects of their own and the example adapter against a real daemon, the end-to-end test of the new views. In the runtime qualification: S-13 and the integration measurements. On a developer machine: Claude Code, Codex CLI and OpenCode with their adapters ([agent integrations](agent-integrations.md)). |
-| Linux x64 | In CI as on Windows; after publication, the SDK packages attached to the release against the published binary. S-13 and the integration measurements. |
-| Linux arm64 | S-13 and the integration measurements, with a synthetic agent reporting through the adapter commands. |
-| macOS, Apple silicon | In CI as on Windows. S-13 and the integration measurements. |
-| macOS, Intel | S-13 and the integration measurements, with a synthetic agent reporting through the adapter commands. |
+| Windows x64 | In CI: the daemon's integration tests (EXT and HARD scenarios), both SDKs in projects of their own and the example adapter against a real daemon, the end-to-end tests of the new views and of terminal recovery. In the runtime qualification: the integration tests again, S-13, the integration measurements and S-14 for two hours. On a developer machine: Claude Code, Codex CLI and OpenCode with their adapters, the published v0.5.0 SDKs against v0.5.1 ([agent integrations](agent-integrations.md)). |
+| Linux x64 | In CI as on Windows; after publication, the SDK packages attached to the release against the published binary. In the runtime qualification as on Windows, S-14 for two hours. |
+| Linux arm64 | In the runtime qualification: the daemon's integration tests (EXT and HARD scenarios), S-13 and the integration measurements with a synthetic agent reporting through the adapter commands, S-14 for 30 minutes. |
+| macOS, Apple silicon | In CI as on Windows. In the runtime qualification as on Windows, S-14 for two hours. |
+| macOS, Intel | As Linux arm64. |
 
-On every target, CI runs the release build, and the release workflow each published archive, through `scripts/published-check.mjs` (the upgrade of a v0.4.0 database, a token, its permissions, a stream ended by revocation, the command line, a portable profile) and the example adapter ([testing](testing.md)).
+On every target, CI runs the release build, and the release workflow each published archive, through `scripts/published-check.mjs` (the upgrade of a v0.4.0 database, a token, its permissions, a stream ended by revocation, a token limited to a project that must use version 1.1 and pages by id, the command line, a portable profile holding no value or argument) and the example adapter ([testing](testing.md)).
 
 ## Browsers
 
