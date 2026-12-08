@@ -71,7 +71,7 @@ Restart stops the session if it is active, clears its terminal, and starts the l
 
 ## Renaming and deleting
 
-Renaming changes only the display name. Deleting removes the session, its launch snapshot and its stored terminal; it is refused while the session is active.
+Renaming changes only the display name. Deleting removes the session, its launch snapshot and its stored terminal; it is refused while the session is active. The rows are removed, but SQLite may keep their bytes in unused space of the database file, its write-ahead log and the backups of earlier versions until the space is reused; the same goes for a saved screen replaced by a newer one ([security](security.md#hardening-v051)).
 
 ## When Agent Bridge stops
 

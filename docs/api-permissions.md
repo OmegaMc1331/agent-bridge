@@ -34,11 +34,13 @@ A route the token's scopes do not allow answers `403 insufficient_scope`, whatev
 | Some projects | Those projects, their repositories, working trees, sessions, runs, events and notifications |
 | One working tree | That working tree, the sessions in it, their runs, events and notifications |
 | One session | That session, its runs, events and notifications |
-| One run of a session | That session and that run, with the events and notifications of that run |
+| One run of a session | That run, with its events and notifications; the session, its state and its metrics only until the session starts a later run |
 
 The interface offers all projects or a choice of projects. The command line also offers one working tree (`--worktree`) or one session (`--session`); the internal API offers a run too, for tools that hand a token to one run.
 
 A token limited to a working tree, a session or a run does not see projects or repositories at all: their names and folders stay hidden even though the session belongs to one.
+
+A token limited to one run sees its session only while that run is the session's latest. Once the session starts another run, the session's state, current run, exit and metrics describe a run the token does not reach: the session, its metrics and the later runs then answer `404 not_found` to that token and leave its lists, while its own run, events and notifications stay readable (HARD-23; before v0.5.1 the session stayed visible).
 
 The limit applies everywhere data is returned (EXT-05, EXT-06, EXT-07):
 
@@ -47,7 +49,8 @@ The limit applies everywhere data is returned (EXT-05, EXT-06, EXT-07):
 - **Filters.** A filter is narrowed to the token's reach, never widened: asking for the events of a project outside it returns no event, not an error that confirms the project exists.
 - **Events and notifications.** An event or notification is returned only if the project, working tree, session or run it concerns is within reach. Events about no project at all (Agent Bridge itself starting or stopping) are seen only by tokens with all projects.
 - **Subscriptions.** The same rule is applied to each event before it is sent on a stream.
-- **Aggregates.** Change counts, metrics and run lists are given only for a resource within reach. `latest` in an event page is the newest sequence in the journal, which says how many events exist in all but nothing about them.
+- **Aggregates.** Change counts, metrics and run lists are given only for a resource within reach.
+- **Position in the journal.** A token for all projects pages events by their sequence, which counts every event of the computer, and gets `latest`, the newest sequence. A token limited to some resources must use version 1.1 of the API for events, notifications and streams: it pages by event id, gets no sequence, no `latest` and no bound of the journal, and a cursor it was not given is refused the same way as one that does not exist, so it learns nothing of activity outside its reach (HARD-20, HARD-21). See [version 1.1](integration-api.md#version-11) and [event stream security](event-stream-security.md).
 
 ## What no token can do
 

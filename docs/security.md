@@ -144,6 +144,19 @@ Supervision ([supervision.md](supervision.md)) observes sessions from the outsid
 
 The full threat model of integrations, and what it does not protect, is in [integration-security.md](integration-security.md).
 
+## Hardening (v0.5.1)
+
+- **Event streams follow the token.** A stream checks its token before each event it queues and before each event it hands over, also during a replay of past events and while its client is not reading; revocation ends it at once and expiry within about a second, and what was queued is dropped. A replay that cannot read the journal, or finds events removed by retention, says so instead of going on silently. See [event stream security](event-stream-security.md).
+- **A limited token learns nothing of the rest of the computer.** With version 1.1 of the integration API, which such tokens must use for events, notifications and streams, it pages by event id and gets no sequence, no count and no bound of the journal; a cursor it was not given is refused like one that does not exist.
+- **A token for one run** loses the session once the session starts a later run ([api-permissions.md](api-permissions.md)).
+- **Profile export guesses nothing.** The default export holds no variable value, no argument and no program path; anything more is picked field by field and shown as the file before it is saved. A review of an imported profile covers it as it was shown: changing what it runs needs a new review. See [profile format](profile-format.md).
+- **Refusals reach the client.** A request refused for its token or a limit is answered after its body is read (within the size limit and 30 seconds), so the client gets `401` or `429` and its `Retry-After`, not a reset connection.
+- **Terminal connections have deadlines.** A view never waits on a socket without a deadline, abandoned attempts are closed and ignored, and input is never queued for later. See [terminal recovery](terminal-recovery.md).
+- **Dependencies are audited.** CI runs `cargo audit` on the Rust crates and `npm audit` on the web interface and the TypeScript SDK; the first run found two advisories against serde_json, fixed in v0.5.1.
+- **What deleted data leaves behind.** Deleting a session, or replacing its saved screen, removes the rows, but SQLite can keep the old bytes in unused pages of the database file, and in its write-ahead log and the backups of earlier versions, until it reuses that space. Someone who can read your data folder may find text of deleted terminal screens there. Agent Bridge does not turn on SQLite's `secure_delete`, which would not reach the log or the backups. To remove everything, stop Agent Bridge and delete the data folder.
+
+The audit behind these changes is in [v0.5.1-audit.md](v0.5.1-audit.md).
+
 ## Directory browsing
 
 The folder picker lists directory names and whether each is a Git repository. It never returns file names or contents.

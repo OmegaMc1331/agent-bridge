@@ -21,8 +21,8 @@ A token in the URL, in a cookie or in any other header is ignored. The sign-in o
 A token has a public id (16 hexadecimal characters, 64 bits), a secret (64 hexadecimal characters, 256 bits, from the operating system's random generator), a name you choose, a set of scopes, the resources it may see, a creation time, an expiry and the time it was last used.
 
 - **Shown once.** The full token is shown when it is created and never again: not in the list, not in the API, not in logs or diagnostics. Agent Bridge keeps only the SHA-256 digest of the secret and compares digests in constant time. If you lose a token, revoke it and create another.
-- **Expiry.** 7, 30, 90 (the default) or 365 days, or never. An expired token is refused with `401 token_expired`.
-- **Revocation.** Revoking a token takes effect at once: the next request gets `401 token_revoked`, and every event subscription open with it receives `token_revoked` and ends (EXT-02, EXT-08, EXT-10). A revoked or expired token can be deleted from the list.
+- **Expiry.** 7, 30, 90 (the default) or 365 days, or never. An expired token is refused with `401 token_expired`. Every event subscription open with it is sent `token_expired` within about a second of the expiry, then ends, whether it is busy or silent (HARD-12, HARD-13); before v0.5.1 that could take up to a minute.
+- **Revocation.** Revoking a token takes effect at once: the next request gets `401 token_revoked`, and every event subscription open with it receives `token_revoked` and ends, also in the middle of a replay of past events or while its client is not reading, and what was waiting to be sent to it is dropped (EXT-02, EXT-08, EXT-10, HARD-08 to HARD-11). See [event stream security](event-stream-security.md). A revoked or expired token can be deleted from the list.
 - **Last used.** Updated in memory on each request and written to the database at most once a minute.
 - **Limits.** 200 tokens, names of 1 to 80 characters.
 
