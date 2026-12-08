@@ -224,6 +224,13 @@ jobs:
           cargo test --locked -p bridge-daemon --test daemon supervision
           cargo test --locked -p bridge-daemon --lib supervision
           cargo test --locked -p bridge-pty
+      # Like supervision, the integration API's security tests run in CI on
+      # three targets; here on all five.
+      - name: EXT and HARD scenarios against the daemon
+        if: ${{ !cancelled() }}
+        run: |
+          cargo test --locked -p bridge-daemon --test daemon integrations
+          cargo test --locked -p bridge-daemon --lib integrations
       - name: Build
         if: ${{ !cancelled() }}
         run: cargo build --release --locked -p agent-bridge -p bridge-fixture
