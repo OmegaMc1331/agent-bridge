@@ -284,70 +284,32 @@ impl Database {
         &self,
         query: &EventQuery,
     ) -> Result<Vec<SupervisionEvent>, StorageError> {
-        let mut builder =
-            QueryBuilder::<Sqlite>::new("SELECT * FROM supervision_events WHERE 1 = 1");
-        if let Some(before) = query.before {
-            builder.push(" AND sequence < ").push_bind(before);
-        }
-        if let Some(after) = query.after {
-            builder.push(" AND sequence > ").push_bind(after);
-        }
-        for (column, value) in [
-            ("project_id", &query.project_id),
-            ("worktree_id", &query.worktree_id),
-            ("session_id", &query.session_id),
-            ("execution_id", &query.execution_id),
-        ] {
-            if let Some(value) = value {
-                builder
-                    .push(format!(" AND {column} = "))
-                    .push_bind(value.clone());
-            }
-        }
-        push_projects(&mut builder, query.project_ids.as_deref());
-        push_in(
-            &mut builder,
-            "category",
-            query.categories.iter().map(|item| item.as_str()),
-        );
-        push_in(
-            &mut builder,
-            "severity",
-            query.severities.iter().map(|item| item.as_str()),
-        );
-        push_in(
-            &mut builder,
-            "kind",
-            query.kinds.iter().map(|item| item.as_str()),
-        );
-        if let Some(since) = query.since {
-            builder.push(" AND occurred_at >= ").push_bind(since);
-        }
-        if let Some(until) = query.until {
-            builder.push(" AND occurred_at <= ").push_bind(until);
-        }
-        if let Some(text) = query.text.as_deref().filter(|text| !text.is_empty()) {
-            let pattern = format!("%{}%", escape_like(text));
-            builder
-                .push(" AND (summary LIKE ")
-                .push_bind(pattern.clone())
-                .push(" ESCAPE '\\' OR subject LIKE ")
-                .push_bind(pattern)
-                .push(" ESCAPE '\\')");
-        }
-        builder.push(if query.after.is_some() {
-            " ORDER BY sequence ASC LIMIT "
-        } else {
-            " ORDER BY sequence DESC LIMIT "
-        });
-        builder.push_bind(i64::try_from(query.limit.clamp(1, MAX_EVENT_PAGE + 1)).unwrap_or(1));
-        builder
+        events_page(query)
             .build()
             .fetch_all(&self.pool)
             .await?
             .iter()
             .map(event_from_row)
             .collect()
+    }
+
+    /// The oldest and the newest sequence kept, and a page of events, read
+    /// from one snapshot: events removed between the two reads cannot leave
+    /// the page without the range showing it.
+    pub async fn event_page(
+        &self,
+        query: &EventQuery,
+    ) -> Result<(Option<i64>, Option<i64>, Vec<SupervisionEvent>), StorageError> {
+        let mut snapshot = self.pool.begin().await?;
+        let range = sqlx::query(
+            "SELECT MIN(sequence) AS oldest, MAX(sequence) AS latest FROM supervision_events",
+        )
+        .fetch_one(&mut *snapshot)
+        .await?;
+        let rows = events_page(query).build().fetch_all(&mut *snapshot).await?;
+        snapshot.commit().await?;
+        let page = rows.iter().map(event_from_row).collect::<Result<_, _>>()?;
+        Ok((range.try_get("oldest")?, range.try_get("latest")?, page))
     }
 
     pub async fn insert_notification(
@@ -658,6 +620,66 @@ impl From<&NotificationRule> for StoredRule {
             cooldown_seconds: rule.cooldown_seconds,
         }
     }
+}
+
+fn events_page(query: &EventQuery) -> QueryBuilder<Sqlite> {
+    let mut builder = QueryBuilder::<Sqlite>::new("SELECT * FROM supervision_events WHERE 1 = 1");
+    if let Some(before) = query.before {
+        builder.push(" AND sequence < ").push_bind(before);
+    }
+    if let Some(after) = query.after {
+        builder.push(" AND sequence > ").push_bind(after);
+    }
+    for (column, value) in [
+        ("project_id", &query.project_id),
+        ("worktree_id", &query.worktree_id),
+        ("session_id", &query.session_id),
+        ("execution_id", &query.execution_id),
+    ] {
+        if let Some(value) = value {
+            builder
+                .push(format!(" AND {column} = "))
+                .push_bind(value.clone());
+        }
+    }
+    push_projects(&mut builder, query.project_ids.as_deref());
+    push_in(
+        &mut builder,
+        "category",
+        query.categories.iter().map(|item| item.as_str()),
+    );
+    push_in(
+        &mut builder,
+        "severity",
+        query.severities.iter().map(|item| item.as_str()),
+    );
+    push_in(
+        &mut builder,
+        "kind",
+        query.kinds.iter().map(|item| item.as_str()),
+    );
+    if let Some(since) = query.since {
+        builder.push(" AND occurred_at >= ").push_bind(since);
+    }
+    if let Some(until) = query.until {
+        builder.push(" AND occurred_at <= ").push_bind(until);
+    }
+    if let Some(text) = query.text.as_deref().filter(|text| !text.is_empty()) {
+        let pattern = format!("%{}%", escape_like(text));
+        builder
+            .push(" AND (summary LIKE ")
+            .push_bind(pattern.clone())
+            .push(" ESCAPE '\\' OR subject LIKE ")
+            .push_bind(pattern)
+            .push(" ESCAPE '\\')");
+    }
+    builder.push(if query.after.is_some() {
+        " ORDER BY sequence ASC LIMIT "
+    } else {
+        " ORDER BY sequence DESC LIMIT "
+    });
+    builder.push_bind(i64::try_from(query.limit.clamp(1, MAX_EVENT_PAGE + 1)).unwrap_or(1));
+    builder
 }
 
 fn push_projects(builder: &mut QueryBuilder<Sqlite>, projects: Option<&[String]>) {

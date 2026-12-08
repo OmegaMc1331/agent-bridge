@@ -321,10 +321,16 @@ impl Follow {
             if let Some(lapse) = self.caller.lapse() {
                 return Err(End::Lapsed(lapse));
             }
-            let (oldest, latest) = self
+            let mut query = self.filter.clone();
+            query.after = Some(self.cursor);
+            query.before = None;
+            query.limit = CATCH_UP_PAGE;
+            // The range and the page come from one snapshot, so events removed
+            // after the cursor are seen missing from both or from neither.
+            let (oldest, latest, page) = self
                 .app
                 .database
-                .event_range()
+                .event_page(&query)
                 .await
                 .map_err(|error| Self::read_failed(&error))?;
             if let Some(oldest) = oldest.filter(|oldest| *oldest > self.cursor + 1) {
@@ -335,16 +341,6 @@ impl Follow {
                 .await?;
                 self.cursor = oldest - 1;
             }
-            let mut query = self.filter.clone();
-            query.after = Some(self.cursor);
-            query.before = None;
-            query.limit = CATCH_UP_PAGE;
-            let page = self
-                .app
-                .database
-                .list_events(&query)
-                .await
-                .map_err(|error| Self::read_failed(&error))?;
             let full = page.len() == CATCH_UP_PAGE;
             for event in &page {
                 self.cursor = self.cursor.max(event.sequence);
