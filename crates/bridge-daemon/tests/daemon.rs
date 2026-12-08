@@ -1766,8 +1766,10 @@ fn a_client_that_stops_reading_holds_back_neither_the_terminal_nor_other_clients
         .send(Message::Binary(b"\r".to_vec().into()))
         .expect("start the burst");
 
+    // A watcher that falls behind is sent the screen instead of the bytes it
+    // missed, so the end of the burst may come in a snapshot.
     let deadline = Instant::now() + Duration::from_secs(180);
-    while !watcher.output_text().contains("stalled READY") {
+    while !shown_text(&watcher).contains("stalled READY") {
         assert!(
             Instant::now() < deadline,
             "the burst did not finish while one client stopped reading: {}",
