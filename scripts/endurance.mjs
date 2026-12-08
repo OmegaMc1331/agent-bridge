@@ -67,6 +67,7 @@ const results = {
   counts: {},
   latency: { echo: [], revocation: [], expiry: [] },
   harnessStalls: { longestMs: 0, overOneSecond: [] },
+  tolerated: [],
 };
 const count = (name, by = 1) => (results.counts[name] = (results.counts[name] ?? 0) + by);
 let restarting = false;
@@ -86,7 +87,10 @@ setInterval(() => {
 }, STALL_TICK_MS).unref();
 
 function failure(what, detail) {
-  if (restarting || stopping) return count("tolerated_during_restart");
+  if (restarting || stopping) {
+    if (results.tolerated.length < 50) results.tolerated.push({ at: elapsed(), what, detail: String(detail).slice(0, 300) });
+    return count("tolerated_during_restart");
+  }
   count("errors");
   if (results.errors.length < 200) results.errors.push({ at: elapsed(), what, detail: String(detail).slice(0, 300) });
 }
@@ -135,6 +139,15 @@ async function createToken(owner, scopes, { resources } = {}) {
   const created = await call(owner, "POST", "/api/v1/integration-tokens", { body });
   if (created.status !== 201) throw new Error(`token: ${created.status} ${JSON.stringify(created.body)}`);
   return { id: created.body.token.id, secret: created.body.secret };
+}
+
+// Tokens the test made to delete and has had no answer deleting: a restart can
+// cut the deletion, or a step before it. They are deleted once the run is over.
+const undeleted = new Set();
+
+async function deleteToken(id) {
+  const answer = await call(current(), "DELETE", `/api/v1/integration-tokens/${id}`);
+  if (answer.status === 204 || answer.status === 404) undeleted.delete(id);
 }
 
 // The program a process id belongs to now, by its file name.
@@ -401,6 +414,7 @@ async function main() {
   for (let batch = 0; batch < RESTARTS; batch++) {
     const tokens = [];
     for (let index = 0; index < 8; index++) tokens.push(await createToken(owner, ["events:read"]));
+    for (const token of tokens) undeleted.add(token.id);
     expiringBatches.push(tokens);
   }
 
@@ -522,6 +536,7 @@ async function main() {
       const generation = restarts;
       try {
         const revoked = await createToken(current(), ["events:read"]);
+        undeleted.add(revoked.id);
         const live = new EventStream(revoked.secret);
         if ((await live.open()).status === 200) {
           await sleep(200);
@@ -537,7 +552,7 @@ async function main() {
           else failure("revocation", `told ${told?.kind ?? "nothing"}`);
           live.close();
         }
-        await call(current(), "DELETE", `/api/v1/integration-tokens/${revoked.id}`);
+        await deleteToken(revoked.id);
         count("tokens_revoked");
       } catch (error) {
         failure("token lifecycle", error);
@@ -654,7 +669,7 @@ async function main() {
     } else if (!stopping) {
       failure("expiry", `told ${told?.kind ?? "nothing"}`);
     }
-    await call(current(), "DELETE", `/api/v1/integration-tokens/${token.id}`);
+    await deleteToken(token.id);
   };
 
   // Daemon restarts, spread over the run: a stop, then a kill.
@@ -764,9 +779,17 @@ async function main() {
   // One request lets the rate limiter forget the buckets that refilled.
   await call(allToken.secret, "GET", `${API}/info`);
   const idle = await sample("idle");
+  for (const id of undeleted) {
+    await deleteToken(id);
+    count("tokens_deleted_after_the_run");
+  }
   const tokens = await call(current(), "GET", "/api/v1/integration-tokens");
   results.tokensLeft = tokens.body.length;
   results.fixedTokens = fixedTokens.length;
+  const kept = new Set(fixedTokens.map((token) => token.id));
+  results.tokensLeftOver = tokens.body
+    .filter((token) => !kept.has(token.id))
+    .map(({ id, state, created_at, expires_at, revoked_at }) => ({ id, state, created_at, expires_at, revoked_at }));
 
   const integrations = idle.status.integrations;
   const held = {
@@ -894,7 +917,8 @@ console.log(`checks ${JSON.stringify(results.checks ?? {})}`);
 console.log(`counts ${JSON.stringify(results.counts)}`);
 console.log(`latency ${JSON.stringify(results.latency)}`);
 console.log(`memory ${JSON.stringify(results.memory ?? {})} cpu_seconds=${cpuSeconds}`);
-console.log(`held after idle ${JSON.stringify(results.heldAfterIdle ?? {})} tokens_left=${results.tokensLeft} of ${results.fixedTokens}`);
+console.log(`held after idle ${JSON.stringify(results.heldAfterIdle ?? {})} tokens_left=${results.tokensLeft} of ${results.fixedTokens} left_over ${JSON.stringify(results.tokensLeftOver ?? [])}`);
+console.log(`tolerated during restarts ${JSON.stringify(results.tolerated)}`);
 console.log(`lost ${JSON.stringify(results.lost ?? [])} restarts ${JSON.stringify(results.restarts)} leftovers ${JSON.stringify(results.leftovers ?? {})} daemon_warnings ${results.daemonWarnings?.count ?? 0} harness_stalls ${JSON.stringify(results.harnessStalls)}`);
 if (results.errors.length) console.log(`first errors ${JSON.stringify(results.errors.slice(0, 10))}`);
 if (results.crashed) console.log(`crashed ${results.crashed}`);
