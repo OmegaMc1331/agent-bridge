@@ -581,41 +581,52 @@ fn sup13_sup14_sup15_events_are_collected_without_clients_and_replayed_without_d
     assert_eq!(status, 201);
     let mut one = Terminal::default();
     let mut two = Terminal::default();
-    let created = |terminal: &Terminal| {
+    // The fixture prints before it exits. When that output is announced before
+    // the exit, the rule on unread output notifies it too, so the exit's
+    // notification is the one followed here.
+    let exit_notification = |terminal: &Terminal| {
         terminal
             .messages
             .iter()
-            .filter(|message| message["type"] == "notification_created")
-            .count()
-    };
-    one.wait_until(&mut first, "a notification", |terminal| {
-        created(terminal) >= 1
-    });
-    two.wait_until(&mut second, "a notification", |terminal| {
-        created(terminal) >= 1
-    });
-    let id_of = |terminal: &Terminal| {
-        terminal
-            .messages
-            .iter()
-            .find(|message| message["type"] == "notification_created")
+            .find(|message| {
+                message["type"] == "notification_created"
+                    && message["notification"]["kind"] == "session_exited"
+            })
             .map(|message| message["notification"]["id"].clone())
     };
+    one.wait_until(&mut first, "the exit's notification", |terminal| {
+        exit_notification(terminal).is_some()
+    });
+    two.wait_until(&mut second, "the exit's notification", |terminal| {
+        exit_notification(terminal).is_some()
+    });
     assert_eq!(
-        id_of(&one),
-        id_of(&two),
+        exit_notification(&one),
+        exit_notification(&two),
         "both clients see the one notification"
     );
     let stored = notifications(&daemon, &token);
+    let stored: Vec<&Value> = stored["notifications"]
+        .as_array()
+        .expect("notifications")
+        .iter()
+        .filter(|item| item["session_id"] == session["id"])
+        .collect();
     assert_eq!(
-        stored["notifications"]
-            .as_array()
-            .expect("notifications")
+        stored
             .iter()
-            .filter(|item| item["session_id"] == session["id"])
+            .filter(|item| item["kind"] == "session_exited")
             .count(),
         1
     );
+    let mut events: Vec<String> = stored
+        .iter()
+        .map(|item| item["event_id"].to_string())
+        .collect();
+    let count = events.len();
+    events.sort_unstable();
+    events.dedup();
+    assert_eq!(events.len(), count, "one notification per event");
     let streamed: Vec<i64> = one
         .messages
         .iter()
