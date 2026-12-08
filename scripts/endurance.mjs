@@ -746,6 +746,29 @@ async function main() {
     baselineHandles: baseline.handles,
     idleHandles: idle.handles,
   };
+  // Memory is bounded when the growth of each daemon under the load levels
+  // off. A leak grows with the work done, as much over the second half of a
+  // daemon's life as over the first; caches and terminal histories filling up
+  // grow mostly in the first half.
+  const lives = [];
+  let from = 0;
+  for (const cut of [...results.restarts.map((restart) => restart.at), Infinity]) {
+    const life = results.samples.filter((s) => s.phase !== "idle" && s.at >= from && s.at < cut);
+    from = cut;
+    if (life.length < 4) continue;
+    const middle = (life[0].at + life.at(-1).at) / 2;
+    const peak = (part) => mib(Math.max(...part.map((s) => s.rss)));
+    lives.push({
+      fromSeconds: life[0].at,
+      toSeconds: life.at(-1).at,
+      startMiB: mib(life[0].rss),
+      firstHalfPeakMiB: peak(life.filter((s) => s.at <= middle)),
+      secondHalfPeakMiB: peak(life.filter((s) => s.at > middle)),
+    });
+  }
+  results.memory.lives = lives;
+  const levelsOff = (life) =>
+    life.secondHalfPeakMiB - life.firstHalfPeakMiB <= Math.max(4, (life.firstHalfPeakMiB - life.startMiB) / 4);
   const checks = {
     noErrors: results.counts.errors === undefined,
     noLostEvents: lost.every((client) => client.missing === 0),
@@ -754,7 +777,7 @@ async function main() {
     resourcesReleased:
       held.subscriptions === 0 && held.requestsRunning === 0 && held.rateBuckets <= 1 && held.gitProcesses === 0 && held.adapterCredentials <= 1,
     tokensBounded: results.tokensLeft === fixedTokens.length,
-    memoryBounded: idle.rss <= baseline.rss * 1.5 + 32 * 1024 ** 2,
+    memoryBounded: lives.length > 0 && lives.every(levelsOff),
     handlesBounded: baseline.handles === null || idle.handles <= baseline.handles + 200,
   };
   results.checks = checks;

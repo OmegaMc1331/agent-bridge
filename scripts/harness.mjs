@@ -125,7 +125,8 @@ export function distribution(values) {
     p50: percentile(values, 50),
     p95: percentile(values, 95),
     p99: percentile(values, 99),
-    max: Math.max(...values),
+    // Not Math.max(...values): hours of echoes are more arguments than a call takes.
+    max: values.reduce((max, value) => Math.max(max, value), -Infinity),
   };
 }
 
