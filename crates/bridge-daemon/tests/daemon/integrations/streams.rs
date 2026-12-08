@@ -332,6 +332,8 @@ fn hard13_a_busy_stream_sends_nothing_that_happened_after_its_token_expired() {
     stream.next("ready", WAIT).expect("ready");
     let mut frames = Vec::new();
     let mut created = 0;
+    // Paced, so that the sessions it starts never use up the computer's
+    // pseudo-terminals while the other tests run.
     while bridge_core::model::now_ms() < expires_at + 2_000 {
         let id = format!("busy-{created}");
         fixture_profile(&daemon, &owner, &id, &["args"]);
@@ -340,6 +342,7 @@ fn hard13_a_busy_stream_sends_nothing_that_happened_after_its_token_expired() {
         while let Ok(frame) = stream.frames.try_recv() {
             frames.push(frame);
         }
+        std::thread::sleep(Duration::from_millis(100));
     }
     frames.extend(rest(&stream, WAIT));
     assert_eq!(kinds(&frames).last(), Some(&"token_expired"));
