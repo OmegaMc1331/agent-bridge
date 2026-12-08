@@ -1,4 +1,4 @@
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFile, execFileSync, spawnSync } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
@@ -12,6 +12,7 @@ import { createServer } from "node:net";
 import os from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 
 export const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const suffix = process.platform === "win32" ? ".exe" : "";
@@ -52,17 +53,35 @@ function cpuSeconds(text) {
   return seconds + Number(`0.${fraction}`);
 }
 
+const execFileAsync = promisify(execFile);
+
+function windowsReading(pid) {
+  const script = `$p = Get-Process -Id ${pid}; "$($p.WorkingSet64) $($p.PrivateMemorySize64) $($p.TotalProcessorTime.TotalMilliseconds) $($p.HandleCount) $($p.PeakWorkingSet64)"`;
+  return ["-NoProfile", "-NonInteractive", "-Command", script];
+}
+
+function windowsFigures(out, handles) {
+  const [rss, privateBytes, cpuMs, handleCount, peak] = out
+    .trim()
+    .split(/\s+/)
+    .map((value) => Number(value.replace(",", ".")));
+  return { rss, privateBytes, cpuMs, peak, handles: handles ? handleCount : null };
+}
+
+function psFigures(out, listed) {
+  const [rssKib, time] = out.trim().split(/\s+/);
+  return {
+    rss: Number(rssKib) * 1024,
+    privateBytes: null,
+    cpuMs: cpuSeconds(time) * 1000,
+    peak: null,
+    handles: listed === null ? null : listed.trim().split("\n").length - 1,
+  };
+}
+
 export function processSample(pid, { handles = false } = {}) {
   if (process.platform === "win32") {
-    const script = `$p = Get-Process -Id ${pid}; "$($p.WorkingSet64) $($p.PrivateMemorySize64) $($p.TotalProcessorTime.TotalMilliseconds) $($p.HandleCount) $($p.PeakWorkingSet64)"`;
-    const out = execFileSync("powershell", ["-NoProfile", "-NonInteractive", "-Command", script], {
-      encoding: "utf8",
-    });
-    const [rss, privateBytes, cpuMs, handleCount, peak] = out
-      .trim()
-      .split(/\s+/)
-      .map((value) => Number(value.replace(",", ".")));
-    return { rss, privateBytes, cpuMs, peak, handles: handles ? handleCount : null };
+    return windowsFigures(execFileSync("powershell", windowsReading(pid), { encoding: "utf8" }), handles);
   }
   if (process.platform === "linux") {
     const status = readFileSync(`/proc/${pid}/status`, "utf8");
@@ -79,20 +98,25 @@ export function processSample(pid, { handles = false } = {}) {
       handles: handles ? readdirSync(`/proc/${pid}/fd`).length : null,
     };
   }
-  const out = execFileSync("ps", ["-o", "rss=,time=", "-p", String(pid)], { encoding: "utf8" }).trim();
-  const [rssKib, time] = out.split(/\s+/);
-  let handleCount = null;
-  if (handles) {
-    const listed = spawnSync("lsof", ["-p", String(pid)], { encoding: "utf8" });
-    handleCount = listed.status === 0 ? listed.stdout.trim().split("\n").length - 1 : null;
+  const out = execFileSync("ps", ["-o", "rss=,time=", "-p", String(pid)], { encoding: "utf8" });
+  const listed = handles ? spawnSync("lsof", ["-p", String(pid)], { encoding: "utf8" }) : null;
+  return psFigures(out, listed?.status === 0 ? listed.stdout : null);
+}
+
+// The same figures, read without holding up the process that asks: a harness
+// timing something meanwhile would count the reading in it. PowerShell takes
+// a quarter of a second to start, and seconds at times on a hosted runner.
+export async function processSampleAsync(pid, { handles = false } = {}) {
+  if (process.platform === "win32") {
+    const { stdout } = await execFileAsync("powershell", windowsReading(pid), { encoding: "utf8" });
+    return windowsFigures(stdout, handles);
   }
-  return {
-    rss: Number(rssKib) * 1024,
-    privateBytes: null,
-    cpuMs: cpuSeconds(time) * 1000,
-    peak: null,
-    handles: handleCount,
-  };
+  if (process.platform === "linux") return processSample(pid, { handles });
+  const { stdout } = await execFileAsync("ps", ["-o", "rss=,time=", "-p", String(pid)], { encoding: "utf8" });
+  const listed = handles
+    ? await execFileAsync("lsof", ["-p", String(pid)], { encoding: "utf8" }).catch(() => null)
+    : null;
+  return psFigures(stdout, listed?.stdout ?? null);
 }
 
 export async function cpuOver(pid, ms) {

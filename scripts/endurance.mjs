@@ -16,7 +16,7 @@ import { basename, dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { parseArgs } from "node:util";
 
-import { alive, createHarness, distribution, machine, mib, now, processSample, round, sleep } from "./harness.mjs";
+import { alive, createHarness, distribution, machine, mib, now, processSampleAsync, round, sleep } from "./harness.mjs";
 
 const { values: options } = parseArgs({
   options: {
@@ -66,6 +66,7 @@ const results = {
   errors: [],
   counts: {},
   latency: { echo: [], revocation: [], expiry: [] },
+  harnessStalls: { longestMs: 0, overOneSecond: [] },
 };
 const count = (name, by = 1) => (results.counts[name] = (results.counts[name] ?? 0) + by);
 let restarting = false;
@@ -73,6 +74,16 @@ let restarts = 0;
 let stopping = false;
 const startedAt = now();
 const elapsed = () => Math.round((now() - startedAt) / 1000);
+
+// The harness's own stalls: every latency it measures across one includes it.
+const STALL_TICK_MS = 100;
+let lastTick = now();
+setInterval(() => {
+  const late = now() - lastTick - STALL_TICK_MS;
+  lastTick = now();
+  results.harnessStalls.longestMs = Math.max(results.harnessStalls.longestMs, round(late));
+  if (late > 1000) results.harnessStalls.overOneSecond.push({ at: elapsed(), ms: round(late) });
+}, STALL_TICK_MS).unref();
 
 function failure(what, detail) {
   if (restarting || stopping) return count("tolerated_during_restart");
@@ -832,7 +843,7 @@ async function main() {
 async function sample(phase) {
   const { pid } = daemonInfo();
   const status = await retried(() => api("GET", "/api/v1/status"));
-  const process_ = processSample(pid, { handles: true });
+  const process_ = await processSampleAsync(pid, { handles: true });
   const database = join(home, "data", "agent-bridge.db");
   const size = (path) => (existsSync(path) ? statSync(path).size : 0);
   const entry = {
@@ -884,7 +895,7 @@ console.log(`counts ${JSON.stringify(results.counts)}`);
 console.log(`latency ${JSON.stringify(results.latency)}`);
 console.log(`memory ${JSON.stringify(results.memory ?? {})} cpu_seconds=${cpuSeconds}`);
 console.log(`held after idle ${JSON.stringify(results.heldAfterIdle ?? {})} tokens_left=${results.tokensLeft} of ${results.fixedTokens}`);
-console.log(`lost ${JSON.stringify(results.lost ?? [])} restarts ${JSON.stringify(results.restarts)} leftovers ${JSON.stringify(results.leftovers ?? {})} daemon_warnings ${results.daemonWarnings?.count ?? 0}`);
+console.log(`lost ${JSON.stringify(results.lost ?? [])} restarts ${JSON.stringify(results.restarts)} leftovers ${JSON.stringify(results.leftovers ?? {})} daemon_warnings ${results.daemonWarnings?.count ?? 0} harness_stalls ${JSON.stringify(results.harnessStalls)}`);
 if (results.errors.length) console.log(`first errors ${JSON.stringify(results.errors.slice(0, 10))}`);
 if (results.crashed) console.log(`crashed ${results.crashed}`);
 process.exit(results.passed ? 0 : 1);
