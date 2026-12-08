@@ -119,7 +119,11 @@ test.beforeAll(async ({ browser, browserName }) => {
     }
     const server = socket.connectToServer();
     open.set(socket, server);
-    socket.onMessage((message) => server.send(message));
+    // Once the test has dropped the connection, what the page sent meanwhile
+    // goes nowhere, as over a failed network.
+    socket.onMessage((message) => {
+      if (open.has(socket)) server.send(message);
+    });
     server.onMessage((message) => {
       if (step === "hold-attached" && typeof message === "string" && message.includes('"attached"')) return;
       if (step === "hold-snapshot" && typeof message !== "string" && message[0] === 2) return;
