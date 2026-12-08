@@ -10,9 +10,9 @@
 // resumes, a terminal echo is lost, a revoked or expired subscription is not
 // told within the bound, a run is relaunched by itself, an ended run's
 // credential still works, or resources are still held once the load stops.
-import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { parseArgs } from "node:util";
 
@@ -124,6 +124,28 @@ async function createToken(owner, scopes, { resources } = {}) {
   const created = await call(owner, "POST", "/api/v1/integration-tokens", { body });
   if (created.status !== 201) throw new Error(`token: ${created.status} ${JSON.stringify(created.body)}`);
   return { id: created.body.token.id, secret: created.body.secret };
+}
+
+// The program a process id belongs to now, by its file name.
+function programOf(pid) {
+  const listed =
+    process.platform === "win32"
+      ? spawnSync("tasklist", ["/FI", `PID eq ${pid}`, "/FO", "CSV", "/NH"], { encoding: "utf8" }).stdout.split(",")[0]
+      : spawnSync("ps", ["-o", "comm=", "-p", String(pid)], { encoding: "utf8" }).stdout;
+  return basename((listed ?? "").replaceAll('"', "").trim());
+}
+
+// The daemon's warnings and errors over the whole run, the last fifty of them;
+// the logs go with the home at the end.
+function daemonWarnings() {
+  const folder = join(home, "data", "logs");
+  const lines = [];
+  for (const name of existsSync(folder) ? readdirSync(folder).sort() : []) {
+    for (const line of readFileSync(join(folder, name), "utf8").split("\n")) {
+      if (/\b(WARN|ERROR)\b/.test(line)) lines.push(line);
+    }
+  }
+  return { count: lines.length, last: lines.slice(-50) };
 }
 
 // Tokens are given whole days at most; while the daemon is stopped, a batch
@@ -793,9 +815,17 @@ async function main() {
     for (const run of runs.body ?? []) if (run.process_id) sessionPids.push(run.process_id);
   }
   const daemonPid = daemonInfo().pid;
+  results.daemonWarnings = daemonWarnings();
   cleanup();
   await sleep(2000);
-  results.leftovers = { daemon: alive(daemonPid), processes: sessionPids.filter(alive).length };
+  // The ids of runs that ended hours ago may belong to other programs by now:
+  // a process of the fixture is an agent left behind, any other is listed.
+  const survivors = sessionPids.filter(alive).map((pid) => ({ pid, program: programOf(pid) }));
+  results.leftovers = {
+    daemon: alive(daemonPid),
+    processes: survivors.filter((survivor) => survivor.program === basename(fixture)).length,
+    otherPrograms: survivors.filter((survivor) => survivor.program !== basename(fixture)),
+  };
   checks.noLeftovers = !results.leftovers.daemon && results.leftovers.processes === 0;
 }
 
@@ -854,7 +884,7 @@ console.log(`counts ${JSON.stringify(results.counts)}`);
 console.log(`latency ${JSON.stringify(results.latency)}`);
 console.log(`memory ${JSON.stringify(results.memory ?? {})} cpu_seconds=${cpuSeconds}`);
 console.log(`held after idle ${JSON.stringify(results.heldAfterIdle ?? {})} tokens_left=${results.tokensLeft} of ${results.fixedTokens}`);
-console.log(`lost ${JSON.stringify(results.lost ?? [])} restarts ${JSON.stringify(results.restarts)} leftovers ${JSON.stringify(results.leftovers ?? {})}`);
+console.log(`lost ${JSON.stringify(results.lost ?? [])} restarts ${JSON.stringify(results.restarts)} leftovers ${JSON.stringify(results.leftovers ?? {})} daemon_warnings ${results.daemonWarnings?.count ?? 0}`);
 if (results.errors.length) console.log(`first errors ${JSON.stringify(results.errors.slice(0, 10))}`);
 if (results.crashed) console.log(`crashed ${results.crashed}`);
 process.exit(results.passed ? 0 : 1);
