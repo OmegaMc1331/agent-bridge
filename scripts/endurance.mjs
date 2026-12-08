@@ -133,17 +133,23 @@ async function call(token, method, path, { body, version = "1.1", signal } = {})
   return { status: response.status, body: json, retryAfter: Number(response.headers.get("retry-after") ?? 1) };
 }
 
-async function createToken(owner, scopes, { resources } = {}) {
-  const body = { name: "endurance", scopes };
+// Tokens the test made to delete and has had no answer deleting: a restart can
+// cut the deletion, a step before it, or the creation itself, whose token is
+// then known by its name only. They are deleted once the run is over.
+const undeleted = new Set();
+const unanswered = new Set();
+let named = 0;
+
+async function createToken(owner, scopes, { resources, deleted = false } = {}) {
+  const body = { name: `endurance ${++named}`, scopes };
   if (resources) body.resources = resources;
+  if (deleted) unanswered.add(body.name);
   const created = await call(owner, "POST", "/api/v1/integration-tokens", { body });
   if (created.status !== 201) throw new Error(`token: ${created.status} ${JSON.stringify(created.body)}`);
+  unanswered.delete(body.name);
+  if (deleted) undeleted.add(created.body.token.id);
   return { id: created.body.token.id, secret: created.body.secret };
 }
-
-// Tokens the test made to delete and has had no answer deleting: a restart can
-// cut the deletion, or a step before it. They are deleted once the run is over.
-const undeleted = new Set();
 
 async function deleteToken(id) {
   const answer = await call(current(), "DELETE", `/api/v1/integration-tokens/${id}`);
@@ -413,8 +419,7 @@ async function main() {
   const expiringBatches = [];
   for (let batch = 0; batch < RESTARTS; batch++) {
     const tokens = [];
-    for (let index = 0; index < 8; index++) tokens.push(await createToken(owner, ["events:read"]));
-    for (const token of tokens) undeleted.add(token.id);
+    for (let index = 0; index < 8; index++) tokens.push(await createToken(owner, ["events:read"], { deleted: true }));
     expiringBatches.push(tokens);
   }
 
@@ -534,14 +539,16 @@ async function main() {
       }
       // A stream cut by a restart is told nothing, whatever the daemon does.
       const generation = restarts;
+      let step = "create";
       try {
-        const revoked = await createToken(current(), ["events:read"]);
-        undeleted.add(revoked.id);
+        const revoked = await createToken(current(), ["events:read"], { deleted: true });
+        step = "stream";
         const live = new EventStream(revoked.secret);
         if ((await live.open()).status === 200) {
           await sleep(200);
           const asked = now();
           const waiting = live.next(["token_revoked", "shutdown"], 15_000);
+          step = "revoke";
           await call(current(), "POST", `/api/v1/integration-tokens/${revoked.id}/revoke`);
           const told = await waiting;
           if (told?.kind === "token_revoked") {
@@ -552,10 +559,11 @@ async function main() {
           else failure("revocation", `told ${told?.kind ?? "nothing"}`);
           live.close();
         }
+        step = "delete";
         await deleteToken(revoked.id);
         count("tokens_revoked");
       } catch (error) {
-        failure("token lifecycle", error);
+        failure("token lifecycle", `${step}: ${error} ${error?.cause?.code ?? ""}`);
       }
       await sleep(1000);
     }
@@ -779,9 +787,12 @@ async function main() {
   // One request lets the rate limiter forget the buckets that refilled.
   await call(allToken.secret, "GET", `${API}/info`);
   const idle = await sample("idle");
-  for (const id of undeleted) {
-    await deleteToken(id);
-    count("tokens_deleted_after_the_run");
+  const listed = await call(current(), "GET", "/api/v1/integration-tokens");
+  results.tokensDeletedAfterTheRun = [];
+  for (const token of listed.body) {
+    if (!undeleted.has(token.id) && !unanswered.has(token.name)) continue;
+    await deleteToken(token.id);
+    results.tokensDeletedAfterTheRun.push({ id: token.id, name: token.name, state: token.state, created_at: token.created_at, revoked_at: token.revoked_at });
   }
   const tokens = await call(current(), "GET", "/api/v1/integration-tokens");
   results.tokensLeft = tokens.body.length;
@@ -918,7 +929,7 @@ console.log(`counts ${JSON.stringify(results.counts)}`);
 console.log(`latency ${JSON.stringify(results.latency)}`);
 console.log(`memory ${JSON.stringify(results.memory ?? {})} cpu_seconds=${cpuSeconds}`);
 console.log(`held after idle ${JSON.stringify(results.heldAfterIdle ?? {})} tokens_left=${results.tokensLeft} of ${results.fixedTokens} left_over ${JSON.stringify(results.tokensLeftOver ?? [])}`);
-console.log(`tolerated during restarts ${JSON.stringify(results.tolerated)}`);
+console.log(`tolerated during restarts ${JSON.stringify(results.tolerated)} tokens deleted after the run ${JSON.stringify(results.tokensDeletedAfterTheRun ?? [])}`);
 console.log(`lost ${JSON.stringify(results.lost ?? [])} restarts ${JSON.stringify(results.restarts)} leftovers ${JSON.stringify(results.leftovers ?? {})} daemon_warnings ${results.daemonWarnings?.count ?? 0} harness_stalls ${JSON.stringify(results.harnessStalls)}`);
 if (results.errors.length) console.log(`first errors ${JSON.stringify(results.errors.slice(0, 10))}`);
 if (results.crashed) console.log(`crashed ${results.crashed}`);
