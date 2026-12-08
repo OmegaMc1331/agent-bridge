@@ -4,6 +4,56 @@ All notable changes to Agent Bridge are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-08
+
+Integration and security hardening. A corrective release: event streams follow their token at every step, tokens limited to some resources learn nothing of the rest, profile export no longer guesses what is secret, and a terminal view never waits for ever on a connection. Findings and their evidence are in the [v0.5.1 audit](docs/v0.5.1-audit.md), the tests in the [qualification](docs/v0.5.1-qualification.md).
+
+### Security
+
+- **Event streams** check their token before each event they queue and before each event they hand over, during a replay of past events too and while the client is not reading. Revoking a token ends its streams at once and drops what was queued; an expired token's streams end within about a second of the expiry, busy or silent, where v0.5.0 took up to a minute (F-02, F-03). See [event stream security](docs/event-stream-security.md).
+- **Tokens limited to some resources** no longer see the journal's global sequence, its bounds or `latest`, which told how much happened elsewhere on the computer (F-05). They must use version 1.1 of the integration API for events, notifications and streams.
+- **A token limited to one run** loses the session once the session starts a later run: the session's state, current run and metrics described a run it does not reach (F-06).
+- **Profile export** holds no variable value, no argument and no program path by default, whatever they look like; v0.5.0 left out only values that looked secret (F-04).
+- **serde_json** 1.0.157 fixes RUSTSEC-2026-0649 and RUSTSEC-2026-0650, which affect the 1.0.154 shipped with v0.5.0 (N-04). Yanked pin-project-lite and sha2 releases are replaced.
+
+### Added
+
+- **Version 1.1 of the integration API**, asked for with the `Agent-Bridge-API-Version: 1.1` header: events and notifications paged by id (`after_id`, `before_id`), streams that resume by id and say where to resume from, `410 cursor_unknown` and `400 invalid_cursor`, `token_expired` and `too_slow` end notices, `resync_required` with a reason (`cursor_expired`, `cursor_ahead`, `retention_gap`, `read_failed`). Version 1.0 keeps working for tokens with all projects. The SDKs and `agent-bridge events --after/--before EVENT_ID` speak 1.1. See [integration API](docs/integration-api.md#version-11).
+- **Custom profile export**: pick the arguments, the values and the full program path to include, see the file exactly as it will be saved, then save. `agent-bridge profiles export --custom` with `--arg`, `--value`, `--omit`, `--program-path`, `--without-adapter`.
+- **Dependency audit** in CI: `cargo audit` and `npm audit`.
+
+### Fixed
+
+- **Terminal reconnection** (F-01, v0.5.0 F-15): a connection attempt has three stages with deadlines (open 5 s, attached 5 s, first screen 10 s); an attempt that misses one is closed and replaced, an abandoned attempt is ignored whatever it does later, retries wait up to 5 s, and the view tries at once when the page reaches the daemon again. See [terminal recovery](docs/terminal-recovery.md).
+- **Dialogs** open on their first field, a destructive confirmation on Cancel, an information dialog on its title, instead of the Close button (F-08).
+- A page of the largest size (500 events, 200 notifications) always said no other page followed, in the integration API and the interface (N-01).
+- A request refused for its token or a limit before its body was read could see its connection reset instead of its answer; the body is now read first (N-03).
+- A replay that could not read the journal ended as if it had sent everything; it now ends with `resync_required` (`read_failed`). Events removed by retention during a replay are reported (`retention_gap`).
+- Session lists no longer slow down as sessions come and go: each read the latest run of every session that ever ran, deleted ones included, up to 10,000 (N-06, since v0.4.0). The oldest and the newest event are read through the journal's index instead of by reading every event, in stream catch-ups and pages of API 1.0 (N-07).
+- `agent-bridge start` right after a crash no longer fails with "Agent Bridge stopped while it was starting" while the crashed daemon is still exiting: it waits for the daemon to let go and starts one (N-08, since v0.1.0).
+- In Firefox, a change to the workspace made just before the page is reloaded or left is no longer lost: a save the browser cancelled as the page left is handed over with the page's last request (N-09, since v0.2.0).
+- A change to the workspace made just before the page's event connection drops (network, daemon restart, a computer waking) is no longer undone when the page reads everything again; a workspace read before a save that then succeeded no longer replaces the newer one (N-10, since v0.2.0).
+- An imported profile's review covers it as it was shown: verifying needs the `updated_at` that was reviewed, and changing what the profile runs needs a new review.
+
+### Changed
+
+- The rate limiter forgets a caller's bucket as soon as it is full again (F-07); `GET /api/v1/status` reports `requests_running` and `rate_buckets`.
+- Codex CLI and OpenCode adapters were qualified again with real agents (F-09, F-10): both stay experimental, with what was and was not observed in [agent integrations](docs/agent-integrations.md). Claude Code was qualified again with 2.1.339.
+- The Runtime qualification workflow compares performance with v0.5.0, runs the integration tests on all five targets and S-14, prolonged runtime and integration recovery, for two hours on Windows, Linux x64 and macOS Apple silicon and 30 minutes on Linux ARM64 and macOS Intel; the installer tests update from v0.5.0 and v0.4.0 with tokens and an imported profile.
+- The database stays at schema 5: updating from v0.5.0 writes no backup and changes no data, and v0.5.0 can read the data again.
+
+### Known limitations
+
+- Codex CLI and OpenCode adapters are experimental. No real Codex turn has been reported; OpenCode was seen starting a turn and ending one, never answering, asking or reporting its exit: OpenCode 1.19.4 gives plugins no event at exit, and reports an interrupted turn as completed.
+- The 62 MB of packages OpenCode installs in the configuration folder Agent Bridge gives it stay after the adapter is turned off.
+- Clients of version 1.0 with a token limited to some resources, the v0.5.0 SDKs among them, must move to version 1.1 for events and notifications.
+- On Windows, terminal output slows while Git is read without pause (2.7 to 3.0 times on the hosted runner), as in v0.4.0 and v0.5.0; the cause lies in launching Git processes on Windows and was not narrowed further (F-11).
+- Deleted sessions and replaced screens can leave bytes in the database file, its log and its backups until SQLite reuses the space (N-02).
+- In Settings → Integrations the versions each adapter was tested with read as in v0.5.0.
+- On Linux ARM64, two integration measurements were slower than with v0.5.0 in one run each and not in the others: revoking ten streams at once (+17% at the median in twelve pairs) and the latency of twenty clients (+13.5% in five pairs); no cause was found. On the macOS runners most measurements vary by 13% to 66% from run to run, too much to show smaller differences.
+- On Linux x64, with an agent using Git, the daemon's memory after fifty session cycles is about 3% higher than with v0.5.0 (a median of +3.3% over 41 alternated pairs); no cause was found (L-18).
+- The limitations of v0.5.0 not changed here remain.
+
 ## [0.5.0] - 2026-12-07
 
 Extensibility. Programs on your computer can read what Agent Bridge sees through a local, versioned API with tokens you create and limit; agents can tell Agent Bridge what they are doing through adapters you turn on; profiles can be shared as files. Everything stays on the loopback interface, nothing is downloaded, and integrations only observe: no route starts, stops, answers or approves anything. The database moves to schema 5 at the first start, after a backup; updating from v0.4.0 keeps all data. See [docs/integration-api.md](docs/integration-api.md), [docs/agent-integrations.md](docs/agent-integrations.md), the [migration guide](docs/migration-v0.5.0.md) and the [audit](docs/v0.5.0-audit.md).
@@ -256,7 +306,8 @@ First release.
 - Documentation: architecture, agent profiles, session lifecycle, terminal protocol and REST API, security, platform support, testing and performance.
 - Test suites: Rust unit and integration tests, web unit tests, Playwright end-to-end tests in Chromium and Firefox, terminal fidelity checks against recordings of real programs, a real-agent check and performance measurements.
 
-[Unreleased]: https://github.com/OmegaMc1331/agent-bridge/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/OmegaMc1331/agent-bridge/compare/v0.5.1...HEAD
+[0.5.1]: https://github.com/OmegaMc1331/agent-bridge/releases/tag/v0.5.1
 [0.5.0]: https://github.com/OmegaMc1331/agent-bridge/releases/tag/v0.5.0
 [0.4.0]: https://github.com/OmegaMc1331/agent-bridge/releases/tag/v0.4.0
 [0.3.0]: https://github.com/OmegaMc1331/agent-bridge/releases/tag/v0.3.0

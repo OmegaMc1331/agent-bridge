@@ -1,0 +1,97 @@
+{
+  "machine": {
+    "os": "Linux 7.0.0-1020-azure",
+    "platform": "linux",
+    "arch": "x64",
+    "cpu": "INTEL(R) XEON(R) PLATINUM 8573C",
+    "cores": 4,
+    "memoryGiB": 15.6,
+    "node": "v24.22.3",
+    "commit": "2401ef0"
+  },
+  "version": "0.5.0",
+  "parameters": {
+    "scenarios": [
+      "S-11"
+    ],
+    "loads": [
+      100000
+    ],
+    "kinds": [
+      "ascii"
+    ],
+    "profile": "release",
+    "cycles": 0
+  },
+  "results": [
+    {
+      "id": "S-11",
+      "name": "100000 lines without Git reads",
+      "ok": true,
+      "problems": [],
+      "metrics": {
+        "kind": "ascii",
+        "lines": 100000,
+        "ms": 179.6,
+        "bytes": 6000038,
+        "linesPerSecond": 556793,
+        "mibPerSecond": 31.9,
+        "resyncs": 0,
+        "snapshots": 1,
+        "retained": 5028,
+        "firstRetained": 94973,
+        "truncated": true,
+        "rssBeforeMiB": 19.4,
+        "rssPeakMiB": 23.9,
+        "rssAfterMiB": 21.6
+      }
+    },
+    {
+      "id": "S-11",
+      "name": "100000 lines while three clients read Git",
+      "ok": true,
+      "problems": [],
+      "metrics": {
+        "kind": "ascii",
+        "lines": 100000,
+        "gitReads": 61,
+        "gitReadP95Ms": 44.5,
+        "gitReadP50Ms": 5.6,
+        "gitProcessesReported": 41,
+        "readRequests": 106,
+        "readsComputed": 16,
+        "readsShared": 4,
+        "readsCached": 86,
+        "readsFailed": 0,
+        "cacheHitRate": 0.849,
+        "interactiveWaitMs": 1,
+        "longestInteractiveWaitMs": 1,
+        "ms": 276.7,
+        "bytes": 6000038,
+        "linesPerSecond": 361402,
+        "mibPerSecond": 20.7,
+        "resyncs": 0,
+        "snapshots": 1,
+        "retained": 5028,
+        "firstRetained": 94973,
+        "truncated": true,
+        "rssBeforeMiB": 21.6,
+        "rssPeakMiB": 25.8,
+        "rssAfterMiB": 24.6,
+        "withoutGitMs": 179.6
+      }
+    }
+  ],
+  "resources": {
+    "handlesCold": 24,
+    "handlesBefore": 22,
+    "handlesAfter": 24,
+    "rssBeforeMiB": 19.4,
+    "rssAfterMiB": 24.6,
+    "rssLifetimePeakMiB": 26.9,
+    "leftoverAgents": 0,
+    "handlesSettled": null,
+    "ok": true,
+    "problems": []
+  }
+}

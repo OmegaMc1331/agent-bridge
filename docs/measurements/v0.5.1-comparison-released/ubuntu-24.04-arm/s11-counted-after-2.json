@@ -1,0 +1,113 @@
+{
+  "machine": {
+    "os": "Linux 7.0.0-1020-azure",
+    "platform": "linux",
+    "arch": "arm64",
+    "cpu": "unknown",
+    "cores": 4,
+    "memoryGiB": 15.6,
+    "node": "v24.22.3",
+    "commit": "5408812"
+  },
+  "version": "0.5.1",
+  "parameters": {
+    "scenarios": [
+      "S-11"
+    ],
+    "loads": [
+      100000
+    ],
+    "kinds": [
+      "ascii"
+    ],
+    "profile": "release",
+    "cycles": 0
+  },
+  "results": [
+    {
+      "id": "S-11",
+      "name": "100000 lines without Git reads",
+      "ok": true,
+      "problems": [],
+      "metrics": {
+        "kind": "ascii",
+        "lines": 100000,
+        "ms": 176.4,
+        "bytes": 6000038,
+        "linesPerSecond": 566893,
+        "mibPerSecond": 32.4,
+        "resyncs": 0,
+        "snapshots": 1,
+        "retained": 5028,
+        "firstRetained": 94973,
+        "truncated": true,
+        "rssBeforeMiB": 18.6,
+        "rssPeakMiB": 23.7,
+        "rssAfterMiB": 21.7
+      }
+    },
+    {
+      "id": "S-11",
+      "name": "100000 lines while three clients read Git",
+      "ok": true,
+      "problems": [],
+      "metrics": {
+        "kind": "ascii",
+        "lines": 100000,
+        "gitReads": 44,
+        "gitReadP95Ms": 48,
+        "gitReadP50Ms": 6.4,
+        "gitProcessesCounted": 29,
+        "gitProcessesPerRead": 0.659,
+        "gitSubcommands": {
+          "?": 0,
+          "init": 0,
+          "add": 0,
+          "commit": 0,
+          "rev-parse": 1,
+          "symbolic-ref": 0,
+          "config": 0,
+          "status": 8,
+          "diff": 17,
+          "worktree": 1,
+          "log": 1,
+          "for-each-ref": 1
+        },
+        "gitProcessesReported": 29,
+        "readRequests": 77,
+        "readsComputed": 12,
+        "readsShared": 4,
+        "readsCached": 61,
+        "readsFailed": 0,
+        "cacheHitRate": 0.844,
+        "interactiveWaitMs": 0,
+        "longestInteractiveWaitMs": 0,
+        "ms": 219.2,
+        "bytes": 6000038,
+        "linesPerSecond": 456204,
+        "mibPerSecond": 26.1,
+        "resyncs": 0,
+        "snapshots": 1,
+        "retained": 5028,
+        "firstRetained": 94973,
+        "truncated": true,
+        "rssBeforeMiB": 21.7,
+        "rssPeakMiB": 25.9,
+        "rssAfterMiB": 24.5,
+        "withoutGitMs": 176.4
+      }
+    }
+  ],
+  "resources": {
+    "handlesCold": 26,
+    "handlesBefore": 24,
+    "handlesAfter": 24,
+    "rssBeforeMiB": 18.6,
+    "rssAfterMiB": 24.5,
+    "rssLifetimePeakMiB": 27,
+    "leftoverAgents": 0,
+    "handlesSettled": null,
+    "ok": true,
+    "problems": []
+  }
+}

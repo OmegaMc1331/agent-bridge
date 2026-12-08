@@ -1,0 +1,130 @@
+{
+  "machine": {
+    "os": "Windows_NT 10.0.26100",
+    "platform": "win32",
+    "arch": "x64",
+    "cpu": "AMD EPYC 7763 64-Core Processor",
+    "cores": 4,
+    "memoryGiB": 16,
+    "node": "v24.22.3",
+    "commit": "5408812"
+  },
+  "parameters": {
+    "SESSIONS": 10,
+    "CYCLES": 50,
+    "SAMPLES": 200,
+    "FLOOD_BYTES": 33554432,
+    "IDLE_MS": 10000,
+    "BURST_LINES": 100000,
+    "REPEATS": 5,
+    "scrollback": "default"
+  },
+  "startupMs": {
+    "count": 3,
+    "p50": 88.8,
+    "p95": 155.2,
+    "p99": 155.2,
+    "max": 155.2
+  },
+  "version": "0.5.1",
+  "idle": {
+    "rssMiB": 16.4,
+    "privateMiB": 6.9,
+    "cpuPercent": 0
+  },
+  "withSessions": {
+    "sessions": 10,
+    "viewers": 10,
+    "rssMiB": 26.3,
+    "privateMiB": 15.8,
+    "cpuPercent": 0
+  },
+  "inputEchoMs": {
+    "count": 200,
+    "p50": 0.57,
+    "p95": 10.24,
+    "p99": 21.48,
+    "max": 25.18
+  },
+  "memory": {
+    "oneSessionMiB": 20.8,
+    "fourSessionsMiB": 22.5
+  },
+  "reconnectMs": {
+    "count": 20,
+    "p50": 1.61,
+    "p95": 2.43,
+    "p99": 3.33,
+    "max": 3.33
+  },
+  "snapshot": {
+    "ms": {
+      "count": 20,
+      "p50": 0.99,
+      "p95": 1.36,
+      "p99": 3.22,
+      "max": 3.22
+    },
+    "bytes": 352103
+  },
+  "throughput": {
+    "bytesWritten": 33554432,
+    "bytesDelivered": 33554567,
+    "seconds": 4.38,
+    "mibPerSecond": 7.3,
+    "rssAfterMiB": 30.4
+  },
+  "slowClient": {
+    "lines": 100000,
+    "aloneMs": {
+      "count": 5,
+      "p50": 866.6,
+      "p95": 883,
+      "p99": 883,
+      "max": 883
+    },
+    "stalledMs": {
+      "count": 5,
+      "p50": 853.9,
+      "p95": 860.7,
+      "p99": 860.7,
+      "max": 860.7
+    },
+    "readerResyncs": 0
+  },
+  "restoration": {
+    "lines": 100000,
+    "restoreMs": {
+      "count": 5,
+      "p50": 769.5,
+      "p95": 776.3,
+      "p99": 776.3,
+      "max": 776.3
+    },
+    "lagMs": {
+      "count": 5,
+      "p50": 0,
+      "p95": 0.1,
+      "p99": 0.1,
+      "max": 0.1
+    }
+  },
+  "createStopDelete": {
+    "cycles": 50,
+    "cycleMs": {
+      "count": 50,
+      "p50": 212.16,
+      "p95": 228,
+      "p99": 329.19,
+      "max": 329.19
+    },
+    "rssBeforeMiB": 28.9,
+    "rssAfterMiB": 28.7,
+    "leftoverProcesses": 0
+  },
+  "shutdown": {
+    "sessions": 10,
+    "ms": 221,
+    "leftoverProcesses": 0
+  }
+}

@@ -1,0 +1,139 @@
+{
+  "version": "agent-bridge 0.5.1",
+  "machine": {
+    "os": "Linux 7.0.0-1018-aws",
+    "platform": "linux",
+    "arch": "x64",
+    "cpu": "Intel(R) Xeon(R) 6975P-C",
+    "cores": 4,
+    "memoryGiB": 15.3,
+    "node": "v24.22.3",
+    "commit": "60964b9"
+  },
+  "sessions": 10,
+  "idleRssMiB": 21.8,
+  "internalReadMs": {
+    "sessions": {
+      "count": 200,
+      "p50": 0.86,
+      "p95": 1.35,
+      "p99": 1.45,
+      "max": 1.51
+    }
+  },
+  "integrationApi": true,
+  "integrationReadMs": {
+    "info": {
+      "count": 200,
+      "p50": 0.53,
+      "p95": 0.77,
+      "p99": 0.86,
+      "max": 1.46
+    },
+    "sessionsWithToken": {
+      "count": 200,
+      "p50": 1.05,
+      "p95": 1.8,
+      "p99": 2.19,
+      "max": 2.3
+    },
+    "sessionsWithProjectToken": {
+      "count": 200,
+      "p50": 1.02,
+      "p95": 1.76,
+      "p99": 2.1,
+      "max": 2.45
+    },
+    "sessionsWithOwnerToken": {
+      "count": 200,
+      "p50": 0.96,
+      "p95": 1.74,
+      "p99": 1.92,
+      "max": 2.14
+    },
+    "eventsPage": {
+      "count": 200,
+      "p50": 0.87,
+      "p95": 1.54,
+      "p99": 1.73,
+      "max": 2.18
+    }
+  },
+  "load": {
+    "clients": 20,
+    "seconds": 10,
+    "answered": 11391,
+    "perSecond": 1139.1,
+    "refused": 183,
+    "failed": 0,
+    "latencyMs": {
+      "count": 11391,
+      "p50": 1.98,
+      "p95": 4.52,
+      "p99": 9.14,
+      "max": 17.19
+    },
+    "daemonCpuPercent": 34.8,
+    "daemonRssMiB": 26
+  },
+  "subscriptions": {
+    "count": 100,
+    "reportedOpen": 100,
+    "rssBeforeMiB": 26,
+    "rssOpenMiB": 31.2,
+    "rssClosedMiB": 36.5,
+    "kibPerSubscription": 52.4,
+    "revocationMs": {
+      "count": 10,
+      "p50": 1.11,
+      "p95": 1.95,
+      "p99": 1.95,
+      "max": 1.95
+    }
+  },
+  "adapter": {
+    "acceptedMs": {
+      "count": 200,
+      "p50": 0.7,
+      "p95": 1.12,
+      "p99": 1.87,
+      "max": 30.4
+    },
+    "duplicateMs": {
+      "count": 100,
+      "p50": 0.67,
+      "p95": 0.94,
+      "p99": 1.05,
+      "max": 1.53
+    },
+    "receipts": {
+      "accepted": 200,
+      "again:duplicate": 100
+    },
+    "hookWithAnswerMs": {
+      "count": 20,
+      "p50": 2.85,
+      "p95": 3.37,
+      "p99": 4.46,
+      "max": 4.46
+    },
+    "hookNothingListeningMs": {
+      "count": 10,
+      "p50": 2.17,
+      "p95": 3,
+      "p99": 3,
+      "max": 3
+    },
+    "hookSilentListenerMs": {
+      "count": 3,
+      "p50": 2047.79,
+      "p95": 2047.94,
+      "p99": 2047.94,
+      "max": 2047.94
+    },
+    "hookExitCodes": [
+      0
+    ]
+  },
+  "finalRssMiB": 37.2
+}

@@ -1,0 +1,416 @@
+{
+  "before": "0.5.0",
+  "after": "0.5.1",
+  "machine": {
+    "os": "Linux 7.0.0-1020-azure",
+    "platform": "linux",
+    "arch": "arm64",
+    "cpu": "unknown",
+    "cores": 4,
+    "memoryGiB": 15.6,
+    "node": "v24.22.3",
+    "commit": "b8ba314"
+  },
+  "threshold": 10,
+  "rows": [
+    {
+      "name": "startup p50 (ms)",
+      "better": "lower",
+      "before": {
+        "median": 8,
+        "p95": 8.9,
+        "runs": 5,
+        "cv": 5.5
+      },
+      "after": {
+        "median": 7.9,
+        "p95": 15,
+        "runs": 5,
+        "cv": 34.9
+      },
+      "changePercent": -1.2,
+      "stable": false,
+      "regression": false
+    },
+    {
+      "name": "idle RSS (MiB)",
+      "better": "lower",
+      "before": {
+        "median": 14.8,
+        "p95": 15.1,
+        "runs": 5,
+        "cv": 0.9
+      },
+      "after": {
+        "median": 15.3,
+        "p95": 15.6,
+        "runs": 5,
+        "cv": 0.9
+      },
+      "changePercent": 3.4,
+      "stable": true,
+      "regression": false
+    },
+    {
+      "name": "idle CPU (%)",
+      "better": "lower",
+      "before": {
+        "median": 0,
+        "p95": 0,
+        "runs": 5,
+        "cv": 0
+      },
+      "after": {
+        "median": 0,
+        "p95": 0,
+        "runs": 5,
+        "cv": 0
+      },
+      "changePercent": 0,
+      "stable": true,
+      "regression": false
+    },
+    {
+      "name": "RSS with 1 session (MiB)",
+      "better": "lower",
+      "before": {
+        "median": 17,
+        "p95": 17.2,
+        "runs": 5,
+        "cv": 0.9
+      },
+      "after": {
+        "median": 17.2,
+        "p95": 17.4,
+        "runs": 5,
+        "cv": 0.7
+      },
+      "changePercent": 1.2,
+      "stable": true,
+      "regression": false
+    },
+    {
+      "name": "RSS with 4 sessions (MiB)",
+      "better": "lower",
+      "before": {
+        "median": 18.7,
+        "p95": 18.8,
+        "runs": 5,
+        "cv": 0.9
+      },
+      "after": {
+        "median": 18.9,
+        "p95": 19.2,
+        "runs": 5,
+        "cv": 0.9
+      },
+      "changePercent": 1.1,
+      "stable": true,
+      "regression": false
+    },
+    {
+      "name": "RSS with sessions (MiB)",
+      "better": "lower",
+      "before": {
+        "median": 21.5,
+        "p95": 21.5,
+        "runs": 5,
+        "cv": 0.3
+      },
+      "after": {
+        "median": 21.8,
+        "p95": 21.9,
+        "runs": 5,
+        "cv": 0.3
+      },
+      "changePercent": 1.4,
+      "stable": true,
+      "regression": false
+    },
+    {
+      "name": "CPU with sessions (%)",
+      "better": "lower",
+      "before": {
+        "median": 0,
+        "p95": 0.1,
+        "runs": 5,
+        "cv": 136.9
+      },
+      "after": {
+        "median": 0,
+        "p95": 0.1,
+        "runs": 5,
+        "cv": 136.9
+      },
+      "changePercent": 0,
+      "stable": false,
+      "regression": false
+    },
+    {
+      "name": "keystroke to echo p50 (ms)",
+      "better": "lower",
+      "before": {
+        "median": 0.09,
+        "p95": 0.1,
+        "runs": 5,
+        "cv": 5.8
+      },
+      "after": {
+        "median": 0.09,
+        "p95": 0.1,
+        "runs": 5,
+        "cv": 5.8
+      },
+      "changePercent": 0,
+      "stable": true,
+      "regression": false
+    },
+    {
+      "name": "keystroke to echo p95 (ms)",
+      "better": "lower",
+      "before": {
+        "median": 0.17,
+        "p95": 0.17,
+        "runs": 5,
+        "cv": 3.3
+      },
+      "after": {
+        "median": 0.17,
+        "p95": 0.18,
+        "runs": 5,
+        "cv": 2.6
+      },
+      "changePercent": 0,
+      "stable": true,
+      "regression": false
+    },
+    {
+      "name": "keystroke to echo p99 (ms)",
+      "better": "lower",
+      "before": {
+        "median": 0.35,
+        "p95": 0.38,
+        "runs": 5,
+        "cv": 16.4
+      },
+      "after": {
+        "median": 0.33,
+        "p95": 0.37,
+        "runs": 5,
+        "cv": 14.3
+      },
+      "changePercent": -5.7,
+      "stable": false,
+      "regression": false
+    },
+    {
+      "name": "reconnection p50 (ms)",
+      "better": "lower",
+      "before": {
+        "median": 0.69,
+        "p95": 0.73,
+        "runs": 5,
+        "cv": 4
+      },
+      "after": {
+        "median": 0.68,
+        "p95": 0.74,
+        "runs": 5,
+        "cv": 7.5
+      },
+      "changePercent": -1.4,
+      "stable": true,
+      "regression": false
+    },
+    {
+      "name": "output throughput (MiB/s)",
+      "better": "higher",
+      "before": {
+        "median": 65.5,
+        "p95": 66.9,
+        "runs": 5,
+        "cv": 1.5
+      },
+      "after": {
+        "median": 66.1,
+        "p95": 68.2,
+        "runs": 5,
+        "cv": 2.4
+      },
+      "changePercent": 0.9,
+      "stable": true,
+      "regression": false
+    },
+    {
+      "name": "full snapshot p50 (ms)",
+      "better": "lower",
+      "before": {
+        "median": 0.41,
+        "p95": 0.5,
+        "runs": 5,
+        "cv": 24.6
+      },
+      "after": {
+        "median": 0.45,
+        "p95": 0.47,
+        "runs": 5,
+        "cv": 17.2
+      },
+      "changePercent": 9.8,
+      "stable": false,
+      "regression": false
+    },
+    {
+      "name": "burst alone p50 (ms)",
+      "better": "lower",
+      "before": {
+        "median": 95.2,
+        "p95": 99.7,
+        "runs": 5,
+        "cv": 3.6
+      },
+      "after": {
+        "median": 91.8,
+        "p95": 94.4,
+        "runs": 5,
+        "cv": 2.2
+      },
+      "changePercent": -3.6,
+      "stable": true,
+      "regression": false
+    },
+    {
+      "name": "burst, stalled client p50 (ms)",
+      "better": "lower",
+      "before": {
+        "median": 96.4,
+        "p95": 100.8,
+        "runs": 5,
+        "cv": 3.9
+      },
+      "after": {
+        "median": 94.7,
+        "p95": 96.3,
+        "runs": 5,
+        "cv": 1.7
+      },
+      "changePercent": -1.8,
+      "stable": true,
+      "regression": false
+    },
+    {
+      "name": "restore during burst p50 (ms)",
+      "better": "lower",
+      "before": {
+        "median": 80.6,
+        "p95": 83.3,
+        "runs": 5,
+        "cv": 2.2
+      },
+      "after": {
+        "median": 79.3,
+        "p95": 83.6,
+        "runs": 5,
+        "cv": 5
+      },
+      "changePercent": -1.6,
+      "stable": true,
+      "regression": false
+    },
+    {
+      "name": "RSS after the flood (MiB)",
+      "better": "lower",
+      "before": {
+        "median": 28.3,
+        "p95": 30.2,
+        "runs": 5,
+        "cv": 3.2
+      },
+      "after": {
+        "median": 28.4,
+        "p95": 29.4,
+        "runs": 5,
+        "cv": 1.7
+      },
+      "changePercent": 0.4,
+      "stable": true,
+      "regression": false
+    },
+    {
+      "name": "create/stop/delete p50 (ms)",
+      "better": "lower",
+      "before": {
+        "median": 6.41,
+        "p95": 6.98,
+        "runs": 5,
+        "cv": 5.3
+      },
+      "after": {
+        "median": 6.23,
+        "p95": 6.76,
+        "runs": 5,
+        "cv": 3.7
+      },
+      "changePercent": -2.8,
+      "stable": true,
+      "regression": false
+    },
+    {
+      "name": "create/stop/delete p95 (ms)",
+      "better": "lower",
+      "before": {
+        "median": 9.39,
+        "p95": 13.47,
+        "runs": 5,
+        "cv": 20.7
+      },
+      "after": {
+        "median": 8.43,
+        "p95": 13.89,
+        "runs": 5,
+        "cv": 26
+      },
+      "changePercent": -10.2,
+      "stable": false,
+      "regression": false
+    },
+    {
+      "name": "RSS after the cycles (MiB)",
+      "better": "lower",
+      "before": {
+        "median": 37.7,
+        "p95": 40.5,
+        "runs": 5,
+        "cv": 3.8
+      },
+      "after": {
+        "median": 38.5,
+        "p95": 41.1,
+        "runs": 5,
+        "cv": 4.2
+      },
+      "changePercent": 2.1,
+      "stable": true,
+      "regression": false
+    },
+    {
+      "name": "stop with sessions (ms)",
+      "better": "lower",
+      "before": {
+        "median": 104.1,
+        "p95": 104.3,
+        "runs": 5,
+        "cv": 0.1
+      },
+      "after": {
+        "median": 104.1,
+        "p95": 104.1,
+        "runs": 5,
+        "cv": 0
+      },
+      "changePercent": 0,
+      "stable": true,
+      "regression": false
+    }
+  ]
+}

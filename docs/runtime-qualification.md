@@ -18,11 +18,12 @@ node scripts/runtime-qualification.mjs --scenarios S-08 --loads 100000 --kinds a
 node scripts/measure.mjs --out measurements.json           # performance figures
 node scripts/integration-measure.mjs --out integration.json # integration API, subscriptions and adapter events
 node scripts/git-qualification.mjs --out git.json         # Git paths, links, letter case and a large repository
+node scripts/endurance.mjs --minutes 120 --out s14.json    # S-14, the whole load at once for two hours
 ```
 
 Options of `runtime-qualification.mjs`: `--scenarios`, `--loads` (lines per burst), `--kinds` (`ascii`, `unicode`, `ansi`, `long`, `cursor`, `nonewline`, `alt`), `--cycles` (rounds of the session cycle check, 0 to skip), `--record` (keep every received byte to trace history gaps), `--memory-bound-mb` (default 128) and `--out` (JSON results). It prints one `PASS` or `FAIL` line per scenario with its metrics, and the problems found under a failure.
 
-The **Runtime qualification** workflow (`.github/workflows/qualification.yml`, started by hand) runs all of it on the hosted runners: the activity tests 1,000 times per configuration on Linux and 300 times on Windows and macOS; the scenarios on all five targets, then one million lines, then S-08 twenty times; the browser reload scenarios 30 times and the whole end-to-end suite twice per browser on Windows, Linux and macOS, plus Windows Chromium with half the processors busy; the installer test stub on both macOS runners; the Git crate tests, the daemon's working tree and supervision tests, the PTY crate and `scripts/git-qualification.mjs` on all five targets, and the Git qualification again on macOS with the system Git; interleaved measurements of the published previous release (v0.4.0 since v0.5.0) and the candidate on all five targets, once as before, once while `scripts/git-load.mjs` uses Git in the sessions' repository (`measure.mjs --git-load`), and S-11 for each build, with Git processes counted in three more runs; and, in a job of its own (`integrations`), `scripts/integration-measure.mjs` for both builds, interleaved, on all five targets.
+The **Runtime qualification** workflow (`.github/workflows/qualification.yml`, started by hand) runs all of it on the hosted runners: the activity tests 1,000 times per configuration on Linux and 300 times on Windows and macOS; the scenarios on all five targets, then one million lines, then S-08 twenty times; the browser reload scenarios 30 times and the whole end-to-end suite twice per browser on Windows, Linux and macOS, plus Windows Chromium with half the processors busy; the installer test stub on both macOS runners; the Git crate tests, the daemon's working tree, supervision and integration tests (the EXT and HARD scenarios), the PTY crate and `scripts/git-qualification.mjs` on all five targets, and the Git qualification again on macOS with the system Git; interleaved measurements of the published previous release (v0.5.0 since v0.5.1) and the candidate on all five targets, once as before, once while `scripts/git-load.mjs` uses Git in the sessions' repository (`measure.mjs --git-load`), and S-11 for each build, with Git processes counted in three more runs; and, in a job of its own (`integrations`), `scripts/integration-measure.mjs` for both builds, interleaved, on all five targets. Since v0.5.1, S-14 runs in a job of its own (`endurance`): two hours on Windows, Linux x64 and macOS Apple silicon, 30 minutes on Linux ARM64 and macOS Intel (`endurance_minutes` sets the long runs). The `jobs` input runs only some of the jobs.
 
 ## Scenarios
 
@@ -42,7 +43,7 @@ Each scenario starts the fixture, waits for it to be ready, attaches the clients
 | S-10 | Memory while the burst goes through one session | Peak and final RSS stay under the bound |
 | S-11 | The heaviest burst once alone, then again while three clients read Git in a loop (status read again from Git, the diff of a modified file, a page of 50 commits, the branch list) in the session's repository, which has 2,000 files and a modified file | At least one Git read finished during the burst; the burst took at most three times as long as alone, plus 5 s; Git read times are reported (`gitReads`, `gitReadP95Ms`) |
 | S-12 | Supervision under load (SUP-21): with a CPU rule low enough for the printing process to cross it, the heaviest burst once alone, again while three clients read in a loop what the Supervision and Activity views read (the overview, which keeps resources sampled every two seconds, the session's CPU and memory history, new events after the last one read, notifications), and a third time with 20 lines typed during it under the same load | At least one supervision read finished during the burst; no event was read twice or out of order; the supervised burst took at most twice as long as alone, plus 3 s; the agent reads each typed line once, in order. The times are reported (`supervisionReads`, `supervisionReadP95Ms`, `withoutSupervisionMs`) |
-| S-13 | The integration API under load (EXT-34): the heaviest burst once alone, then again while three programs read through an integration token what an integration reads (sessions, events, notifications, metrics, the Git status of the working tree), waiting as long as `Retry-After` says when refused, three subscriptions follow the event stream, a fourth stops reading once open, and an agent in another session reports through its adapter at about 15 events a second; a third time with 20 lines typed during it under the same load | At least one integration read finished during the burst; every subscription said it was ready, got events in order and saw what the adapter reported; the burst under load took at most twice as long as alone, plus 3 s; the agent reads each typed line once, in order; every subscription, the stalled one included, ended within 45 s once its client had gone. The times are reported (`integrationReads`, `integrationReadP95Ms`, `integrationRefused`, `streamEvents`, `streamAdapterEvents`, `withoutIntegrationsMs`, `subscriptionsEndedMs`) |
+| S-13 | The integration API under load (EXT-34): the heaviest burst once alone, then again while three programs read through an integration token what an integration reads (sessions, events, notifications, metrics, the Git status of the working tree), waiting as long as `Retry-After` says when refused, three subscriptions follow the event stream, a fourth stops reading once open, and an agent in another session reports through its adapter at about 15 events a second; a third time with 20 lines typed during it under the same load; a fourth time under the same load while the view drops and reconnects up to five times, 100 ms apart (HARD-32) | At least one integration read finished during the burst; every subscription said it was ready, got events in order and saw what the adapter reported; the burst under load took at most twice as long as alone, plus 3 s; the agent reads each typed line once, in order; every subscription, the stalled one included, ended within 45 s once its client had gone; the client the view ends with holds the daemon's screen and history. The times are reported (`integrationReads`, `integrationReadP95Ms`, `integrationRefused`, `streamEvents`, `streamAdapterEvents`, `withoutIntegrationsMs`, `subscriptionsEndedMs`) |
 
 The common checks after every burst, made once the terminal has printed nothing for 1 s (within 15 s), because ConPTY can still be repainting after a final resize:
 
@@ -54,6 +55,99 @@ The common checks after every burst, made once the terminal has printed nothing 
 A resource check follows the scenarios: no agent process is left, deleted sessions are gone, and after repeated rounds of eight sessions started, watched by two clients, stopped and deleted, the daemon's handle count stays flat after the first round. Samples are taken 12 s after the last session ends, once idle runtime threads have exited. Since v0.4.0, the starting count is taken after one session has been started, watched, read through supervision and Git, and deleted: the first session makes Windows load what the process then keeps (the pseudo-console, sockets, job objects), which runs without session cycles used to count as growth: in the S-11 runs of the performance comparison on Windows (run 47649370869), 35 to 38 handles with v0.3.0 and 38 to 42 with the v0.4.0 candidate, above the allowance of 32 for both, while ten rounds of session cycles stayed flat. The run also reports the cold count.
 
 **History gaps.** On Windows, ConPTY renders the program's output in its own buffer and repaints its screen after a resize, which can draw over a few lines it had already sent (audit F-09). With `--record`, a gap in the daemon's history passes only when every missing line is in the stream the client received and an independent emulator fed the same stream lacks it too; any other gap fails. S-08 always records.
+
+## S-14 prolonged runtime and integration recovery
+
+`scripts/endurance.mjs --minutes N` runs the whole load at once against one release build of the daemon, with the test fixture as every agent; nothing is an AI agent:
+
+- ten sessions in three working trees of one repository, each echoing what a browser client types four times a second; the client times each echo;
+- browser event sockets opened and closed at random;
+- 90 integration subscriptions, and two clients that follow the event stream and resume with the last id they received, one with a token for everything, one with a token for one project;
+- twenty integration clients reading in waves above the rate limits, so that requests are refused (`429`) through much of the run;
+- Git reads, adapter events sent through the adapter route, tokens created, used, revoked and deleted without pause, batches of tokens that expire, sessions created and deleted, runs ended and started;
+- the daemon stopped at a third of the run and killed at two thirds, then started again; the test restarts the sessions, the daemon never does.
+
+Every 10 seconds it records the daemon's resident memory, private memory, processor time, handles (file descriptors on Linux and macOS), sessions, subscriptions, requests running, rate buckets, Git processes, adapter credentials and the size of the database. After the load it waits 60 seconds and records them once more, then stops everything and looks for processes left. The figures of the process are read without holding up the test, which times echoes and revocations meanwhile; the test also records its own stalls, the longest and any over a second, since every time it measures across one includes it. A failure during a restart is tolerated and listed.
+
+It fails when:
+
+- an answer is not one the test expects;
+- a resuming client missed an event: afterwards, every event it should have seen is listed page by page and compared;
+- a typed line is never echoed;
+- a revoked subscription is not told within 1 s, an expired one within 2 s (a revocation check during which the daemon is restarted is counted apart, since the restart cut its stream);
+- a run is relaunched by the daemon itself, or a credential of an ended run still works;
+- after the idle period, a subscription, a request or a Git process is still there, more than one rate bucket or adapter credential remains (the request made just before the measurement, so that the limiter forgets the buckets that refilled, has one that is not full yet; the live adapter run keeps its credential), or the token list is not back to the tokens the test keeps (a token made to be deleted whose deletion got no answer, because a restart cut it, a step before it or the creation itself, is deleted once the run is over, found by its id or, when the creation got no answer, by its name, each token being named apart; those and any token left over are listed with their state);
+- handles grew by more than 200;
+- memory did not level off (below);
+- the daemon or a session's process is left after cleanup.
+
+**Memory.** Each daemon's life between restarts is cut into two halves of equal time. The peak of the second half may exceed the peak of the first by a quarter of what memory grew over the first half, or by 4 MiB, whichever is more. A leak grows with the work done, as much over the second half as over the first; caches and terminal histories that fill up (up to 5,000 rows or 8 MiB per session, SQLite's page cache on four connections) grow mostly in the first half. The baseline before any session, the peak and the memory after the idle period are recorded as well. A run of a few minutes cannot pass this check: its lives end while memory still grows.
+
+The first version of the check compared memory after the idle period with the baseline, allowing half as much again plus 32 MiB. On the first 30-minute runs (qualification 47938176843) it failed on Linux ARM64 (70.9 MiB against 62.9) and macOS Intel (62.9 against 58.4), every other check passing: ten live sessions and the database's cache make the daemon larger than before any session, which measures the workload, not whether memory is bounded. In those two runs the second halves grew by 0.1 to 3.7 MiB per life. On ARM64 the memory after the idle period, 70.9 MiB, was above the peak under load, 65.1 MiB, with no subscription, request or Git process left; what kept it was not identified. In a 15-minute local run without restarts (Windows, debug build) memory levelled off between 80 and 91 MiB.
+
+**Results.** On `b8ba314`, whose product code is `0563114`, the released one (runtime qualification 48092000913), for two hours on Windows, Linux x64 and macOS Apple silicon and 30 minutes on Linux ARM64 and macOS Intel; all five passed:
+
+| S-14 | Windows (b8ba314) | Linux x64 (b8ba314) | Linux ARM64 (b8ba314) | macOS Apple silicon (b8ba314) | macOS Intel (b8ba314) |
+|---|---|---|---|---|---|
+| Duration (minutes) | 120 | 120 | 30 | 120 | 30 |
+| Result | pass | pass | pass | pass | pass |
+| Keystrokes echoed | 283,872 | 287,270 | 71,620 | 282,867 | 70,534 |
+| Echo p99 / slowest (ms) | 19.2 / 174.1 | 3.5 / 31.7 | 1 / 10 | 12.1 / 95.8 | 62.4 / 257 |
+| Events delivered to subscriptions | 1,466,132 | 1,487,013 | 384,066 | 1,467,566 | 374,697 |
+| Events the resuming clients missed | 0 of 15,808, 0 of 15,808 | 0 of 16,032, 0 of 16,032 | 0 of 4,065, 0 of 4,065 | 0 of 15,823, 0 of 15,823 | 0 of 3,965, 0 of 3,965 |
+| Reads answered / refused (429) | 2,012,509 / 97,869 | 2,043,780 / 111,228 | 509,924 / 28,373 | 2,012,607 / 102,378 | 486,709 / 18,245 |
+| Tokens revoked with a stream open | 5,890 | 5,993 | 1,500 | 5,915 | 1,465 |
+| Revocation told, p99 / slowest (ms) | 25.2 / 822.6 | 5.3 / 33 | 1.9 / 6.9 | 21.3 / 105 | 123.1 / 368.6 |
+| Revocations cut by a restart | 1 | 0 | 1 | 0 | 0 |
+| Expiry told, slowest (ms) | 31 (16 tokens) | 5 (16 tokens) | 2 (16 tokens) | 11 (16 tokens) | 20 (16 tokens) |
+| Sessions created and deleted / runs ended | 553 / 119 | 554 / 119 | 138 / 29 | 552 / 119 | 138 / 29 |
+| Restarts: stop, kill (daemon down, ms) | stop 1289, kill 671 | stop 334, kill 198 | stop 272, kill 162 | stop 562, kill 363 | stop 656, kill 413 |
+| Relaunched by the daemon | 0 | 0 | 0 | 0 | 0 |
+| Memory: baseline, peak, after idle (MiB) | 25.8, 59.1, 49.0 | 22.0, 73.8, 73.8 | 20.9, 70.6, 70.6 | 20.4, 83.6, 83.6 | 17.7, 70.1, 62.8 |
+| Second half over first, per life (MiB) | +0.4 (≤ 7.3), +0.2 (≤ 4.9), +0.5 (≤ 4.8) | +3.5 (≤ 10.9), +4.4 (≤ 8.5), +0.8 (≤ 8.1) | +2.3 (≤ 10.2), +2.3 (≤ 6.6), +3.5 (≤ 6.8) | +3.0 (≤ 10.1), +1.8 (≤ 10.0), +0.7 (≤ 10.1) | +0.8 (≤ 12.2), +2.5 (≤ 8.7), +5.0 (≤ 8.2) |
+| Handles: baseline, after idle | 283, 252 | 80, 81 | 80, 81 | 82, 83 | 81, 82 |
+| Held after idle | rateBuckets 1, adapterCredentials 1 | rateBuckets 1, adapterCredentials 1 | rateBuckets 1, adapterCredentials 1 | rateBuckets 1, adapterCredentials 1 | rateBuckets 1, adapterCredentials 1 |
+| Tokens left / kept | 31 / 31 | 31 / 31 | 31 / 31 | 31 / 31 | 31 / 31 |
+| Processes left | none | none | none | none | none |
+
+- One revocation check on Windows and one on Linux ARM64 fell during a restart and were counted apart. Nothing else failed during the restarts, so no token had to be deleted after a run.
+- The test stalled for 1.2 s at its start and 2.2 s at 339 s on Windows, and at most 0.44 s on the other targets. The slowest revocation on Windows, 822.6 ms (99th percentile 25.2 ms), may have been timed across the second.
+- Memory after the idle period stayed at the peak on Linux and macOS Apple silicon (73.8, 70.6 and 83.6 MiB) and fell back on Windows and macOS Intel; within each life the second half grew by at most 5.0 MiB, under its bound.
+
+How the runs on the way went, three failures among them, is in the [v0.5.1 qualification](v0.5.1-qualification.md#s-14).
+
+Before, on `60964b9` (runtime qualification 48004559571), all five passed:
+
+| S-14 | Windows (60964b9) | Linux x64 (60964b9) | Linux ARM64 (60964b9) | macOS Apple silicon (60964b9) | macOS Intel (60964b9) |
+|---|---|---|---|---|---|
+| Duration (minutes) | 120 | 120 | 30 | 120 | 30 |
+| Result | pass | pass | pass | pass | pass |
+| Keystrokes echoed | 272,250 | 287,288 | 71,570 | 282,569 | 69,904 |
+| Echo p99 / slowest (ms) | 116.4 / 1073.9 | 3.1 / 28.6 | 3 / 19.7 | 17.2 / 230.1 | 49.2 / 466.2 |
+| Events delivered to subscriptions | 1,391,027 | 1,484,710 | 383,591 | 1,449,337 | 374,134 |
+| Events the resuming clients missed | 0 of 14,999, 0 of 14,999 | 0 of 16,007, 0 of 16,007 | 0 of 4,060, 0 of 4,060 | 0 of 15,626, 0 of 15,626 | 0 of 3,960, 0 of 3,960 |
+| Reads answered / refused (429) | 1,921,230 / 40,867 | 2,041,138 / 107,759 | 510,520 / 27,795 | 2,001,290 / 88,614 | 498,620 / 16,426 |
+| Tokens revoked with a stream open | 5,681 | 5,991 | 1,509 | 5,881 | 1,460 |
+| Revocation told, p99 / slowest (ms) | 245.8 / 545.3 | 10.4 / 60 | 5.6 / 32.2 | 64.9 / 175.9 | 93.9 / 434.1 |
+| Revocations cut by a restart | 0 | 0 | 0 | 1 | 0 |
+| Expiry told, slowest (ms) | 152 (16 tokens) | 8 (16 tokens) | 2 (16 tokens) | 9 (16 tokens) | 31 (16 tokens) |
+| Sessions created and deleted / runs ended | 550 / 119 | 554 / 119 | 138 / 29 | 552 / 119 | 138 / 29 |
+| Restarts: stop, kill (daemon down, ms) | stop 898, kill 604 | stop 449, kill 198 | stop 313, kill 236 | stop 604, kill 320 | stop 1202, kill 404 |
+| Relaunched by the daemon | 0 | 0 | 0 | 0 | 0 |
+| Memory: baseline, peak, after idle (MiB) | 25.4, 71.2, 60.6 | 22.5, 81.7, 81.7 | 20.5, 69.6, 69.6 | 20.3, 94.1, 94.1 | 17.7, 70.1, 62.2 |
+| Second half over first, per life (MiB) | +1.5 (≤ 7.8), +4.1 (≤ 6.2), +3.2 (≤ 6.9) | +2.8 (≤ 11.5), +4.6 (≤ 8.5), +2.6 (≤ 9.4) | -0.6 (≤ 10.5), +0.4 (≤ 7.9), +3.1 (≤ 6.7) | +4.7 (≤ 11.5), +0.0 (≤ 10.4), +4.6 (≤ 10.9) | +2.4 (≤ 11.9), +1.9 (≤ 9.5), +4.2 (≤ 8.8) |
+| Handles: baseline, after idle | 284, 252 | 80, 81 | 80, 81 | 82, 83 | 81, 82 |
+| Held after idle | rateBuckets 1, adapterCredentials 1 | rateBuckets 1, adapterCredentials 1 | rateBuckets 1, adapterCredentials 1 | rateBuckets 1, adapterCredentials 1 | rateBuckets 1, adapterCredentials 1 |
+| Tokens left / kept | 31 / 31 | 31 / 31 | 31 / 31 | 31 / 31 | 31 / 31 |
+| Processes left | none | none | none | none | none |
+
+- On macOS Apple silicon one revocation check fell during the stop at 2,401 s and was counted apart; the other 5,758 were told within 176 ms.
+- On Windows one typed line took 1.07 s to come back, the 99th percentile 116 ms; no line was lost. The check asks that every line comes back, not within a time; the two-hour run before gave 531 ms and 128 ms.
+- Memory after the idle period stayed at the peak on Linux and macOS Apple silicon (81.7, 69.6 and 94.1 MiB) and fell back on Windows and macOS Intel; within each life the second half grew by at most 4.7 MiB, under its bound.
+
+**What the samples showed.** S-14 saturates the read limits one minute in five. In those minutes the daemon's processor use grew steadily over the two hours, through both restarts: from 46% to 218% on Linux x64, from 47% to 200% on macOS Apple silicon, from 78% to 230% on Windows (medians of each minute), and from 9% to 20% between them on Linux, while the limits kept the number of answers the same. Requests in flight reached the limit of 64 at moments in the last forty minutes, refused beyond it with `429`. The run on `4480eec` shows the same. A cost that grows with what is kept, not with time, since it survives restarts: every session list read the latest run of every session that ever ran, and S-14 creates and deletes 552 sessions (N-06 in the [audit](v0.5.1-audit.md)); the journal's range was read by scanning the journal (N-07). Both were fixed in `13cfe60`, and S-14 ran again on it (48033837817): in the saturated minutes the processor use stayed level over the two hours, 41% to 43% on Linux x64, 29% to 46% on macOS Apple silicon and 65% to 75% on Windows, and level in the 30-minute runs; requests in flight peaked at 8 on both Linux targets, 36 and 31 on the two Macs and 34 on Windows, under the limit of 64. On `b8ba314` the same: 45% to 53% on Windows, 42% to 44% on Linux x64, 26% to 48% on macOS Apple silicon, and level in the 30-minute runs; requests in flight peaked at 34 on Windows, 9 and 10 on the two Linux targets, 36 and 60 on the two Macs.
+
+Earlier runs passed as well: two hours on Windows, Linux x64 and macOS Apple silicon on `4480eec`, whose product code is that of `a38b93a` (47972052974; memory after the idle period 51.5, 82.7 and 89.5 MiB, second halves +2.1 to +5.9 MiB per life), and 30 minutes on the five targets on `2401ef0` (47980814488). In 47972052974 the 30-minute run on macOS Intel failed one revocation check cut by the kill, which led the check to count such revocations apart ([qualification](v0.5.1-qualification.md#failures-met-on-the-way)).
 
 ## Session activity
 
@@ -98,6 +192,345 @@ None of these carries terminal content, input, environment values, tokens or pat
 Terminals render with xterm.js's WebGL renderer when the browser has hardware acceleration. When WebGL runs on the processor (SwiftShader, llvmpipe, softpipe or Microsoft Basic Render Driver), they use the DOM renderer, which costs far less processor time there (audit F-02). `window.agentBridgeTerminals()` reports which one each terminal uses.
 
 ## Performance
+
+### v0.5.1 against v0.5.0
+
+`scripts/measure.mjs` measured the published v0.5.0 binary and the v0.5.1 candidate alternately, five times each, on each hosted runner, with the same fixture and a fresh data directory per run; then five more pairs with `--git-load`. Runtime qualification run 47972052974 on commit `4480eec`, whose product code is that of `a38b93a`. The release adds later fixes (N-05 to N-10): how an integration stream reads its replay, how session runs and the journal's range are read, how the command line starts a daemon, how the web interface saves the workspace. Both comparisons were repeated on `60964b9` and on `0563114`'s product code, the released one ([below](#on-the-released-code)). The raw results, S-11's included, are in [measurements/v0.5.1-comparison](measurements/v0.5.1-comparison). Each cell gives v0.5.1's median and its difference from v0.5.0; differences in bold are more than 10% worse.
+
+Without Git activity:
+
+| Metric | Linux x64 | Linux ARM64 | Windows | macOS Apple silicon | macOS Intel |
+|---|---|---|---|---|---|
+| Daemon start-up (ms) | 14 (-3.4%) | 12.7 (+1.6%) | 54 (-1.6%) | 33.3 (-15.1%) | 37.5 (-5.8%) |
+| Idle CPU (%) | 0 (+0.0%) | 0 (+0.0%) | 0 (+0.0%) | 0 (+0.0%) | 0 (+0.0%) |
+| Idle memory (MiB) | 17.2 (+3.0%) | 15.4 (+1.3%) | 16.3 (+0.0%) | 13.2 (+0.0%) | 10.4 (+1.0%) |
+| Memory, 1 session (MiB) | 19 (+2.2%) | 17.4 (+0.6%) | 21.3 (+0.5%) | 15.7 (+0.6%) | 12.9 (-0.8%) |
+| Memory, 4 sessions (MiB) | 20.5 (+1.5%) | 18.9 (+0.5%) | 22.8 (+0.0%) | 17.4 (+0.0%) | 14.7 (-0.7%) |
+| Memory, 10 sessions (MiB) | 23.2 (+1.8%) | 21.8 (+1.4%) | 26.3 (+0.4%) | 20.7 (+2.0%) | 18.3 (+0.5%) |
+| CPU, 10 sessions (%) | 0.10 (+0.0%) | 0.10 (+0.0%) | 0 (-100.0%) | 0.20 (+0.0%) | 0.10 (+0.0%) |
+| Throughput (MiB/s) | 35.4 (+1.1%) | 52.6 (+1.3%) | 9.7 (-1.0%) | 22.8 (**-20.6%**) | 10.7 (+11.5%) |
+| Keystroke echo p50 (ms) | 0.24 (+0.0%) | 0.28 (+0.0%) | 0.38 (+0.0%) | 0.30 (**+25.0%**) | 0.46 (+4.5%) |
+| Keystroke echo p95 (ms) | 0.34 (+0.0%) | 0.36 (+2.9%) | 10.1 (+0.9%) | 0.60 (+1.7%) | 0.68 (-1.4%) |
+| Keystroke echo p99 (ms) | 0.54 (-12.9%) | 0.58 (-9.4%) | 19.9 (**+11.8%**) | 0.97 (-11.0%) | 0.82 (-4.7%) |
+| Full snapshot (ms) | 0.89 (-10.1%) | 0.83 (-5.7%) | 0.84 (-1.2%) | 0.70 (+1.4%) | 0.99 (-2.0%) |
+| Reconnection (ms) | 1.1 (+1.9%) | 1.19 (-2.5%) | 1.25 (+0.0%) | 1.49 (**+60.2%**) | 1.73 (+0.6%) |
+| Restoration during a burst (ms) | 140 (+1.0%) | 106 (+3.9%) | 570 (+0.0%) | 199 (**+27.0%**) | 362 (-6.7%) |
+| Burst alone (ms) | 170 (+2.6%) | 119 (+1.3%) | 657 (-0.0%) | 243 (**+42.5%**) | 461 (-2.8%) |
+| Burst with a stalled client (ms) | 168 (-2.6%) | 124 (+0.4%) | 664 (+0.0%) | 254 (**+38.3%**) | 515 (**+14.2%**) |
+| Create, stop and delete p50 (ms) | 11.6 (+3.0%) | 10.7 (-1.3%) | 210 (-0.1%) | 17.1 (+0.8%) | 21.2 (+3.0%) |
+| Create, stop and delete p95 (ms) | 13.9 (+3.9%) | 14.2 (-1.5%) | 224 (+0.6%) | 32.5 (-9.1%) | 28.2 (+7.1%) |
+| Memory after the cycles (MiB) | 46.8 (+4.5%) | 38.8 (-2.3%) | 28.3 (-0.4%) | 28.5 (+0.4%) | 31.2 (+0.6%) |
+| Stop with 10 sessions (ms) | 106 (-0.2%) | 106 (-0.1%) | 317 (**+46.5%**) | 199 (+6.9%) | 232 (**+23.8%**) |
+
+While an agent uses Git in the repository:
+
+| Metric | Linux x64 | Linux ARM64 | Windows | macOS Apple silicon | macOS Intel |
+|---|---|---|---|---|---|
+| Daemon start-up (ms) | 13.7 (+0.0%) | 12.3 (-2.4%) | 55.5 (-0.9%) | 37.4 (-11.0%) | 37 (-0.3%) |
+| Idle CPU (%) | 0 (+0.0%) | 0 (+0.0%) | 0 (+0.0%) | 0 (+0.0%) | 0 (+0.0%) |
+| Idle memory (MiB) | 17.2 (+5.5%) | 15.7 (+1.9%) | 16.3 (+0.0%) | 13 (-1.5%) | 10.3 (+0.0%) |
+| Memory, 1 session (MiB) | 19.7 (+3.1%) | 18.2 (+1.1%) | 21.9 (+0.5%) | 16.4 (-1.2%) | 13.8 (-0.7%) |
+| Memory, 4 sessions (MiB) | 21.3 (+2.9%) | 19.7 (+1.5%) | 23.6 (-1.3%) | 18 (-1.1%) | 15.6 (-0.6%) |
+| Memory, 10 sessions (MiB) | 24 (+2.6%) | 22.5 (+1.4%) | 27.1 (+0.7%) | 21.1 (-0.9%) | 19 (-0.5%) |
+| CPU, 10 sessions (%) | 0.20 (+0.0%) | 0.20 (+0.0%) | 0.45 (+200.0%) | 0.40 (+0.0%) | 0.40 (+0.0%) |
+| Throughput (MiB/s) | 35.1 (+1.4%) | 50.6 (-1.4%) | 9.2 (-1.1%) | 19.2 (**-36.0%**) | 8.5 (**-20.6%**) |
+| Keystroke echo p50 (ms) | 0.24 (-4.0%) | 0.28 (+0.0%) | 0.38 (+0.0%) | 0.28 (**+16.7%**) | 0.48 (+4.3%) |
+| Keystroke echo p95 (ms) | 0.35 (+2.9%) | 0.36 (-2.7%) | 9.92 (-2.8%) | 0.46 (+2.2%) | 0.69 (-5.5%) |
+| Keystroke echo p99 (ms) | 0.60 (+7.1%) | 0.60 (+9.1%) | 16.4 (-23.1%) | 0.64 (-13.5%) | 0.87 (-9.4%) |
+| Full snapshot (ms) | 1.04 (+9.5%) | 0.84 (+3.7%) | 0.89 (-7.3%) | 0.66 (-12.0%) | 0.98 (-14.8%) |
+| Reconnection (ms) | 1.11 (+0.0%) | 1.16 (-0.9%) | 1.25 (-1.6%) | 1.59 (**+57.4%**) | 1.88 (+2.7%) |
+| Restoration during a burst (ms) | 140 (-2.3%) | 104 (-0.1%) | 596 (-1.7%) | 212 (**+30.8%**) | 391 (-20.2%) |
+| Burst alone (ms) | 169 (-3.3%) | 122 (+5.0%) | 695 (+1.9%) | 199 (**+19.6%**) | 510 (-17.2%) |
+| Burst with a stalled client (ms) | 173 (-1.4%) | 122 (+0.5%) | 699 (-0.7%) | 219 (+6.9%) | 463 (-24.1%) |
+| Create, stop and delete p50 (ms) | 11.7 (-3.5%) | 11.1 (-3.7%) | 211 (+0.4%) | 15.8 (-14.4%) | 21.8 (-2.6%) |
+| Create, stop and delete p95 (ms) | 14.4 (-1.7%) | 13.2 (-3.6%) | 232 (+0.6%) | 35.8 (+0.7%) | 30.1 (+2.0%) |
+| Memory after the cycles (MiB) | 43.8 (-0.2%) | 37.5 (-8.5%) | 29.1 (+0.0%) | 28.9 (-0.3%) | 31.1 (+0.6%) |
+| Stop with 10 sessions (ms) | 106 (-0.3%) | 107 (-0.2%) | 217 (+0.0%) | 240 (+3.4%) | 202 (-6.6%) |
+
+The test for a regression is the one used since v0.3.0: more than 10% worse, a variation below 10% in both builds, and p < 0.05 in an exact two-sided Mann–Whitney test over the five runs of each. No difference meets it. v0.5.1 changes the integration API, its tokens and its event stream; none of that code runs in these measurements, which open no integration stream and use no integration token.
+
+- **Stop with ten sessions on Windows** (216 → 317 ms, +46.5%, p = 0.31) is a count of steps, not a slower stop. `agent-bridge stop` checks every 100 ms whether the daemon has exited, so on Windows the command takes 216, 316 or 518 ms: v0.5.0 gave 216 ms five times and, with Git activity, 317 ms once; v0.5.1 gave 216 ms three times, 317 ms once and 518 ms once, and 216 ms in three of five runs with Git activity. Measured locally on Windows 11 with the published v0.5.0 binary and the candidate built by CI, 40 pairs alternately with ten sessions running: the daemon exited after a median of 123.5 ms for v0.5.0 and 110.5 ms for v0.5.1 (first 10 pairs: 111 and 126 ms, p = 0.30), and the command returned after 125 and 120.5 ms, both builds landing on the same two steps (117 to 127 ms or 218 to 227 ms).
+- **macOS Apple silicon** gave lower throughput (−20.6%, and −36.0% with Git activity), slower bursts, restoration and reconnection; pair by pair, v0.5.1 was slower in 8 of the 10 pairs on throughput and on the burst alone. Every one of these varies by 17% to 60% from run to run in both builds, as on that runner in earlier comparisons (v0.5.0 against v0.4.0 above: reconnection +92.4%, burst alone +31.7%), and none is significant (p ≥ 0.087). Twelve more pairs on the five targets (run 47981418241, commit `2401ef0`, the same product code; raw results in [measurements/v0.5.1-comparison-12](measurements/v0.5.1-comparison-12)) did not repeat them: on that runner throughput was +1.5% and the burst alone +1.4% without Git activity, v0.5.1 slower in 5 and 6 of the 12 pairs; with Git activity throughput was −16.6% (slower in 8 of 12) and the burst alone +28.8% (6 of 12), with variations of 13% to 29% and p ≥ 0.24. No figure on any target met the test in those twelve pairs; stop with ten sessions on Windows was 220 ms in both builds, with and without Git activity. On macOS Intel stop with ten sessions was slower again (+19.9%, and +14.5% with Git activity, p ≥ 0.18): both builds stop in 110 to 360 ms there, in steps of about 100 ms as on Windows, and their runs overlap.
+- **Other differences above 10%** did not hold up statistically either (variation from 14% to 44%, p ≥ 0.22). Slower: keystroke echo p99 on Windows (+11.8%) and p50 on macOS Apple silicon; the burst with a stalled client (+14.2%), stop with ten sessions (+23.8%) and, with Git activity, throughput (−20.6%) on macOS Intel. Faster: start-up on macOS Apple silicon; keystroke echo p99 on Linux x64, on macOS Apple silicon and, with Git activity, on Windows; the full snapshot on Linux x64 and, with Git activity, on both Macs; restoration and bursts on macOS Intel with Git activity; session cycles on macOS Apple silicon with Git activity; throughput on macOS Intel without it. Processor percentages differ by 0.3 points or less.
+
+S-11 ran in the same job, five pairs per target, and three more runs of each build with Git processes counted:
+
+| S-11 | Linux x64 | Linux ARM64 | Windows | macOS Apple silicon | macOS Intel |
+|---|---|---|---|---|---|
+| Git processes per read, v0.5.0 | 0.64 to 0.67 | 0.65 to 0.70 | 0.56 to 0.58 | 0.60 to 0.73 | 0.60 to 0.71 |
+| Git processes per read, v0.5.1 | 0.66 to 0.73 | 0.64 to 0.72 | 0.56 to 0.58 | 0.66 to 0.71 | 0.62 to 0.69 |
+| Burst with Git reads ÷ burst alone, v0.5.0 | 1.37 (1.23 to 1.78) | 1.39 (1.18 to 1.86) | 2.75 (2.30 to 2.84) | 1.70 (1.18 to 2.21) | 1.50 (1.15 to 1.60) |
+| Burst with Git reads ÷ burst alone, v0.5.1 | 1.40 (1.20 to 1.51) | 1.36 (1.13 to 1.42) | 2.99 (2.19 to 3.11) | 1.52 (1.23 to 2.87) | 1.58 (1.51 to 1.67) |
+
+Ratios are medians of the five pairs, with their range. They move by less than 10% (Windows 2.75 → 2.99, +8.7%), and Git processes per read stay where they were.
+
+**The integration API.** `scripts/integration-measure.mjs` ran both builds alternately, five times each, with ten idle sessions, in the same run. Both builds have the integration API, so every row compares; the raw results are in [measurements/v0.5.1-integrations](measurements/v0.5.1-integrations). Each cell gives v0.5.1's median and its difference from v0.5.0; the refused requests give v0.5.0's count in brackets.
+
+| Metric | Linux x64 | Linux ARM64 | Windows | macOS Apple silicon | macOS Intel |
+|---|---|---|---|---|---|
+| Idle memory, 10 sessions (MiB) | 21.6 (+2.4%) | 20.2 (+1.5%) | 25 (-0.4%) | 19.6 (+0.0%) | 16.7 (+0.6%) |
+| `/api/v1/sessions` p50 (ms) | 0.79 (-8.1%) | 1.00 (+1.0%) | 1.14 (-1.7%) | 2.27 (+2.7%) | 2.59 (-1.1%) |
+| `/api/v1/sessions` p99 (ms) | 1.45 (-4.0%) | 1.70 (-4.0%) | 2.16 (**+22.0%**) | 4.04 (+4.1%) | 3.30 (-11.1%) |
+| `/info` p50 (ms) | 0.55 (**+12.2%**) | 0.79 (+6.8%) | 0.82 (+3.8%) | 1.44 (-10.0%) | 2.13 (-2.7%) |
+| `/sessions`, token for all projects, p50 (ms) | 1.11 (+8.8%) | 1.31 (-0.8%) | 1.60 (-1.2%) | 1.12 (-60.8%) | 3.17 (-3.1%) |
+| `/sessions`, token for all projects, p99 (ms) | 2.49 (**+56.6%**) | 1.57 (-1.9%) | 2.36 (-8.9%) | 4.65 (-5.7%) | 4.20 (-4.3%) |
+| `/sessions`, token for one project, p50 (ms) | 0.97 (+0.0%) | 1.25 (+0.0%) | 1.44 (-4.0%) | 2.61 (-5.8%) | 3.15 (-0.3%) |
+| `/sessions`, owner token, p50 (ms) | 0.96 (+0.0%) | 1.24 (+0.0%) | 1.44 (-1.4%) | 2.75 (-0.7%) | 3.19 (+0.0%) |
+| `/events?limit=100` p50 (ms) | 0.84 (+0.0%) | 1.14 (+6.5%) | 1.34 (+7.2%) | 2.44 (+3.8%) | 2.87 (-3.0%) |
+| 20 clients: answers per second | 1,147 (+0.2%) | 1,140 (-0.2%) | 1,163 (+2.7%) | 1,164 (-1.4%) | 1,141 (-2.0%) |
+| 20 clients: refused (429) in 10 s | 167 (168) | 167 (166) | 107 (111) | 180 (180) | 106 (125) |
+| 20 clients: latency p50 (ms) | 3.64 (+0.6%) | 3.56 (-0.6%) | 9.12 (+3.9%) | 2.91 (**+11.9%**) | 7.88 (**+15.4%**) |
+| 20 clients: latency p99 (ms) | 12.6 (+9.0%) | 11 (-2.8%) | 17.8 (+0.9%) | 11 (+1.7%) | 20.6 (+0.8%) |
+| 20 clients: daemon CPU (%) | 48.7 (-1.8%) | 48.1 (-4.8%) | 83.8 (+4.0%) | 29.6 (+2.1%) | 96.1 (-1.2%) |
+| 20 clients: daemon memory (MiB) | 25.9 (+2.4%) | 24.2 (+1.3%) | 30.7 (+1.0%) | 24.8 (+0.0%) | 21.4 (+1.4%) |
+| Memory per subscription (KiB) | 52.5 (+0.2%) | 50.8 (-6.1%) | 46.4 (-3.3%) | 56.5 (-2.9%) | 41.3 (-6.3%) |
+| Revocation, 10 streams: p50 (ms) | 2.08 (-5.5%) | 1.89 (+8.0%) | 2.86 (-0.3%) | 1.60 (-10.6%) | 2.14 (-13.0%) |
+| Revocation, 10 streams: slowest (ms) | 3.40 (-14.8%) | 3.23 (+5.2%) | 5.14 (+0.6%) | 2.63 (-8.0%) | 3.69 (-11.1%) |
+| Adapter event accepted p50 (ms) | 0.83 (+0.0%) | 1.19 (+2.6%) | 1.23 (-2.4%) | 2.62 (+5.2%) | 2.74 (+9.2%) |
+| Adapter event accepted p99 (ms) | 2.63 (+5.2%) | 2.35 (+4.4%) | 2.87 (**+15.7%**) | 5.79 (+7.4%) | 4.31 (-59.9%) |
+| Duplicate adapter event p50 (ms) | 0.69 (+1.5%) | 1.14 (-1.7%) | 1.09 (-3.5%) | 2.43 (+6.1%) | 2.64 (+6.9%) |
+| Hook, request answered, p50 (ms) | 4.28 (+4.1%) | 4.83 (-0.4%) | 16 (-4.7%) | 16.2 (+0.7%) | 8.18 (+3.4%) |
+| Hook, nothing listening, p50 (ms) | 3.22 (-0.9%) | 3.67 (-1.1%) | 2,017 (-0.0%) | 4.99 (-3.3%) | 7.27 (**+10.7%**) |
+| Hook, listener that never answers, p50 (ms) | 2,048 (-0.0%) | 2,048 (+0.0%) | 2,037 (+0.3%) | 2,020 (+0.3%) | 2,009 (+0.0%) |
+
+- No difference meets the test for a regression. Slower by more than 10% without holding up (variation from 9% to 79%, p ≥ 0.15): the session list with a token for all projects at p99 on Linux x64 (1.59 → 2.49 ms) and `/info` there (0.49 → 0.55 ms), the internal session list at p99 and adapter events at p99 on Windows, the latency of twenty clients at p50 on both Macs, and the hook when nothing listens on macOS Intel. None repeated in twelve more pairs (run 47981833339, commit `2401ef0`; raw results in [measurements/v0.5.1-integrations-12](measurements/v0.5.1-integrations-12)): +8.3%, −1.1%, −26.6%, +3.6%, −7.6% and +3.0%, and −4.2% in that order. Two other figures were more than 10% slower there, again without holding up: the session list with a token for all projects at p99 on Windows (+18.1%, p = 0.54) and on macOS Apple silicon (+10.2%, p = 0.14).
+- **Revocation on Linux ARM64** was slower at p50 in the twelve pairs: 1.75 → 2.04 ms (+16.9%), p = 0.016, but a variation of 12.1% and 11.1%, above the test's 10%. v0.5.1 was slower in 9 of the 12 pairs and in 4 of the 5 of the first run (+8.0%), the slowest of the ten streams by 2.6% and 5.2%; the other targets did not move that way (Linux x64 −6.9% and −5.5%). The figure covers the revocation request itself, a database write, ten at once, and the notice reaching the stream. v0.5.1 left the request unchanged; it hands the notice to the connection through a new queue (the `Outbox`, which bounds a stalled client), with as many tasks woken per revocation as before. No cause was found for the 0.3 ms; see [the released code](#on-the-released-code) for the two runs that followed.
+- The limits behave as in v0.5.0: twenty clients get about 1,150 answers a second in all, the rest refused at once with `429`; a subscription costs 41 to 57 KiB; revoking a token ends its ten streams within 2.6 to 5.1 ms; an adapter event is accepted in 0.8 to 2.7 ms.
+
+S-13 (100,000 lines while integrations read, follow and report) passed on the five targets in run 47972052974, with S-01 to S-12. v0.5.1 adds a fourth run in which the view drops and reconnects while the output runs (HARD-32): the last view's screen must match the reference emulator's. Where three values are given, they are those of the runs under load, with typing and with reconnections:
+
+| S-13 | Linux x64 | Linux ARM64 | Windows | macOS Apple silicon | macOS Intel |
+|---|---|---|---|---|---|
+| 100,000 lines, no integration (ms) | 138.7 | 127.7 | 633.7 | 293.9 | 501.8 |
+| 100,000 lines under integration load (ms) | 202.6 | 204.5 | 691.2 | 346.1 | 483.3 |
+| Ratio | 1.46 | 1.60 | 1.09 | 1.18 | 0.96 |
+| 100,000 lines with 20 typed lines, under load (ms) | 461.2 | 434.2 | 710.8 | 479.5 | 475.7 |
+| 100,000 lines under load while the view reconnects (ms) | 277.1 | 257.9 | 706.8 | 419 | 539.5 |
+| Reconnections of the view | 2 | 2 | 5 | 3 | 4 |
+| Integration reads answered | 107, 75, 89 | 105, 76, 85 | 101, 102, 101 | 101, 94, 96 | 102, 92, 92 |
+| Their p95 (ms) | 10.5, 18.4, 15.9 | 15.8, 15, 10.2 | 6.8, 6.3, 7.3 | 6, 21.3, 24.1 | 5.4, 8.2, 6.7 |
+| Reads refused with 429 | 1, 3, 3 | 3, 3, 3 | 3, 3, 3 | 3, 3, 3 | 3, 3, 3 |
+| Adapter events seen by every stream | 3, 7, 4 | 3, 7, 4 | 9, 9, 7 | 5, 7, 6 | 7, 7, 8 |
+| Stream resyncs | 0, 0, 0 | 0, 0, 0 | 0, 0, 0 | 0, 0, 0 | 0, 0, 0 |
+| Terminal resyncs: alone, under load, typing, reconnecting | 0, 0, 0, 0 | 0, 0, 0, 0 | 0, 0, 0, 0 | 0, 0, 2, 2 | 0, 0, 0, 0 |
+| Subscriptions ended after their clients left (ms) | 1 | 1.3 | 1.5 | 2.1 | 3.1 |
+
+On macOS Apple silicon the view fell behind twice in the runs with typing and with reconnections and was brought back with a snapshot, as the protocol does for a slow client; its screen was exact.
+
+#### On the released code
+
+The product code changed after `60964b9` with N-06 to N-10 (`13cfe60`, `efd814c`, `59a4399`, `0563114`). Both comparisons ran again on `0563114`'s product code: runtime qualification 48082503476 (on `5408812`) on four targets, its macOS Apple silicon job having found no runner, with the integration measurements on the five; and 48126956275 (on `b8ba314`), the terminal comparison on the five. The raw results are in [measurements/v0.5.1-comparison-released](measurements/v0.5.1-comparison-released), [measurements/v0.5.1-comparison-released-2](measurements/v0.5.1-comparison-released-2) and [measurements/v0.5.1-integrations-released](measurements/v0.5.1-integrations-released).
+
+- **No difference meets the test** in either run. More than 10% worse without holding up (a variation above 10% for at least one build, or p ≥ 0.079): keystroke echo p99 on Linux x64 (+31.6%, +31.7%), Windows and macOS Apple silicon; session cycles at p95 on both Linux targets and macOS Intel; stop with ten sessions on both Macs; restoration on macOS Intel; reconnection on macOS Apple silicon; with Git activity, start-up on Windows and macOS Apple silicon, reconnection on Windows and session cycles at p95 on Linux x64; in 48126956275 only, the full snapshot on Linux x64 (+21.0%, p = 0.119) and, with Git activity, on Linux ARM64.
+- **Windows with Git activity.** Start-up was +60.2% in 48082503476, v0.5.1 taking 105 to 154 ms in three of five runs and v0.5.0 64 to 69 ms, then −7.9% in 48126956275; reconnection +17.7% (variations of 3.6% and 7.9%, p = 0.079), then +4.1%. Over the 37 pairs of the six runs of this version on Windows, start-up with Git activity was slower in 22 of 36 (median +7.4%, sign test p = 0.24), with starts above 100 ms in both builds (6 and 13 of 37 runs), and reconnection in 20 of 37 (p = 0.74). Starting a daemon runs v0.5.0's code but for one background task fewer; the command line's change (N-08) applies only when a crashed daemon still holds its lock.
+- **Memory after the session cycles on Linux, with Git activity.** On Linux x64 +6.2% and +10.9% (variations under 6%, p = 0.095 in the second). Over the seven runs of this version v0.5.1 ended higher in 30 of 41 pairs, a median of +3.3%, sign test p = 0.004: small and steady, under the test's 10%, only with Git activity (20 of 42 without it) and only on Linux (ARM64 +3.2%, 25 of 42, p = 0.28; Windows and both Macs none). The Git and terminal crates are those of v0.5.0; no cause was found (L-18 in the [audit](v0.5.1-audit.md#known-limitations)).
+- **S-11.** On Windows 2.76 → 2.70 and 3.07 → 2.68 times the burst alone; on the other targets 1.3 to 2.0 times, medians moving by up to 17% either way within ranges of 1.0 to 2.6. Git processes per read stay at 0.55 to 0.75 in 48082503476, as before (one v0.5.0 run on Linux ARM64 gave 0.96).
+- **Integration API.** No difference meets the test. More than 10% slower without holding up: revocation of ten streams at p50 (+17.3%) and adapter events at p99 (+10.1%) on macOS Apple silicon, the hook answering on macOS Intel (+12.1%), with variations of 12% to 109%; six figures were more than 10% faster. The two Linux ARM64 figures of L-15 were −0.5% (latency of twenty clients) and +0.0% (revocation).
+- S-01 to S-13 passed on the five targets in 48082503476.
+
+Terminal, without Git activity (48082503476; macOS Apple silicon 48126956275):
+
+| Metric | Linux x64 | Linux ARM64 | Windows | macOS Apple silicon | macOS Intel |
+|---|---|---|---|---|---|
+| Daemon start-up (ms) | 11.4 (-4.2%) | 12.8 (-3.0%) | 66.2 (+1.5%) | 31.4 (-8.2%) | 53 (+4.3%) |
+| Idle CPU (%) | 0 (+0.0%) | 0 (+0.0%) | 0 (+0.0%) | 0 (+0.0%) | 0 (+0.0%) |
+| Idle memory (MiB) | 16.9 (+2.4%) | 15.8 (+3.3%) | 16.3 (+0.0%) | 13.1 (-0.8%) | 10.3 (+0.0%) |
+| Memory, 1 session (MiB) | 18.8 (+3.3%) | 17.6 (+2.3%) | 21 (-0.5%) | 15.7 (+0.6%) | 13.1 (+0.8%) |
+| Memory, 4 sessions (MiB) | 20.5 (+2.0%) | 19.2 (+2.1%) | 22.7 (-0.4%) | 17.4 (+0.0%) | 14.9 (+0.7%) |
+| Memory, 10 sessions (MiB) | 23.2 (+2.2%) | 21.8 (+1.9%) | 26.4 (+0.4%) | 20.4 (-1.4%) | 18.2 (+0.6%) |
+| CPU, 10 sessions (%) | 0.10 (+0.0%) | 0 (-100.0%) | 0 (-100.0%) | 0.10 (-50.0%) | 0.30 (+50.0%) |
+| Throughput (MiB/s) | 45.5 (-2.4%) | 51.3 (+0.2%) | 7.3 (+0.0%) | 25.9 (+14.1%) | 6.5 (-1.5%) |
+| Keystroke echo p50 (ms) | 0.17 (+0.0%) | 0.29 (+3.6%) | 0.57 (-1.7%) | 0.24 (-11.1%) | 0.70 (-9.1%) |
+| Keystroke echo p95 (ms) | 0.24 (-4.0%) | 0.38 (+5.6%) | 10.2 (-11.1%) | 0.41 (+2.5%) | 0.93 (-9.7%) |
+| Keystroke echo p99 (ms) | 0.50 (**+31.6%**) | 0.57 (+0.0%) | 21.5 (**+30.8%**) | 0.69 (**+13.1%**) | 1 (-13.0%) |
+| Full snapshot (ms) | 0.78 (+0.0%) | 0.92 (+1.1%) | 0.99 (-1.0%) | 0.56 (-5.1%) | 1.64 (-2.4%) |
+| Reconnection (ms) | 0.85 (+0.0%) | 1.28 (+2.4%) | 1.65 (+0.0%) | 1.24 (**+13.8%**) | 2.86 (+0.4%) |
+| Restoration during a burst (ms) | 112 (+1.4%) | 105 (+0.6%) | 770 (+0.8%) | 162 (-30.5%) | 682 (**+19.4%**) |
+| Burst alone (ms) | 138 (+0.3%) | 122 (+4.4%) | 867 (-0.8%) | 204 (-13.4%) | 826 (+6.8%) |
+| Burst with a stalled client (ms) | 136 (-1.0%) | 123 (+0.6%) | 853 (-1.4%) | 169 (-38.2%) | 834 (+8.3%) |
+| Create, stop and delete p50 (ms) | 10.1 (+4.2%) | 12 (-0.4%) | 214 (-0.0%) | 11.2 (-37.6%) | 27.8 (+4.8%) |
+| Create, stop and delete p95 (ms) | 19.9 (**+47.0%**) | 23.5 (**+65.1%**) | 234 (+3.7%) | 31.4 (-11.2%) | 40.8 (**+13.8%**) |
+| Memory after the cycles (MiB) | 43.3 (+4.3%) | 38.6 (+5.5%) | 28.3 (-0.4%) | 28.9 (+0.3%) | 30.8 (-0.6%) |
+| Stop with 10 sessions (ms) | 105 (-0.1%) | 107 (+0.0%) | 220 (-0.3%) | 238 (**+54.4%**) | 240 (**+11.1%**) |
+
+While an agent uses Git in the repository (48082503476; macOS Apple silicon 48126956275):
+
+| Metric | Linux x64 | Linux ARM64 | Windows | macOS Apple silicon | macOS Intel |
+|---|---|---|---|---|---|
+| Daemon start-up (ms) | 11.3 (-34.3%) | 12.6 (-3.1%) | 105 (**+60.2%**) | 32.1 (**+19.3%**) | 56.8 (-19.9%) |
+| Idle CPU (%) | 0 (+0.0%) | 0 (+0.0%) | 0 (+0.0%) | 0 (+0.0%) | 0 (+0.0%) |
+| Idle memory (MiB) | 17 (+3.0%) | 15.9 (+3.2%) | 16.3 (+0.0%) | 13.1 (-0.8%) | 10.3 (+0.0%) |
+| Memory, 1 session (MiB) | 19.5 (+1.6%) | 18.3 (+2.2%) | 21.9 (+0.5%) | 16.5 (+0.0%) | 13.9 (+0.7%) |
+| Memory, 4 sessions (MiB) | 21.2 (+1.4%) | 19.9 (+3.1%) | 23.6 (+0.0%) | 18.2 (+0.0%) | 15.5 (-0.6%) |
+| Memory, 10 sessions (MiB) | 24.1 (+2.1%) | 22.7 (+2.3%) | 26.9 (+0.0%) | 21.2 (+0.0%) | 19 (+0.0%) |
+| CPU, 10 sessions (%) | 0.20 (+0.0%) | 0.20 (+0.0%) | 0.45 (-25.0%) | 0.40 (+33.3%) | 0.60 (+0.0%) |
+| Throughput (MiB/s) | 44.8 (-2.6%) | 50.3 (+0.0%) | 7 (+1.4%) | 36.4 (+4.6%) | 6.4 (+3.2%) |
+| Keystroke echo p50 (ms) | 0.17 (+0.0%) | 0.29 (+0.0%) | 0.58 (-4.9%) | 0.16 (-27.3%) | 0.74 (-7.5%) |
+| Keystroke echo p95 (ms) | 0.25 (+0.0%) | 0.39 (+2.6%) | 9.87 (-2.8%) | 0.37 (-17.8%) | 0.91 (-22.9%) |
+| Keystroke echo p99 (ms) | 0.42 (-16.0%) | 0.56 (-5.1%) | 16 (-25.8%) | 0.51 (-51.0%) | 1.09 (-31.9%) |
+| Full snapshot (ms) | 0.71 (-14.5%) | 0.91 (+0.0%) | 1.05 (+8.2%) | 0.44 (-6.4%) | 1.63 (+3.8%) |
+| Reconnection (ms) | 0.85 (+0.0%) | 1.21 (-2.4%) | 1.93 (**+17.7%**) | 0.66 (-13.2%) | 2.8 (+2.9%) |
+| Restoration during a burst (ms) | 112 (-1.6%) | 106 (+2.1%) | 847 (+1.9%) | 136 (-6.9%) | 740 (+3.1%) |
+| Burst alone (ms) | 145 (+1.5%) | 118 (-3.2%) | 919 (+0.0%) | 156 (-12.9%) | 855 (-3.0%) |
+| Burst with a stalled client (ms) | 142 (-1.0%) | 126 (+1.5%) | 941 (+0.7%) | 157 (-1.9%) | 905 (+3.3%) |
+| Create, stop and delete p50 (ms) | 10.1 (+0.2%) | 11.9 (-1.2%) | 216 (+0.0%) | 13.9 (-3.1%) | 30.1 (-2.5%) |
+| Create, stop and delete p95 (ms) | 16 (**+25.1%**) | 14.3 (-3.9%) | 235 (-4.5%) | 34.6 (+4.7%) | 40.8 (-6.9%) |
+| Memory after the cycles (MiB) | 45.9 (+6.2%) | 41 (+3.3%) | 29.2 (+0.3%) | 29 (+0.0%) | 31.2 (+0.3%) |
+| Stop with 10 sessions (ms) | 106 (-0.1%) | 107 (-0.1%) | 220 (-0.1%) | 223 (**+22.9%**) | 252 (**+13.2%**) |
+
+The integration API, five pairs (48082503476):
+
+| Metric | Linux x64 | Linux ARM64 | Windows | macOS Apple silicon | macOS Intel |
+|---|---|---|---|---|---|
+| Idle memory, 10 sessions (MiB) | 21.7 (+2.8%) | 20.2 (+2.0%) | 25 (+0.4%) | 19.6 (+0.0%) | 16.5 (+0.0%) |
+| `/api/v1/sessions` p50 (ms) | 1.17 (+2.6%) | 1.08 (-3.6%) | 0.85 (+1.2%) | 1.58 (+1.3%) | 3.03 (+0.3%) |
+| `/api/v1/sessions` p99 (ms) | 2.19 (-0.5%) | 1.88 (-5.5%) | 1.63 (+1.2%) | 2.75 (-9.2%) | 3.76 (-4.8%) |
+| `/info` p50 (ms) | 0.78 (+5.4%) | 0.82 (+0.0%) | 0.52 (+0.0%) | 1.10 (+0.9%) | 2.41 (+0.4%) |
+| `/sessions`, token for all projects, p50 (ms) | 1.54 (+5.5%) | 1.40 (-3.4%) | 1.18 (+0.9%) | 1.95 (-0.5%) | 3.81 (-3.8%) |
+| `/sessions`, token for all projects, p99 (ms) | 2.89 (-7.7%) | 1.84 (-4.7%) | 1.66 (-11.7%) | 3.35 (-5.1%) | 5.43 (-7.7%) |
+| `/sessions`, token for one project, p50 (ms) | 1.48 (+3.5%) | 1.35 (-2.2%) | 1.16 (+2.7%) | 1.68 (-9.7%) | 3.85 (-0.3%) |
+| `/sessions`, owner token, p50 (ms) | 1.47 (+0.7%) | 1.37 (+3.0%) | 1.13 (+0.0%) | 1.85 (-1.6%) | 3.94 (+1.5%) |
+| `/events?limit=100` p50 (ms) | 1.25 (+0.0%) | 1.22 (+4.3%) | 0.93 (-3.1%) | 1.38 (-16.9%) | 3.58 (+8.8%) |
+| 20 clients: answers per second | 1,130 (-0.1%) | 1,144 (+0.0%) | 1,134 (-2.5%) | 1,142 (-0.6%) | 1,154 (+2.1%) |
+| 20 clients: refused (429) in 10 s | 167 (167) | 165 (166) | 109 (112) | 180 (180) | 64 (62) |
+| 20 clients: latency p50 (ms) | 3.36 (-1.8%) | 3.72 (-0.5%) | 8.75 (+3.1%) | 1.85 (-15.9%) | 11.8 (+0.2%) |
+| 20 clients: latency p99 (ms) | 11.3 (-1.1%) | 11.8 (+3.1%) | 16.5 (+1.0%) | 9.40 (-1.7%) | 30 (-16.5%) |
+| 20 clients: daemon CPU (%) | 47.5 (+0.8%) | 50.2 (+1.2%) | 79.5 (+2.6%) | 30.6 (+0.0%) | 141 (+3.0%) |
+| 20 clients: daemon memory (MiB) | 26 (+3.2%) | 24.2 (+0.8%) | 30.5 (+0.3%) | 24.9 (+0.4%) | 21.2 (+0.5%) |
+| Memory per subscription (KiB) | 51.2 (-1.0%) | 52.4 (+0.6%) | 54.6 (+8.1%) | 59.8 (+0.5%) | 43.5 (+1.2%) |
+| Revocation, 10 streams: p50 (ms) | 1.71 (-17.8%) | 1.97 (+0.0%) | 2.81 (+4.5%) | 0.95 (**+17.3%**) | 3.41 (+4.6%) |
+| Revocation, 10 streams: slowest (ms) | 3.18 (-21.1%) | 3.39 (-1.5%) | 4.50 (-7.6%) | 1.50 (+8.7%) | 5.66 (+1.1%) |
+| Adapter event accepted p50 (ms) | 1.18 (-0.8%) | 1.26 (+0.8%) | 0.89 (+0.0%) | 1.57 (-0.6%) | 2.97 (+2.8%) |
+| Adapter event accepted p99 (ms) | 3.07 (+4.8%) | 2.42 (-2.8%) | 2.14 (-3.6%) | 4.03 (**+10.1%**) | 4.77 (+7.0%) |
+| Duplicate adapter event p50 (ms) | 1.04 (+0.0%) | 1.23 (+0.8%) | 0.74 (-1.3%) | 1.38 (-1.4%) | 2.89 (+4.3%) |
+| Hook, request answered, p50 (ms) | 4.29 (+0.2%) | 5.06 (+0.0%) | 13.1 (-1.4%) | 8.45 (-0.2%) | 10.7 (**+12.1%**) |
+| Hook, nothing listening, p50 (ms) | 2.62 (+1.6%) | 4.14 (+2.0%) | 2,014 (-0.0%) | 3.39 (-0.3%) | 9.25 (-5.8%) |
+| Hook, listener that never answers, p50 (ms) | 2,048 (+0.0%) | 2,048 (-0.0%) | 2,026 (-0.1%) | 2,016 (+0.3%) | 2,011 (+0.1%) |
+
+Before, on `60964b9`:
+
+Runtime qualification run 48004559571 repeated both comparisons on `60964b9`, five pairs per target, and run 48015296609 the integration measurements with twelve pairs on `f1b88e8`, whose product code is the same. The raw results are in [measurements/v0.5.1-comparison-final](measurements/v0.5.1-comparison-final), [measurements/v0.5.1-integrations-final](measurements/v0.5.1-integrations-final) and [measurements/v0.5.1-integrations-final-12](measurements/v0.5.1-integrations-final-12).
+
+- **Terminal figures.** No difference meets the test. More than 10% worse without holding up (a variation of 12% to 40% for at least one build, p ≥ 0.056): keystroke echo p99 on Linux x64 (+15.4%); the full snapshot on Linux ARM64 (+18.8%) and, with Git activity, on Linux x64 (+22.2%); with Git activity on macOS Apple silicon, the burst alone (+22.0%), the burst with a stalled client (+36.7%), throughput (−23.5%) and start-up (+13.0%); start-up with Git activity on Windows (+22.4%, p = 0.056), where v0.5.1 took 82, 112, 166, 64 and 81 ms against 62 to 68 ms, while without Git activity it started in 61 to 64 ms against 63 to 67 ms. Start-up did not move in the 17 pairs of the earlier runs, and its code is the same. S-11: Windows 2.61 → 2.70, the other targets within 10% (Linux ARM64 1.39 → 1.52, +9.4%).
+- **The latency of twenty clients on Linux ARM64** met the test in the five pairs: p50 1.55 → 1.76 ms (+13.5%), variation 6.1% and 8.7%, p = 0.024, v0.5.1 slower in all five pairs. The twelve pairs on the same product code did not repeat it: 3.72 → 3.63 ms (−2.4%), slower in 4 of 12; nor had the 17 pairs before (−0.6%, −6.4%). Over the four runs v0.5.1 was slower in 15 of 34 pairs. In the run that met the test, the ARM64 runner answered twice as fast as in the three others, for both builds (1.6 against 3.6 ms per request under that load). The requests of that load (sessions, events and projects, with tokens for all projects) go through code that v0.5.1 changed only by the rate limiter's sweep, at most once a second over some forty buckets, and by checks that return at once for such tokens; the replay fix (N-05) is not on that path. No cause was found, and a cost that shows only on faster ARM64 machines cannot be ruled out.
+- **Revocation on Linux ARM64** was −2.4% in the five pairs and +7.3% in the twelve, v0.5.1 slower in 3 of 5 and 5 of 12; over the four runs, in 21 of 34 pairs.
+- **Other integration differences above 10%** did not hold up either (p ≥ 0.15): in the five pairs, the internal session list on macOS Apple silicon (p50 +39.0%, p99 +26.9%), adapter events at p99 there (+11.9%) and revocation there (+80.3%, a variation of 128% for v0.5.0); in the twelve, the hook on macOS Intel when nothing listens (+22.1%) and when a request is answered (+12.5%). Several figures were faster by more than 10%.
+- S-01 to S-13, S-13 with reconnections included, passed again on the five targets on `f1b88e8` (run 48010542401).
+
+Each cell gives v0.5.1's median and its difference from v0.5.0; differences above 10% are in bold. Terminal, without Git activity (48004559571):
+
+| Metric | Linux x64 | Linux ARM64 | Windows | macOS Apple silicon | macOS Intel |
+|---|---|---|---|---|---|
+| Daemon start-up (ms) | 13.8 (-7.4%) | 12.9 (-1.5%) | 62.8 (-4.6%) | 37.4 (-4.6%) | 52.1 (+1.2%) |
+| Idle CPU (%) | 0 (+0.0%) | 0 (+0.0%) | 0 (+0.0%) | 0 (+0.0%) | 0 (+0.0%) |
+| Idle memory (MiB) | 16.8 (+1.2%) | 15.5 (+2.6%) | 16.3 (+0.0%) | 13.2 (+0.0%) | 10.3 (+0.0%) |
+| Memory, 1 session (MiB) | 18.9 (+2.2%) | 17.1 (+0.6%) | 21.3 (+0.9%) | 15.8 (+0.6%) | 13 (+0.0%) |
+| Memory, 4 sessions (MiB) | 20.4 (+1.5%) | 18.9 (+1.1%) | 22.8 (+0.0%) | 17.4 (+0.0%) | 14.8 (+0.0%) |
+| Memory, 10 sessions (MiB) | 23.1 (+1.3%) | 21.6 (+0.5%) | 26.3 (-0.8%) | 20.6 (+1.5%) | 18.1 (-0.5%) |
+| CPU, 10 sessions (%) | 0.10 (+0.0%) | 0 (-100.0%) | 0.15 (+0.0%) | 0.20 (+0.0%) | 0.10 (+0.0%) |
+| Throughput (MiB/s) | 35.2 (+0.6%) | 49.7 (-1.2%) | 7.3 (-2.7%) | 21.8 (+11.8%) | 7.7 (-7.2%) |
+| Keystroke echo p50 (ms) | 0.24 (+0.0%) | 0.30 (+3.4%) | 0.56 (+1.8%) | 0.29 (-19.4%) | 0.56 (-11.1%) |
+| Keystroke echo p95 (ms) | 0.32 (-3.0%) | 0.38 (-2.6%) | 10.1 (-2.2%) | 0.51 (-28.2%) | 0.76 (-9.5%) |
+| Keystroke echo p99 (ms) | 0.60 (**+15.4%**) | 0.61 (-1.6%) | 17.5 (+9.7%) | 1.05 (-18.6%) | 0.93 (-13.1%) |
+| Full snapshot (ms) | 1.05 (-4.5%) | 1.01 (**+18.8%**) | 1 (+1.0%) | 0.62 (-21.5%) | 1.33 (+3.9%) |
+| Reconnection (ms) | 1.11 (+1.8%) | 1.3 (+3.2%) | 1.64 (+0.6%) | 1.17 (-19.3%) | 2.17 (-9.6%) |
+| Restoration during a burst (ms) | 137 (-0.7%) | 111 (-1.0%) | 768 (+0.2%) | 219 (-7.0%) | 546 (+2.3%) |
+| Burst alone (ms) | 173 (+2.6%) | 131 (+5.6%) | 863 (+0.6%) | 241 (-12.8%) | 647 (-0.7%) |
+| Burst with a stalled client (ms) | 173 (+0.1%) | 133 (+1.8%) | 856 (+1.8%) | 251 (-2.8%) | 684 (+3.0%) |
+| Create, stop and delete p50 (ms) | 12.6 (+7.9%) | 11.6 (-1.9%) | 214 (+0.1%) | 18.2 (-4.2%) | 23.8 (-4.0%) |
+| Create, stop and delete p95 (ms) | 15.6 (+7.8%) | 18.9 (+9.1%) | 234 (+2.2%) | 28.4 (-20.8%) | 34 (-10.2%) |
+| Memory after the cycles (MiB) | 44.2 (-3.9%) | 39.6 (+1.0%) | 28.3 (-0.7%) | 28.6 (+0.0%) | 30.8 (-1.0%) |
+| Stop with 10 sessions (ms) | 106 (-0.2%) | 107 (+0.2%) | 220 (+0.5%) | 187 (+3.9%) | 131 (-5.5%) |
+
+While an agent uses Git in the repository (48004559571):
+
+| Metric | Linux x64 | Linux ARM64 | Windows | macOS Apple silicon | macOS Intel |
+|---|---|---|---|---|---|
+| Daemon start-up (ms) | 14.5 (+2.1%) | 13.1 (+2.3%) | 82.1 (**+22.4%**) | 46 (**+13.0%**) | 47.6 (-8.8%) |
+| Idle CPU (%) | 0 (-100.0%) | 0 (-100.0%) | 0 (+0.0%) | 0 (+0.0%) | 0 (+0.0%) |
+| Idle memory (MiB) | 17 (+3.0%) | 15.5 (+2.6%) | 16.4 (+1.2%) | 13.2 (+0.0%) | 10.3 (+0.0%) |
+| Memory, 1 session (MiB) | 19.7 (+4.2%) | 18 (+0.6%) | 21.9 (+1.4%) | 16.6 (+0.6%) | 13.8 (-1.4%) |
+| Memory, 4 sessions (MiB) | 21.3 (+2.9%) | 19.5 (+0.5%) | 23.8 (+0.0%) | 18.2 (+0.0%) | 15.6 (+0.0%) |
+| Memory, 10 sessions (MiB) | 24.1 (+2.6%) | 22.3 (+0.5%) | 27 (-0.4%) | 21.3 (+0.0%) | 19.1 (+0.0%) |
+| CPU, 10 sessions (%) | 0.20 (+0.0%) | 0.20 (+0.0%) | 0.30 (-33.3%) | 0.30 (-25.0%) | 0.70 (+40.0%) |
+| Throughput (MiB/s) | 34.4 (+1.2%) | 48.4 (-3.2%) | 6.9 (+0.0%) | 21.8 (**-23.5%**) | 8.9 (+17.1%) |
+| Keystroke echo p50 (ms) | 0.24 (+0.0%) | 0.30 (+3.4%) | 0.58 (+3.6%) | 0.29 (-12.1%) | 0.63 (+0.0%) |
+| Keystroke echo p95 (ms) | 0.36 (+2.9%) | 0.40 (+0.0%) | 10 (-1.3%) | 0.54 (-29.9%) | 0.88 (-3.3%) |
+| Keystroke echo p99 (ms) | 0.62 (-1.6%) | 0.60 (+3.4%) | 16.1 (-2.4%) | 0.81 (-68.2%) | 1.15 (-19.0%) |
+| Full snapshot (ms) | 1.21 (**+22.2%**) | 0.95 (+4.4%) | 0.98 (-5.8%) | 0.77 (-2.5%) | 1.41 (+3.7%) |
+| Reconnection (ms) | 1.09 (-1.8%) | 1.27 (+0.8%) | 1.79 (+9.8%) | 1.24 (-9.5%) | 2.28 (+5.6%) |
+| Restoration during a burst (ms) | 141 (-1.5%) | 109 (-2.3%) | 820 (-0.4%) | 224 (+3.4%) | 492 (-11.0%) |
+| Burst alone (ms) | 173 (-1.2%) | 127 (-0.9%) | 930 (+2.5%) | 292 (**+22.0%**) | 612 (-10.9%) |
+| Burst with a stalled client (ms) | 175 (-0.2%) | 133 (-1.9%) | 927 (+0.5%) | 297 (**+36.7%**) | 661 (+2.4%) |
+| Create, stop and delete p50 (ms) | 12.7 (-7.3%) | 11.9 (-4.3%) | 213 (-0.1%) | 19.4 (+6.1%) | 25.1 (-6.8%) |
+| Create, stop and delete p95 (ms) | 15.3 (-5.9%) | 13.9 (-11.5%) | 235 (+0.0%) | 36.6 (+3.9%) | 35 (-12.3%) |
+| Memory after the cycles (MiB) | 46 (+2.7%) | 40.7 (+1.5%) | 28.9 (-0.7%) | 29 (+0.0%) | 32.1 (+2.2%) |
+| Stop with 10 sessions (ms) | 107 (-0.3%) | 107 (-0.2%) | 222 (-2.5%) | 209 (-20.5%) | 204 (+0.1%) |
+
+| S-11 | Linux x64 | Linux ARM64 | Windows | macOS Apple silicon | macOS Intel |
+|---|---|---|---|---|---|
+| Git processes per read, v0.5.0 | 0.63 to 0.91 | 0.60 to 0.70 | 0.58 to 0.58 | 0.64 to 0.90 | 0.61 to 0.69 |
+| Git processes per read, v0.5.1 | 0.66 to 0.70 | 0.65 to 0.96 | 0.57 to 0.58 | 0.63 to 0.91 | 0.62 to 0.68 |
+| Burst with Git reads ÷ burst alone, v0.5.0 | 1.45 (1.21 to 1.61) | 1.39 (1.21 to 1.51) | 2.61 (2.58 to 2.98) | 1.61 (1.36 to 2.84) | 1.72 (1.53 to 2.07) |
+| Burst with Git reads ÷ burst alone, v0.5.1 | 1.52 (1.17 to 1.90) | 1.52 (1.46 to 2.02) | 2.70 (2.42 to 3.13) | 1.43 (1.25 to 2.55) | 1.50 (1.20 to 1.81) |
+
+The integration API, five pairs (48004559571):
+
+| Metric | Linux x64 | Linux ARM64 | Windows | macOS Apple silicon | macOS Intel |
+|---|---|---|---|---|---|
+| Idle memory, 10 sessions (MiB) | 21.8 (+2.3%) | 20 (+1.0%) | 25.1 (+0.4%) | 19.8 (+0.5%) | 16.6 (+0.0%) |
+| `/api/v1/sessions` p50 (ms) | 0.84 (-9.7%) | 0.48 (+4.3%) | 0.93 (-16.2%) | 2.03 (**+39.0%**) | 2.36 (-1.7%) |
+| `/api/v1/sessions` p99 (ms) | 1.56 (-4.3%) | 0.96 (-5.0%) | 1.71 (-10.9%) | 4.91 (**+26.9%**) | 3.23 (-7.7%) |
+| `/info` p50 (ms) | 0.47 (-26.6%) | 0.32 (+0.0%) | 0.72 (-8.9%) | 1.32 (+3.9%) | 1.97 (-1.0%) |
+| `/sessions`, token for all projects, p50 (ms) | 1.05 (-7.9%) | 0.72 (+1.4%) | 1.37 (-1.4%) | 2.64 (-5.7%) | 2.85 (+0.0%) |
+| `/sessions`, token for all projects, p99 (ms) | 2.12 (-1.9%) | 1.12 (-5.1%) | 2.30 (-4.2%) | 5.48 (-11.9%) | 3.98 (-0.5%) |
+| `/sessions`, token for one project, p50 (ms) | 1.08 (-0.9%) | 0.68 (+3.0%) | 1.27 (-5.2%) | 2.43 (-9.3%) | 2.84 (+0.4%) |
+| `/sessions`, owner token, p50 (ms) | 1.03 (-5.5%) | 0.65 (-1.5%) | 1.18 (-7.8%) | 2.76 (+1.5%) | 2.85 (+0.7%) |
+| `/events?limit=100` p50 (ms) | 0.87 (-8.4%) | 0.53 (+0.0%) | 0.92 (-22.0%) | 2.31 (+4.1%) | 2.59 (-0.4%) |
+| 20 clients: answers per second | 1,140 (-0.4%) | 1,150 (+0.2%) | 1,164 (-0.2%) | 1,163 (+3.3%) | 1,162 (+1.6%) |
+| 20 clients: refused (429) in 10 s | 183 (184) | 183 (184) | 145 (131) | 163 (160) | 145 (145) |
+| 20 clients: latency p50 (ms) | 1.96 (+0.5%) | 1.76 (**+13.5%**) | 5.95 (-5.6%) | 3.32 (-4.9%) | 5.21 (-0.2%) |
+| 20 clients: latency p99 (ms) | 8.24 (+0.0%) | 8.10 (+4.2%) | 13.2 (-6.1%) | 13.4 (-9.4%) | 14.6 (-1.8%) |
+| 20 clients: daemon CPU (%) | 35.5 (-1.7%) | 46 (+1.5%) | 59.4 (-2.3%) | 35.6 (+4.7%) | 80 (+1.3%) |
+| 20 clients: daemon memory (MiB) | 26 (+1.2%) | 24.4 (+0.4%) | 29.9 (-1.0%) | 25 (+1.2%) | 21 (+0.0%) |
+| Memory per subscription (KiB) | 52 (+0.4%) | 50.1 (-5.1%) | 57.7 (+4.9%) | 58.1 (+0.5%) | 43.4 (-4.2%) |
+| Revocation, 10 streams: p50 (ms) | 1.11 (-12.6%) | 0.82 (-2.4%) | 2.08 (+1.5%) | 2.38 (**+80.3%**) | 1.80 (+5.9%) |
+| Revocation, 10 streams: slowest (ms) | 1.95 (+3.7%) | 1.18 (-24.8%) | 3.73 (-1.3%) | 3.06 (**+67.2%**) | 3.02 (-3.2%) |
+| Adapter event accepted p50 (ms) | 0.87 (-6.5%) | 0.79 (+8.2%) | 1.08 (-4.4%) | 2.18 (-1.8%) | 2.37 (+0.4%) |
+| Adapter event accepted p99 (ms) | 2.07 (-11.2%) | 1.56 (+0.6%) | 2.30 (-3.8%) | 5.94 (**+11.9%**) | 3.27 (-51.8%) |
+| Duplicate adapter event p50 (ms) | 0.81 (-14.7%) | 0.80 (-2.4%) | 0.99 (-3.9%) | 1.86 (-8.8%) | 2.27 (-1.3%) |
+| Hook, request answered, p50 (ms) | 3.13 (-11.6%) | 3.36 (+1.8%) | 13.7 (-2.0%) | 8.54 (-27.4%) | 6.88 (+1.6%) |
+| Hook, nothing listening, p50 (ms) | 2.19 (-0.5%) | 2.30 (-2.1%) | 2,014 (+0.0%) | 5.09 (-8.8%) | 5.84 (-0.3%) |
+| Hook, listener that never answers, p50 (ms) | 2,048 (-0.0%) | 2,048 (-0.0%) | 2,034 (+0.2%) | 2,012 (-0.3%) | 2,007 (-0.0%) |
+
+The integration API, twelve pairs (48015296609):
+
+| Metric | Linux x64 | Linux ARM64 | Windows | macOS Apple silicon | macOS Intel |
+|---|---|---|---|---|---|
+| Idle memory, 10 sessions (MiB) | 21.4 (+1.7%) | 20.2 (+1.5%) | 25.2 (+0.4%) | 19.8 (+1.0%) | 16.4 (-0.6%) |
+| `/api/v1/sessions` p50 (ms) | 0.74 (+0.7%) | 0.88 (+0.0%) | 1.22 (-1.2%) | 1.69 (-0.3%) | 2.73 (-3.2%) |
+| `/api/v1/sessions` p99 (ms) | 1.31 (+2.7%) | 1.54 (-7.5%) | 2.04 (-6.2%) | 3.64 (+2.4%) | 3.60 (-7.2%) |
+| `/info` p50 (ms) | 0.49 (+2.1%) | 0.60 (-0.8%) | 0.77 (-2.5%) | 1.18 (-2.9%) | 2.25 (-4.3%) |
+| `/sessions`, token for all projects, p50 (ms) | 0.92 (+0.5%) | 1.19 (-0.4%) | 1.60 (-2.1%) | 2.10 (-3.0%) | 3.31 (-7.9%) |
+| `/sessions`, token for all projects, p99 (ms) | 1.38 (+2.2%) | 1.59 (+3.2%) | 2.45 (-1.4%) | 4.29 (-1.9%) | 4.35 (-4.0%) |
+| `/sessions`, token for one project, p50 (ms) | 0.88 (+1.1%) | 1.15 (+0.0%) | 1.57 (+0.6%) | 2.04 (+0.0%) | 3.38 (-2.9%) |
+| `/sessions`, owner token, p50 (ms) | 0.88 (+0.0%) | 1.14 (-0.9%) | 1.56 (+3.0%) | 2.04 (+1.5%) | 3.23 (-10.2%) |
+| `/events?limit=100` p50 (ms) | 0.76 (+0.0%) | 1.06 (+7.0%) | 1.36 (+0.7%) | 1.89 (+1.6%) | 2.92 (-5.3%) |
+| 20 clients: answers per second | 1,150 (-0.2%) | 1,142 (-0.1%) | 1,162 (+0.3%) | 1,151 (-0.6%) | 1,155 (+0.9%) |
+| 20 clients: refused (429) in 10 s | 181 (180) | 166 (165) | 127 (128) | 150 (146) | 113 (122) |
+| 20 clients: latency p50 (ms) | 2.38 (+0.0%) | 3.62 (-2.4%) | 7.50 (+1.7%) | 4.19 (-3.2%) | 7.59 (+4.1%) |
+| 20 clients: latency p99 (ms) | 9.18 (+3.7%) | 10.9 (-1.4%) | 17 (+1.2%) | 15.8 (+1.5%) | 19.3 (-6.9%) |
+| 20 clients: daemon CPU (%) | 36.4 (-0.5%) | 48.2 (+0.0%) | 82.4 (-1.1%) | 45.7 (-5.4%) | 98.7 (+5.6%) |
+| 20 clients: daemon memory (MiB) | 25.9 (+2.4%) | 24.1 (+1.0%) | 30.6 (+0.7%) | 25.1 (+0.4%) | 21 (+0.0%) |
+| Memory per subscription (KiB) | 52.3 (-1.9%) | 54.5 (+0.6%) | 53.1 (-1.4%) | 57.8 (-0.7%) | 43.3 (-0.9%) |
+| Revocation, 10 streams: p50 (ms) | 1.46 (+4.7%) | 1.91 (+7.3%) | 2.13 (-7.2%) | 1.49 (-12.4%) | 2.16 (-12.6%) |
+| Revocation, 10 streams: slowest (ms) | 2.44 (-0.2%) | 3.42 (+3.5%) | 4.01 (-3.5%) | 2.30 (-2.1%) | 3.53 (-14.7%) |
+| Adapter event accepted p50 (ms) | 0.95 (+0.0%) | 1.11 (+0.9%) | 1.28 (-0.4%) | 1.76 (+1.7%) | 2.71 (+1.1%) |
+| Adapter event accepted p99 (ms) | 2.29 (-5.7%) | 2.17 (-3.3%) | 2.56 (+0.0%) | 4.82 (-14.0%) | 4.57 (-2.3%) |
+| Duplicate adapter event p50 (ms) | 0.84 (+0.0%) | 1.06 (+0.5%) | 1.14 (+0.9%) | 1.56 (+1.3%) | 2.60 (+1.8%) |
+| Hook, request answered, p50 (ms) | 3.95 (-1.0%) | 4.71 (-1.1%) | 16.6 (+0.0%) | 9.73 (+6.9%) | 8.36 (**+12.5%**) |
+| Hook, nothing listening, p50 (ms) | 2.69 (-2.4%) | 3.59 (-0.6%) | 2,017 (-0.0%) | 4.88 (-8.9%) | 7.54 (**+22.1%**) |
+| Hook, listener that never answers, p50 (ms) | 2,048 (-0.0%) | 2,048 (+0.0%) | 2,031 (-0.1%) | 2,012 (+0.0%) | 2,009 (+0.0%) |
 
 ### v0.5.0 against v0.4.0
 
@@ -410,3 +843,4 @@ Every cell marked yes runs natively on that target. All runs are on GitHub's hos
 - An intermittent fault rarer than the number of repetitions can still exist.
 - After the heavy scenarios, the daemon's resident memory does not return to its starting level. On Linux it rose in steps of about 1.5 MiB during session cycles, then levelled off: 67.7 MiB on x86_64 and 63.2 MiB on ARM64 over the last 14 of 40 rounds, with the handle count flat (run 47547698957). It fell during the cycles on Windows and macOS Apple silicon. The cause of the steps was not determined.
 - Measurements on shared runners vary from run to run; a difference above 10% is a signal to investigate, not proof of a regression.
+- On the hosted Windows runner the S-14 test process stops for one to three seconds at times, for a reason not established (L-17 in the [v0.5.1 audit](v0.5.1-audit.md#known-limitations)); a latency timed across such a stop includes it. The test records its stops, the longest and each over a second.
