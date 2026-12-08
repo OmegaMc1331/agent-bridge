@@ -1,546 +1,423 @@
-# Agent Bridge v0.5.0 — Delivery report
+# Agent Bridge v0.5.1 — Delivery report
 
-Release: **Agent Bridge v0.5.0 — Extensibility**. Programs on your computer can now read what Agent Bridge sees through a local, versioned API with tokens you create and limit; agents can tell Agent Bridge what they are doing through adapters you turn on; profiles can be shared as files. Everything stays on the loopback interface, nothing is downloaded, and integrations only observe: no route starts, stops, answers or approves anything. Results presented here come from runs made for this version, named by their GitHub Actions run or their commit; results of v0.4.0 are quoted as published and marked so.
+Release: **Agent Bridge v0.5.1 — Integration & Security Hardening**. A corrective release of v0.5.0: event streams follow their token at every step, tokens limited to some resources learn nothing of the rest, profile export no longer guesses what is secret, a terminal view never waits for ever on a connection, and dialogs open where the keyboard is expected. No feature was added beyond what the fixes needed.
 
 ## Executive summary
 
-Delivered in v0.5.0:
-
-- **Foundation hardening.** The four suspected defects of v0.4.0 were confirmed by reading the code and fixed, each with a test that fails without its fix: a bounded, ordered overflow for essential events instead of a task each (F-01); a bound on distinct pending Git reads, in all and per place, with cancellation of reads nobody waits for (F-02); tabs that agree on which of them is in view before a desktop notification is shown (F-03); events and their notifications saved in one transaction (F-04).
-- **Integration API** `/api/integrations/v1`, version 1.0, described by `api/openapi.yaml` and checked against it in CI: projects, repositories, working trees and their Git status, sessions, runs, metrics, events by page and as a resumable server-sent event stream, notifications. Read only, except adapter events. Separate from the internal API; browser requests are refused.
-- **Integration tokens**: nine read scopes, deny by default, optionally limited to projects, a working tree, a session or a run; 256-bit secrets shown once and stored as SHA-256 digests; expiry and revocation take effect on the next request and end open streams.
-- **Adapter protocol 1.0** with credentials bound to one run, in memory; a closed vocabulary of events with no field for free text; duplicates and late events never change the state back.
-- **Adapters**, off by default: Claude Code (fully qualified with Claude Code 2.1.337 on Windows 11), Codex CLI and OpenCode (experimental). They change no file of the agent's configuration. An example adapter shows how to write one without changing Agent Bridge.
-- **Agent state** next to process state and terminal activity, with its source and freshness; four opt-in notification rules on agent events that never approve anything.
-- **Integration registry**, **portable profiles** (export without secrets, import unreviewed), **SDKs** for Rust and TypeScript attached to the release (not published on crates.io or npm), **command line** with `--json` and documented exit codes, **Settings → Integrations** and **Settings → API tokens**.
-- **Schema 5**, after a backup; a database written by v0.4.0 keeps every row.
-
-Qualification: 316, 308 and 306 Rust tests (Windows, Linux, macOS), 175 web unit tests, and 50 end-to-end tests in Chromium and Firefox on Windows, Linux and macOS (98 passed and 2 skipped per system: desktop notification permissions are tested in Chromium only), including the new views with an accessibility audit and from the keyboard alone. EXT-01 to EXT-35 each have an automated test except EXT-33, which is the real agent qualification. The runtime scenarios S-01 to S-13 passed on the five targets (40 of 40 results each), S-13 being terminals while integrations read, follow and report. The performance comparison with v0.4.0 ran five pairs per target; the only difference that meets the regression test is 1.6 MiB more memory on Linux x64 at idle, a fixed amount of executable pages (L-11). The release build was checked through the integration API on the five targets before publication, and each published archive after it.
-
-The qualification found and fixed, before release: the four defects above, a help text pointing at a missing command (F-05), a subscriber that stopped reading kept waiting after its token was revoked (F-07), a doubled word in the interface (F-08), and six races in tests (F-06, F-09, F-10, F-11, F-13, F-14). F-12, a dialog giving the focus to its Close button rather than to its first field, exists since v0.1.0 and is documented. F-15, a terminal view seen once still waiting to reconnect after a daemon restart, in Firefox on macOS in the CI run of `main` after tagging, comes from code unchanged since v0.4.0; its cause was not established and it is documented (L-13). Details are in the [audit](docs/v0.5.0-audit.md#summary-of-findings).
-
-**Verdict: GO WITH DOCUMENTED LIMITATIONS.** All 58 acceptance criteria pass, the 57 critical ones included; v0.5.0 is published and its files were checked after publication. The limitations that remain are documented below and in the audit.
+- **Fixed, each with a test that fails without the fix:** terminal connection attempts without deadlines (F-01, the v0.5.0 F-15); event streams that went on replaying, and handed over what they had queued, after their token was revoked (F-02); streams of an expired token that lasted up to a minute (F-03); a token limited to one run that still saw its session's later runs (F-06); dialogs that opened on their Close button (F-08); pages of the largest size that said no page followed (N-01); refusals answered with a reset connection (N-03).
+- **Found and fixed during qualification:** the new retention gap check could miss events removed between its two reads and skip them silently (N-05), seen once when HARD-14 failed on Linux ARM64 and reproduced by pausing between the reads; the range and the page are now read from one snapshot. The samples of the two-hour S-14 runs, which passed, showed the daemon working harder as its history grew: every session list read the runs of all deleted sessions (N-06, since v0.4.0, 55 ms per list at the history's limit) and the journal's range was read by scanning it (N-07). Both now go through indexes. An end-to-end test on macOS met `agent-bridge start` failing right after a crash while the crashed daemon was still exiting (N-08, since v0.1.0); the start now launches a daemon once the lock is free. The reload test in Firefox on macOS met a tab opened just before a reload missing after it: Firefox cancels a leaving page's save before the page hands its pending save over, and the page then had nothing to hand over (N-09, since v0.2.0); a save that did not reach the daemon is now handed over too. Investigating it showed a second defect: when the page's event connection came back, the workspace it read again replaced a change not yet saved, which the save then wrote back to the daemon (N-10, since v0.2.0); such a change, and a workspace newer than the one read, are now kept.
+- **Fixed by design change:** profile export holds no variable value, no argument and no program path unless the user picks them, whatever they look like (F-04); tokens limited to some resources page events by id and never see the journal's global sequence, through version 1.1 of the integration API (F-05); the rate limiter forgets a caller's bucket as soon as it is full again (F-07).
+- **Dependency:** serde_json 1.0.157 fixes RUSTSEC-2026-0649 and RUSTSEC-2026-0650, found by the dependency audit added to CI in this release (N-04).
+- **Established and documented, no product change:** the Codex and OpenCode adapters stay experimental after real runs (F-09, F-10); the Windows slowdown under Git reads is not a regression and follows Git process launches (F-11); the Linux x64 idle memory increase is executable pages (F-12); deleted data can stay in SQLite's free space (N-02).
+- **Qualification:** on the released product code `0563114`: CI [48080960620](https://github.com/OmegaMc1331/agent-bridge/actions/runs/48080960620), 24 of 24 jobs; runtime qualifications [48082503476](https://github.com/OmegaMc1331/agent-bridge/actions/runs/48082503476) and [48126956275](https://github.com/OmegaMc1331/agent-bridge/actions/runs/48126956275); S-14 in [48092000913](https://github.com/OmegaMc1331/agent-bridge/actions/runs/48092000913), on the five targets. HARD-01 to HARD-32 pass, except the native Codex and OpenCode runs (experimental, documented). S-14 passes for two hours on Windows, Linux x64 and macOS Apple silicon and 30 minutes on Linux ARM64 and macOS Intel. Every earlier suite passes, and no performance difference meets the regression test. CI passed again on the release commit `97f35cc`, and the release run published five archives and two SDK packages, verified on the published files.
+- **Verdict:** GO WITH DOCUMENTED LIMITATIONS; [v0.5.1 is published](https://github.com/OmegaMc1331/agent-bridge/releases/tag/v0.5.1).
 
 ## Baseline
 
 | Item | Value |
 |---|---|
-| Starting commit | `main` at `023c6a0` ("Add the v0.4.0 delivery report"), one documentation commit after `v0.4.0`; work branch `extensibility` from it |
-| v0.4.0 | annotated tag object `5d2e72f` of commit `b5f5cd3`, published on 2026-12-06 with five archives and `SHA256SUMS` |
-| Reference results | Read back from GitHub, not run again: Release [47695179471](https://github.com/OmegaMc1331/agent-bridge/actions/runs/47695179471) on `v0.4.0`, 19 / 19 jobs; CI [47692528457](https://github.com/OmegaMc1331/agent-bridge/actions/runs/47692528457) and [47698671001](https://github.com/OmegaMc1331/agent-bridge/actions/runs/47698671001) on `main`, 20 / 20; Runtime qualification [47683820282](https://github.com/OmegaMc1331/agent-bridge/actions/runs/47683820282), 32 / 32 |
-| Repository state | clean; branches `main`, `agent-supervision`, `git-integration`, `v0.2.2` and `release-v0.2.0` on GitHub, tags `v0.1.0` to `v0.4.0` |
-| Test counts at v0.4.0 | Rust 276 (Windows), 268 (Linux), 266 (macOS); web unit 162; end-to-end 48 × 2 browsers; SUP-01 to SUP-28, G-01 to G-22, Q-01 to Q-08, S-01 to S-12; schema 4; five targets |
-| Limitations inherited from v0.4.0 | L-01 to L-11 of the [v0.4.0 audit](docs/v0.4.0-audit.md#known-limitations), among them the unknown agent state (L-01), which an adapter now reports, and the Windows slowdown under continuous Git reads (L-06) |
+| Previous release | [Agent Bridge v0.5.0 — Extensibility](https://github.com/OmegaMc1331/agent-bridge/releases/tag/v0.5.0), release commit `4019758`, annotated tag object `272947f` |
+| `main` before this version | `2532089` (v0.5.0 plus its delivery report) |
+| Work branch | `hardening`, from `2532089` |
+| Starting findings | F-01 to F-12, each confirmed or ruled out before anything changed; N-01 to N-10 found on the way ([audit](docs/v0.5.1-audit.md)) |
+| Released product code | `0563114`, qualified; release commit `97f35cc`, the same product code with the S-14 harness corrections and the documentation |
+| Release | `v0.5.1`, annotated tag object `5ff067b` on `97f35cc`, published 2026-12-08 |
+| Schema | 5, unchanged |
 
-## Foundation hardening
+## Findings
 
-The four suspected defects of v0.4.0 were checked first, by reading the v0.4.0 code; none was reproduced on a running v0.4.0. All four were confirmed and fixed ([audit](docs/v0.5.0-audit.md#summary-of-findings)).
+How each was established: **reproduced** (a test made it happen on the v0.5.0 code), **confirmed by reading**, **measured**, **ruled out**, **documented**. Details in the [audit](docs/v0.5.1-audit.md#summary-of-findings).
 
-| Finding | Fix | Test that fails without it |
-|---|---|---|
-| F-01: each essential event beyond the full journal queue (4,096) spawned a task waiting up to 5 s, unbounded, possibly out of order | A bounded overflow of 1,024 essential events, kept in order and saved by the writer itself; beyond it, events are counted as lost and reported; the PTY never waits | `f01_essential_events_beyond_the_overflow_are_counted_not_queued_in_tasks` (EXT-13) |
-| F-02: reads in flight were not bounded, only cached results | At most 64 distinct pending reads in all and 16 per working tree or repository, then `429 git_reads_busy`; a read every client gave up is cancelled; single flight and fresh reads before mutations kept | `f02_distinct_pending_reads_are_bounded_per_place_and_in_all`, `f02_a_read_every_client_left_stops_and_frees_its_place` (EXT-12) |
-| F-03: the tab holding the desktop-notification lock decided from its own visibility | Tabs share which of them is in view (`BroadcastChannel`, heartbeat 5 s, expiry 12 s); a desktop notification only when no tab is in view | "tabs agree on where a notification appears" (EXT-14, Chromium), `presence.test.ts`, `desktop.test.ts` |
-| F-04: events, then each notification, in separate transactions | Events and the notifications they cause are saved together or not at all | `f04_events_and_their_notifications_are_saved_together_or_not_at_all` (EXT-35) |
+| Finding | Evidence | Severity | Root cause | Fix | Status |
+|---|---|---|---|---|---|
+| F-01 Terminal reconnection pending for ever | Reproduced: 7 of 9 new connection unit tests fail on v0.5.0 | High | An attempt had no deadline and no handler for a socket failing before it opened | Three stages with deadlines (5 s, 5 s, 10 s), one attempt at a time, abandoned attempts closed and ignored, bounded backoff | Fixed |
+| F-02 Revocation during replay | Reproduced: HARD-09, HARD-11 fail on v0.5.0 | High | The stream watched revocation only after the replay; queued events were sent after it | Revocation watched before the token is checked again; checks before queueing and before handing over; queue dropped at the end | Fixed |
+| F-03 Expired tokens keep streams | Reproduced: HARD-12, HARD-13 fail on v0.5.0 (up to 60 s, not indefinitely) | High | Expiry checked by a sweep once a minute; a stream waiting on a full queue looked at nothing else | Each stream of an expiring token wakes at its expiry, rereading the clock at least every second | Fixed |
+| F-04 Export redaction by heuristics | Confirmed by reading; reproduced by HARD-16 | High | Only values that looked secret were left out | Portable export by default (no value, argument or path); custom export of picked fields, previewed as the file | Fixed |
+| F-05 Global sequence to scoped tokens | Confirmed by reading; HARD-20 | Medium | Pages, streams and notifications carried global sequences and bounds | API 1.1: scoped tokens page by id, get no sequence, must ask for 1.1 | Fixed |
+| F-06 Run token sees later runs | Reproduced: HARD-23 fails without the fix | High | Session views were checked against the session, not the run | Session, metrics and later runs answer `404` once a later run exists | Fixed |
+| F-07 Rate buckets kept | Confirmed by reading; not a leak | Medium | Buckets forgotten only past 1,024 and idle 60 s | Forgotten when full again, swept every second; counts in status | Changed |
+| F-08 Dialog focus on Close | Reproduced: 7 of 8 new dialog tests fail on v0.5.0 | Low | The dialog focused its first focusable element | First field, Cancel for destructive confirmations, title for information | Fixed |
+| F-09 Codex never reported a real turn | Real run, Codex 0.174.0: usage limit refused the prompt | High | No completed turn, so no `notify` | None possible without spending | Documented, experimental |
+| F-10 OpenCode reports little | Real run, OpenCode 1.19.4: start, turn start, turn end | High | OpenCode 1.19.4 gives plugins no event at exit; packages installed by OpenCode | None in Agent Bridge | Documented, experimental |
+| F-11 Windows slowdown under Git | Measured: 2.99 (v0.5.1) vs 2.75 (v0.5.0) on the hosted runner, 2.88 vs 2.70 in twelve more pairs; affinity, worker and cached-read experiments | Medium | Follows Git process launches on Windows; the part of the launch was not identified | None: no cause to remove | Documented |
+| F-12 Linux x64 idle memory | Measured: anonymous memory 5.95 → 5.9 MiB, file pages 10.65 → 10.9 MiB | Low | Pages of the larger executable | None | Explained |
+| N-01 Full pages said no more | Found by S-14; two tests fail without the fix | Medium | Storage capped the extra row | Storage allows it | Fixed |
+| N-02 Bytes left in SQLite free space | Found in the adapter runs | Low | SQLite reuses free pages later | Documented; `secure_delete` would not cover the log and backups | Documented |
+| N-03 Refusals reset | Found by EXT-10; test fails without the fix | Low | Refused before reading the body | Body read (bounded) first | Fixed |
+| N-04 serde_json advisories | `cargo audit`, CI 47965194802 | Medium | serde_json 1.0.154 | 1.0.157; yanked pin-project-lite and sha2 replaced | Fixed |
+| N-05 Retention gap missed between two reads | HARD-14 failed once on Linux ARM64 (qualification 47984008786); reproduced by a 300 ms pause between the reads (jump from 3,000 to 28,003, no notice) | Medium | The oldest event kept and the next page were read in two queries | Both read in one read transaction; the same pause gives one `retention_gap` notice and no jump | Fixed |
+| N-06 Session lists slowed with the history | The samples of S-14, which passed: in the minutes that saturate the read limits, daemon processor use grew steadily over two hours and through both restarts (55% → 198% on Linux x64, 100% → 217% on Windows). Measured on a release build: a list took 0.62 ms with no old run, 3.85 ms with the 565 S-14 leaves, 55 ms with 10,000; v0.5.0 the same | Medium | The latest run of every session that ever ran was read, deleted sessions included, then filtered (since v0.4.0) | Only the runs of existing sessions are read, through the index of runs; a test fails without the fix | Fixed in `13cfe60` |
+| N-07 The journal's range was read by scanning it | Found with N-06: opening a stream 0.68 → 2.66 ms and an API 1.0 page 0.67 → 3.30 ms with 50,000 events; SQLite plans `MIN` and `MAX` in one statement as a scan | Low | One statement for both values; v0.5.1 also reads the range in every stream catch-up | A subquery for each value, no count; a test of the query plan fails without the fix | Fixed in `13cfe60` |
+| N-08 A start right after a crash could fail | The end-to-end test of a crashed daemon, once on macOS in Chromium (qualification 48049746119): "Agent Bridge stopped while it was starting". Reproduced on Windows by holding the instance lock for a second after the kill: 5 failures out of 5 | Low | The start waited for the process holding the lock to answer and gave up when it let go (since v0.1.0) | Once the lock is free a daemon is started; a CLI test fails without the fix; the reproduction starts one 5 times out of 5 | Fixed in `efd814c` |
+| N-09 A workspace change made just before leaving the page could be lost in Firefox | The reload test, once on macOS in Firefox (qualification 48053859438): a tab opened about 100 ms before five quick reloads was missing after them, and no save had reached the daemon. Reproduced on Windows in Firefox by reloading 330 ms after a change: the save cancelled (`NS_BINDING_ABORTED`) or never sent, 2 changes lost out of 12 | Low | Firefox cancels a leaving page's requests before `pagehide`; the failed save was ignored and nothing was left to hand over (since v0.2.0) | A save that did not reach the daemon is handed over when the page is left; a unit test fails without the fix; the reproduction lost nothing in 48 reloads in Firefox and 16 in Chromium | Fixed in `59a4399` |
+| N-10 A workspace change made just before the event connection dropped was undone | Found while investigating N-09. Reproduced in Chromium on Windows by dropping the page's event connection right after a session was opened in a new tab: the change lost on the page and on the daemon 8 times out of 8 | Low | When the connection came back the page read everything again and the workspace read replaced a change not yet saved; the save then wrote the former workspace back (since v0.2.0) | A change the daemon does not have yet, and a workspace newer than the one read, are kept; a unit test and a new end-to-end test fail without the fix in both browsers; nothing lost in 20 rounds per browser | Fixed in `0563114` |
 
-The guarantees that remain are written in the audit: at most one desktop notification per notification in one browser profile and none while a tab is in view, with no exactly-once claim while tabs open and close; an event that is saved has its notifications saved with it.
+## Terminal recovery
 
-## Public API
+A terminal view connects in three stages, each with a deadline: opening (5 s), attaching (5 s, until the daemon accepts the token and registers the client) and synchronizing (10 s, until the first snapshot is written). An attempt that misses a deadline, fails or closes is abandoned: its socket is closed, its timers cancelled, and anything it does later is ignored, so it can neither change the terminal nor keep control. One attempt runs at a time; retries wait 0.25 s, doubling up to 5 s, and the view tries at once when the page reaches the daemon again. A session that ended or was interrupted while the view was away is shown as it is and never relaunched; its history is kept. See [terminal recovery](docs/terminal-recovery.md).
 
-`/api/integrations/v1` ([integration-api.md](docs/integration-api.md), [`api/openapi.yaml`](api/openapi.yaml)):
+Tests: nine unit tests of the connection (seven fail with the v0.5.0 code) and four end-to-end tests in Chromium and Firefox on Windows, Linux x64 and macOS Apple silicon, including a hundred dropped connections that each come back one at a time with input delivered once, and a daemon restart during an attempt (HARD-01 to HARD-07).
 
-- `GET /info` (product, API and adapter protocol versions, the caller) and `GET /capabilities` (routes and scopes the caller may use);
-- projects, repositories, working trees and `GET /worktrees/{id}/status` (branch, upstream, ahead and behind, counts of changed, staged, unstaged, untracked and conflicted files, read through the shared, limited Git reads at background priority);
-- sessions with process state, terminal activity and agent state, their runs (`/executions`) and CPU and memory samples (`/metrics`);
-- events by page (`after`, `before`, filters by resource, category, severity, kind, time and text) and as a stream (`/events/stream`), and notifications;
-- `POST /agent-events`, the only write, with an adapter credential only.
+## SSE security
 
-Nothing runs a command, writes to a terminal, changes permissions, deletes a file, runs Git operations or returns credentials, environment variables, raw terminal content, conversations or full diffs. Versions: `product_version` 0.5.0, `api_version` 1.0, `adapter_protocol_version` 1.0; additive changes keep 1.x, anything else becomes `/api/integrations/v2` ([Versions](docs/integration-api.md#versions)). The internal API the interface uses is unchanged.
+A stream subscribes to its token's revocation before it checks the token again, checks it before each event it queues and before each event it hands over, during a replay too and while the client is not reading, and drops what is queued when it ends. A revoked token's streams end at once with `token_revoked`; an expiring token's streams wake at the expiry time and end within about a second with `token_expired`, quiet or busy; a client that does not read for 60 seconds gets `too_slow`. A replay that cannot read the journal ends with `resync_required` (`read_failed`) instead of claiming success, and events deleted by retention during a replay are reported (`retention_gap`): the oldest event kept and each page are read from one snapshot, so a deletion between the two cannot go unnoticed (N-05). Delivery is at least once; what was handed to the connection before the end may still reach the client, and nothing already sent is recalled. See [event stream security](docs/event-stream-security.md). Tests: HARD-08 to HARD-15.
 
-Limits ([integration-api.md](docs/integration-api.md#limits)): 50 reads a second per caller with bursts of 100; 20 adapter events a second per run; 8 requests at once per caller and 64 in all; 10 subscriptions per token and 100 in all; 4 KiB per read request and 64 KiB per adapter event; pages of 100 events (at most 500); 30 seconds per request; 200 tokens. Every limit answers `429` or `413` at once with `Retry-After`.
+## Resource isolation
 
-## Authentication and permissions
+Every route was already tried against every scope and resource limit in v0.5.0 (EXT-05 to EXT-07). v0.5.1 adds projects that share one repository, where each project's token sees its project's working trees, sessions, events and notifications only (HARD-22), and a token limited to one run, which loses the session, its metrics and later runs once the session starts another run, while its own run's events stay readable (HARD-23). Scoped tokens get no global sequence, bound or count, and a cursor is an event id checked against the token on every use: malformed, altered, foreign and removed cursors are refused with `invalid_cursor` or `cursor_unknown` and never widen access (HARD-20, HARD-21). What remains observable (timing of a token's own events) is in [event stream security](docs/event-stream-security.md#what-remains-observable).
 
-- **Tokens** ([api-authentication.md](docs/api-authentication.md)): `abt_<public id>_<secret>`, 64 bits of identifier and 256 bits of secret from the operating system's generator (`getrandom`); only a SHA-256 digest is stored and compared in constant time; the secret is shown once, never listed or logged; `Authorization: Bearer` only, never in a URL. Name, scopes, resources, creation, optional expiry (up to a year), last use, state.
-- **Scopes** ([api-permissions.md](docs/api-permissions.md)), deny by default: `projects:read`, `repositories:read`, `worktrees:read`, `git:status:read`, `sessions:read`, `executions:read`, `metrics:read`, `events:read`, `notifications:read`; `agent-events:write` exists only in adapter credentials. No administrator scope.
-- **Resources**: all projects, some projects, a working tree, a session or a run. They narrow details (`404` exactly like a missing resource), lists, counts, filters, events and notifications, on pages and streams.
-- **What a token cannot do**: create or change tokens, read the owner token, change settings, turn adapters on, register integrations or change profiles. Those stay on the internal API, with the owner's credentials (the interface and the command line).
-- **Requests from browsers** (`Origin` or any `Sec-Fetch-*` header) are refused before the token is read, and browser sessions cannot use the integration API; `Host`, loopback, CSP and the absence of CORS headers are unchanged ([integration-security.md](docs/integration-security.md)).
+## Profile privacy
 
-## Event subscriptions
+The default export is portable: variable names without values, no arguments, the program by its file name. A custom export holds exactly the fields the user picks (arguments, values, the full program path, the adapter), none preselected, and the dialog and `agent-bridge profiles export --custom` show the file exactly as it will be written before writing it (HARD-16 to HARD-18). An imported profile never runs, installs or downloads anything; it stays unreviewed until reviewed, the review covers the version shown (`updated_at`), and changing what it runs needs a new review (HARD-19). Synthetic secrets of every form the brief lists (short, with spaces, multiline, in URLs, bare arguments, unrecognisable names, personal paths) are absent from the default export. See [profile format](docs/profile-format.md).
 
-Server-sent events, one transport. `event: ready`, then `supervision_event` messages with `id` = sequence, resumable with `Last-Event-ID` or `after=`: missed events come from the journal in SQLite, then live ones. `resync_required` (`cursor_expired`, `cursor_ahead`) when the cursor is gone or ahead; `token_revoked` when the token is revoked or expires, ending the stream; `shutdown` when Agent Bridge stops; a heartbeat every 15 seconds. Filters as for pages, and only events the token may see. Delivery is at least once and in order, documented with how to skip duplicates. A client that stops reading has a 64-event buffer; the daemon waits for room at most 60 seconds, checking every second whether the token is still valid (F-07), and catches up a late client from the database instead of memory. Neither the journal nor the terminals wait for a client (EXT-10, S-13).
+## API and SDK compatibility
 
-## SDKs
+Version 1.1 of the integration API is asked for with `Agent-Bridge-API-Version: 1.1`; version 1.0 is unchanged for tokens with all projects. Tokens limited to some resources must use 1.1 for events, notifications and streams; a 1.0 request from one gets `400 api_version_required` naming the header. The OpenAPI document, both SDKs, the command line and the docs describe 1.1. The published v0.5.0 SDK packages were run against the candidate: they keep working with a token for all projects and get the clear refusal with a scoped token; the v0.5.1 packages run from projects of their own on three systems (HARD-31). See [integration API](docs/integration-api.md#version-11).
 
-| | Rust | TypeScript |
-|---|---|---|
-| Package | `agent-bridge-sdk` 0.5.0, `agent-bridge-sdk-0.5.0.crate` | `@agent-bridge/sdk` 0.5.0, `agent-bridge-sdk-0.5.0.tgz` |
-| Runtime | blocking, `ureq`; no async runtime needed | the platform's `fetch`, no dependency; Node.js 20.3 or later |
-| Covers | discovery, capabilities, every read, pages of events, a stream with explicit resumption, adapter events, typed errors, timeouts, loopback addresses only, a token that never appears in debug output | the same, with `AbortSignal`, input validation, no `localStorage`, not meant for web pages |
-| Tests | 6 (one against a real daemon) | `npm test` in `sdk/typescript`, unit and against a real daemon |
-| Docs | [sdk-rust.md](docs/sdk-rust.md) | [sdk-typescript.md](docs/sdk-typescript.md) |
+## Native adapters
 
-Both are packaged as a release ships them and used from projects of their own outside the repository (`examples/sdk-consumers/check.mjs`, EXT-15 and EXT-16) in CI on Windows, Linux and macOS, and after publication with the files attached to the release against the published Linux binary (release run [47871468143](https://github.com/OmegaMc1331/agent-bridge/actions/runs/47871468143), job “Use the published SDK packages”). They are not published on crates.io or npm, and the documentation says so; installing Agent Bridge needs neither Rust nor Node.js.
+| Agent | Version | Platform | Native events observed | Qualification | Status |
+|---|---|---|---|---|---|
+| Claude Code | 2.1.339 (2.1.337 in v0.5.0) | Windows 11 | connected, turn started, completed, approval requested and resolved, disconnected | Real interaction again with v0.5.1; attribution to the right run, turning off while running, privacy, configuration unchanged (HARD-29) | Stable |
+| Codex CLI | 0.174.0 | Windows 11 | none: the account's usage limit refused the prompt, so no turn completed | Launched with the adapter's `notify`; configuration unchanged; no credit spent (HARD-27) | Experimental |
+| OpenCode | 1.19.4 | Windows 11 | connected, turn started, turn completed (an interrupted turn reported as completed) | No model answered (free limits); nothing at exit, which OpenCode 1.19.4 does not tell plugins; configuration unchanged (HARD-28) | Experimental |
 
-## CLI
+The prompts were the shortest that could cause an event; no transcript was kept and no model was paid for. OpenCode appended the two prompts of its first session to its own prompt history and rewrote its `model.json`, as it does for any use. See [agent integrations](docs/agent-integrations.md).
 
-`agent-bridge projects list`, `worktrees list|status`, `sessions list|show`, `events list|watch`, `notifications list`, `token create|list|revoke|scopes`, `integrations list|inspect|enable|disable|add|remove`, `profiles export|import`, and the `adapter` commands the built-in adapters run. Each has `--json`; exit codes 0 done, 1 error, 2 usage, 3 Agent Bridge not running, 4 not found, 5 refused or not confirmed; sensitive operations ask for `--yes`; secrets are never taken as arguments ([command line](docs/integration-api.md#command-line)). Administrative commands use the local owner credentials from the data folder, not an integration token. Tested by `integration_commands_read_manage_and_report_through_the_command_line` (EXT-17) and on the release build of each target by `scripts/published-check.mjs`.
+## Accessibility
 
-## Adapter protocol
+Dialogs open on their first field, a destructive confirmation on Cancel, an information dialog on its title; `Tab` and `Shift+Tab` stay inside, `Escape` closes, and focus returns to what opened the dialog, also for a dialog opened from another (HARD-26). The end-to-end accessibility audit (axe) of the integration views passes in Chromium and Firefox. No conformance level is claimed.
 
-Version 1.0 ([adapter-protocol.md](docs/adapter-protocol.md), [developing-an-adapter.md](docs/developing-an-adapter.md)). An event has `protocol_version`, `event_id`, `source` (the adapter), `session_id`, `execution_id`, `event_type`, `occurred_at`, an optional `sequence` and an optional `payload` holding only a `detail` from a closed list per type (and a `state` for `agent_state_changed`); unknown fields and free text are refused; 64 KiB at most. Types: `agent_connected`, `agent_disconnected`, `turn_started`, `turn_completed`, `turn_failed`, `turn_interrupted`, `input_requested`, `input_received`, `approval_requested`, `approval_resolved`, `agent_state_changed`. Adapters declare the types they send. Agent states: unknown, turn running, waiting for input, waiting for approval, turn completed, turn failed, interrupted, each with its adapter, run, received and reported times and freshness (stale after 15 minutes); the process state and terminal activity stay separate and are never inferred from terminal text.
+## Security audit
 
-- **Credentials**: one per run, created at launch, given to the agent in its environment, held in memory, bound on the server to the adapter, session and run; they end with the run, with the adapter being turned off and with the daemon. Anything else is `403 binding_mismatch` or `401 credential_expired` (EXT-18 to EXT-20).
-- **Order**: Agent Bridge's own order of receipt; duplicates by event id answer `duplicate`, older sequences `stale`, and neither changes the state; the adapter's clock is shown, never trusted (EXT-21, EXT-22). A new run, a turned-off adapter or an ended run starts or returns to unknown (EXT-23).
-- **Privacy**: there is no field for prompts, tool arguments or messages; the built-in adapters keep only the kind of a hook before sending; the daemon stores the type, detail, adapter, session, run and times only (EXT-24).
-- **Failure**: hooks and notify commands give up after about two seconds, print nothing and exit 0 whatever Agent Bridge does (EXT-25); an event that cannot be sent is lost, as documented.
-- `turn_completed` does not mean the task is done, and `approval_requested` never lets Agent Bridge approve: approval happens in the agent's own terminal.
+Modified components were reviewed against §24 of the brief; every point below is backed by a test or a reading of the code named in the [audit](docs/v0.5.1-audit.md) and [security](docs/security.md#hardening-v051).
 
-An example adapter with a deterministic synthetic agent (`examples/custom-adapter`) registers from its manifest and reports through the protocol with no daemon change (EXT-28), in CI on Windows, Linux and macOS, on the release build of the five targets, and after publication on each archive.
+| Area | Result |
+|---|---|
+| HTTP and WebSocket authentication, owner vs integration API | Unchanged in v0.5.1; covered by EXT-01 and the existing security checks |
+| Revocation and expiry | Fixed (F-02, F-03); HARD-08 to HARD-13 |
+| Replay integrity | Events removed during a replay always reported (F-02's work, N-05 found and fixed during qualification); HARD-14, HARD-15 |
+| Permissions, scopes, resource isolation | Fixed (F-05, F-06); HARD-20 to HARD-23, EXT-05 to EXT-07 |
+| Input validation and cursors | Malformed and altered cursors and filters refused; HARD-21 |
+| Host, Origin, DNS rebinding, CORS, CSP | Unchanged; EXT-01 and the security checks pass; no CORS header is ever sent |
+| Secret storage | Unchanged: token secrets as SHA-256 digests, credentials in memory |
+| Logs, events, notifications, exports | Synthetic secrets absent (EXT-24, HARD-16); deleted data can remain in SQLite free space (N-02, documented) |
+| Rust dependencies | `cargo audit` 0.23.0 in CI 48080960620 on the released code, RustSec database of 2026-12-08 (1,629 advisories), 259 crates: no vulnerability after serde_json 1.0.157 (N-04). One warning: unsafe-libyaml unmaintained (RUSTSEC-2024-0449), through serde_yaml in the daemon's tests only, not shipped |
+| JavaScript dependencies | `npm audit` (Node.js 24.22.3) in the same run: 0 vulnerabilities in the web interface and the TypeScript SDK |
+| GitHub Actions | Read-only token by default; write and attestation permissions only in the release's publish job; no `pull_request_target`; no secret other than the job's own token. Residual, unchanged from earlier versions: actions pinned by version tag rather than commit, and one dispatch input of the qualification expanded in a shell line, which only people with write access can dispatch |
 
-## Agent integrations
+No applicable critical vulnerability remains. Whether a request to Agent Bridge could reach the serde_json flaws was not examined; the update removes the question.
 
-| Agent | Versions | Capabilities | Native qualification | Status |
+## Hardening qualification
+
+Each scenario is written out in [the qualification record](docs/v0.5.1-qualification.md#hard-scenarios) with its preconditions, fixture, actions, expected and actual results, status, evidence, tested commits and platforms. "With v0.5.0" says what the test does against the v0.5.0 code where that was run. The Rust daemon tests run in CI on Linux x64, Windows and macOS Apple silicon and in the runtime qualification on the five targets; the web unit tests in CI on Linux; the end-to-end suite in CI on Windows, Linux x64 and macOS Apple silicon, in Chromium and Firefox. On the released product code `0563114`: CI [48080960620](https://github.com/OmegaMc1331/agent-bridge/actions/runs/48080960620) and runtime qualifications [48082503476](https://github.com/OmegaMc1331/agent-bridge/actions/runs/48082503476), [48126956275](https://github.com/OmegaMc1331/agent-bridge/actions/runs/48126956275) (macOS Apple silicon) and [48092000913](https://github.com/OmegaMc1331/agent-bridge/actions/runs/48092000913) (S-14).
+
+| Scenario | Status | With v0.5.0 | Where | Main evidence |
 |---|---|---|---|---|
-| Claude Code | 2.1.337 (Windows 11) | Connected, disconnected, turn started, completed, failed, input requested, approval requested, approval resolved | Real interaction: two prompts, one approval, exit, then one more prompt with an approval on the release candidate; every event seen except `turn_failed` and `input_requested`, which no prompt caused, each attributed to the right run; no prompt, tool or credential in events, notifications, runs or logs | **Stable** |
-| Codex CLI | 0.174.0 (Windows 11) | Turn completed | Launch settings and the conflict check with a real configuration; no turn reported by a real Codex | Experimental |
-| OpenCode | 1.19.4 (Windows 11) | Connected, disconnected, turn started, completed, failed, input requested, approval requested, approval resolved (declared) | Started and stopped only: the start was reported, the stop was not | Experimental |
-| Gemini CLI | none | none | Not installed on the qualification machine | Not shipped |
+| HARD-01 WebSocket connection never opens | PASS | Fails (waits for ever) | Unit; end-to-end on 3 systems, 2 browsers | `connection.test.ts`, `terminal-recovery.spec.ts` |
+| HARD-02 WebSocket authentication never completes | PASS | Fails | As HARD-01 | The same |
+| HARD-03 Initial terminal synchronization stalls | PASS | Fails | As HARD-01 | The same |
+| HARD-04 Daemon restart during connection attempt | PASS | Not run | As HARD-01 | "a daemon restart during an attempt ends in the interrupted session, never relaunched" |
+| HARD-05 Late callback from an obsolete connection | PASS | Fails | Unit (Linux) | `connection.test.ts` |
+| HARD-06 Repeated reconnections with bounded resources | PASS | Not run | As HARD-01 | A hundred dropped connections, one client at the end |
+| HARD-07 Interrupted session state reconciliation | PASS | Not run | As HARD-01 | `terminal-recovery.spec.ts`, `reconnect.spec.ts` |
+| HARD-08 SSE revocation before historical replay | PASS | Passes (guard) | Daemon, 5 targets | `hard08_…` |
+| HARD-09 SSE revocation during historical replay | PASS | Fails (whole replay sent) | Daemon, 5 targets | `hard09_revoking_a_token_during_replay_stops_the_replay` |
+| HARD-10 SSE revocation between replay and live delivery | PASS | Passes | Daemon, 5 targets | `hard10_…` |
+| HARD-11 SSE revocation while the consumer is stalled | PASS | Fails (slot kept up to 60 s) | Daemon, 5 targets | `hard11_…` |
+| HARD-12 Silent SSE subscription expiration | PASS | Fails (up to 60 s) | Daemon, 5 targets | `hard12_…` |
+| HARD-13 SSE expiration during continuous delivery | PASS | Fails | Daemon, 5 targets | `hard13_…` |
+| HARD-14 Retention gap during historical replay | PASS | Fails (gap not reported) | Daemon, 5 targets | `hard14_…`; failed once on `58c6edb` on Linux ARM64, which found N-05, fixed in `60964b9` |
+| HARD-15 SSE recovery after database read failure | PASS | Fails (stream never ends) | Daemon, 5 targets | `hard15_…` |
+| HARD-16 Default profile export with arbitrary synthetic secrets | PASS | Fails (values exported) | Daemon, 5 targets; published archives | `hard16_…`; `scripts/published-check.mjs` |
+| HARD-17 Explicit selection of portable profile fields | PASS | New | Daemon, 5 targets; web unit | `hard17_…`, `integrations.test.tsx` |
+| HARD-18 Export preview matches the final file | PASS | New | Daemon, 5 targets | `hard18_the_preview_is_the_file_in_both_modes` |
+| HARD-19 Imported profile review and execution safeguards | PASS | Not run | Daemon, 5 targets | `hard19_an_imported_profile_runs_only_as_reviewed` |
+| HARD-20 Scoped event pagination without global metadata leakage | PASS | Fails (global sequence and `latest`) | Daemon, 5 targets; published archives | `hard20_…` |
+| HARD-21 Invalid, altered and mismatched cursors | PASS | New | Daemon, 5 targets | `hard21_cursors_a_token_cannot_use_are_refused` |
+| HARD-22 Cross-project and shared-repository isolation | PASS | Not run | Daemon, 5 targets | `hard22_projects_that_share_a_repository_stay_apart` |
+| HARD-23 Execution-scoped access across session restarts | PASS | Fails (later run shown) | Daemon, 5 targets; published Windows binary | `hard23_…`; check after publication |
+| HARD-24 Prolonged API saturation and resource recovery | PASS | — | S-14, 5 targets | 18,245 to 111,228 requests refused with `429` per run; nothing held after the idle period |
+| HARD-25 Repeated token creation, expiry and revocation | PASS | — | S-14, 5 targets; local | 1,465 to 5,993 revocations per run, 16 expiries; 1,000 tokens locally: private memory 8.9 → 8.7 MiB |
+| HARD-26 Dialog focus and keyboard-only interaction | PASS | Fails (7 of 8 tests) | Web unit (Linux) | Dialog tests; axe in end-to-end |
+| HARD-27 Native Codex adapter qualification | NOT TESTED beyond launch | — | Windows 11, Codex 0.174.0 | Usage limit refused the prompt; no event; configuration unchanged. Experimental |
+| HARD-28 Native OpenCode adapter qualification | PARTIAL | — | Windows 11, OpenCode 1.19.4 | Connected, turn started and completed; no answer, no event at exit. Experimental |
+| HARD-29 Claude Code adapter regression | PASS | — | Windows 11, Claude Code 2.1.339 | All eight events on one run; turning off removed the settings |
+| HARD-30 Upgrade from the published v0.5.0 binary | PASS | — | 5 targets | Installer tests from the published v0.5.0 and v0.4.0; after publication, the public command from v0.5.0 to 0.5.1 |
+| HARD-31 SDK compatibility and contract validation | PASS | — | CI on 3 systems; local Windows | v0.5.0 packages against v0.5.1; v0.5.1 packages in projects of their own; OpenAPI contract |
+| HARD-32 Terminal fidelity under integration and reconnection stress | PASS | — | 5 targets | 100,000 lines with 2 to 5 reconnections; screen and history match the reference emulator |
 
-Claude Code ([agent-integrations.md](docs/agent-integrations.md#claude-code)): sessions get `--settings <data>/adapters/claude-code/settings.json`, whose hooks run `agent-bridge adapter hook claude-code`; Claude Code merges them with your own for that session only, and `~/.claude/settings.json`, project settings and your hooks are not changed. The qualification used the user's signed-in Claude Code with a few very short synthetic prompts in a throwaway repository, as the user allowed: trust prompt, `agent_connected`; "Reply with just the word OK." gave `turn_started` then `turn_completed`; a file creation in manual permission mode gave `approval_requested`, shown as "Waiting for approval" with no way to approve from Agent Bridge, then `approval_resolved` and `turn_completed` once answered in the terminal; `/exit` gave `agent_disconnected` and the state returned to unknown; turning the adapter off while Claude Code ran removed its settings file, made the state unknown at once, and Claude Code went on. The same was checked again with the Windows build CI made of the release candidate `fbddd76`. The journal, notifications, runs, integrations and logs held no prompt; the session's stored screen holds what the terminal showed, as for every session since v0.2.0, until the session is deleted.
+HARD-27 to HARD-29 ran on a candidate build after `f7f96c0`. The product changes since then change how event pages, the event range and session runs are read, the CLI's start and the web interface's workspace saving; none touches the adapters, their hooks, routes or credentials, whose tests with the test fixture passed on the released code, and the example adapter ran through the adapter protocol against every published archive.
 
-Codex: sessions get `-c notify=[…, "adapter", "notify", "codex"]`; the qualification machine's `config.toml` sets its own `notify`, so Agent Bridge showed the conflict and refused to turn the adapter on, changing nothing; no Codex prompt was sent through the adapter. OpenCode: sessions get `OPENCODE_CONFIG_DIR` with one plugin file; only start and stop were tried, as the user asked; the start was reported, Ctrl+C sent no `agent_disconnected`, and OpenCode installed about 62 MB of packages in that folder at the first start (L-03).
+## Prolonged qualification
 
-## Integration registry
+S-14 runs the whole load at once: ten agents typing and echoing, sessions created, restarted and deleted every few seconds, subscriptions resuming, the read limits saturated in bursts, a token created, streamed, revoked and deleted every second, tokens expiring, Git reads, two daemon restarts (a stop, then a kill), then an idle period and the checks. It ran for two hours on Windows, Linux x64 and macOS Apple silicon and 30 minutes on Linux ARM64 and macOS Intel, and passed on the five targets on `b8ba314`, whose product code is `0563114`, the released one ([48092000913](https://github.com/OmegaMc1331/agent-bridge/actions/runs/48092000913)). The description of the scenario and its pass conditions is in [runtime qualification](docs/runtime-qualification.md#s-14-prolonged-runtime-and-integration-recovery).
 
-**Settings → Integrations** and `agent-bridge integrations`: built-in adapters, adapters and integrations registered from a manifest, with id, name, version, type, agent, capabilities, compatibility, status (available, enabled, disabled, incompatible, experimental, error), dates, requested and granted permissions. A manifest (`manifest_version` 1) describes and cannot run a program, install, download, change a configuration, grant itself permissions or call itself trusted; invalid and hostile manifests are refused with `422` and nothing runs (EXT-29). No marketplace, download, dynamic library, plugin runtime or WebAssembly. Turning an adapter on shows what changes first, in the interface and with `integrations inspect` (EXT-26).
+| S-14 | Windows | Linux x64 | Linux ARM64 | macOS Apple silicon | macOS Intel |
+|---|---|---|---|---|---|
+| Duration (minutes) | 120 | 120 | 30 | 120 | 30 |
+| Result | pass | pass | pass | pass | pass |
+| Keystrokes echoed | 283,872 | 287,270 | 71,620 | 282,867 | 70,534 |
+| Echo p99 / slowest (ms) | 19.2 / 174.1 | 3.5 / 31.7 | 1 / 10 | 12.1 / 95.8 | 62.4 / 257 |
+| Events delivered to subscriptions | 1,466,132 | 1,487,013 | 384,066 | 1,467,566 | 374,697 |
+| Events the resuming clients missed | 0 of 15,808, 0 of 15,808 | 0 of 16,032, 0 of 16,032 | 0 of 4,065, 0 of 4,065 | 0 of 15,823, 0 of 15,823 | 0 of 3,965, 0 of 3,965 |
+| Reads answered / refused (429) | 2,012,509 / 97,869 | 2,043,780 / 111,228 | 509,924 / 28,373 | 2,012,607 / 102,378 | 486,709 / 18,245 |
+| Tokens revoked with a stream open | 5,890 | 5,993 | 1,500 | 5,915 | 1,465 |
+| Revocation told, p99 / slowest (ms) | 25.2 / 822.6 | 5.3 / 33 | 1.9 / 6.9 | 21.3 / 105 | 123.1 / 368.6 |
+| Revocations cut by a restart | 1 | 0 | 1 | 0 | 0 |
+| Expiry told, slowest (ms) | 31 (16 tokens) | 5 (16 tokens) | 2 (16 tokens) | 11 (16 tokens) | 20 (16 tokens) |
+| Sessions created and deleted / runs ended | 553 / 119 | 554 / 119 | 138 / 29 | 552 / 119 | 138 / 29 |
+| Restarts: stop, kill (daemon down, ms) | stop 1289, kill 671 | stop 334, kill 198 | stop 272, kill 162 | stop 562, kill 363 | stop 656, kill 413 |
+| Relaunched by the daemon | 0 | 0 | 0 | 0 | 0 |
+| Memory: baseline, peak, after idle (MiB) | 25.8, 59.1, 49.0 | 22.0, 73.8, 73.8 | 20.9, 70.6, 70.6 | 20.4, 83.6, 83.6 | 17.7, 70.1, 62.8 |
+| Second half over first, per life (MiB) | +0.4 (≤ 7.3), +0.2 (≤ 4.9), +0.5 (≤ 4.8) | +3.5 (≤ 10.9), +4.4 (≤ 8.5), +0.8 (≤ 8.1) | +2.3 (≤ 10.2), +2.3 (≤ 6.6), +3.5 (≤ 6.8) | +3.0 (≤ 10.1), +1.8 (≤ 10.0), +0.7 (≤ 10.1) | +0.8 (≤ 12.2), +2.5 (≤ 8.7), +5.0 (≤ 8.2) |
+| Handles: baseline, after idle | 283, 252 | 80, 81 | 80, 81 | 82, 83 | 81, 82 |
+| Held after idle | rateBuckets 1, adapterCredentials 1 | the same | the same | the same | the same |
+| Tokens left / kept | 31 / 31 | 31 / 31 | 31 / 31 | 31 / 31 | 31 / 31 |
+| Processes left | none | none | none | none | none |
 
-## Portable profiles
-
-`format_version` 1 ([profile-format.md](docs/profile-format.md)): name, program, arguments, environment, adapter. Export leaves out variables and arguments that look secret or personal (names containing `KEY`, `TOKEN`, `SECRET`, `PASSWORD` and the like, values that look like keys, secret options, paths in the user folder), says what it left out and shows the file before it is saved (EXT-30). Import shows what the profile runs and creates it **not reviewed**: it cannot start a session until a person reviews it; nothing runs on import, and no script comes with a profile (EXT-31).
-
-## Migration
-
-Schema 5 at the first start, after a copy `agent-bridge.db.schema-4.<time>.backup` made with `VACUUM INTO`; one transaction adds `integration_tokens`, `integrations` and two columns of `agent_profiles` (`adapter`, `verified`); existing profiles are marked reviewed with no adapter; four agent notification rules are created off ([migration-v0.5.0.md](docs/migration-v0.5.0.md)). Adapter credentials and receipts live in memory. Tested by EXT-32 on a database written by the published v0.4.0 binary (every row of every v0.4.0 table kept, the backup identical to the original), by the installer tests updating from the published v0.4.0 and v0.3.0 on the five targets, and by `scripts/published-check.mjs` on the release build of each target and on each published archive. v0.4.0 refuses a schema 5 database without touching it; going back is restoring the backup.
-
-## Frontend
-
-- **Settings → Integrations**: the registry, details with capabilities, tested versions and what changes, **Turn on…** with a confirmation that lists the files written, the option added, the variables given and that the agent's own files are not changed, **Turn off**, registering a manifest.
-- **Settings → API tokens**: name, scopes with what each allows, projects, lifetime; the secret shown once with a copy button; list with scopes, reach, creation, expiry, last use and state; revocation with confirmation.
-- **Settings → Agents**: an adapter per profile; **Export** with a preview and what was left out; **Import** with a preview; **Review** for unreviewed profiles.
-- **Supervision**: an *Agent state* column and the same in session details, labelled with the adapter and how long ago, *unknown* or *stale* when it is; no approve button anywhere. **Settings → Supervision**: four agent notification rules, off by default.
-- Tests: 9 Vitest tests of the new settings views, the supervision view's agent state in `views.test.tsx`, and the end-to-end test "integrations, tokens, reported agent state and portable profiles from the interface" in Chromium and Firefox on three systems, with axe (WCAG 2.1 A and AA) on each new view and dialog, then the same views from the keyboard alone (palette, `Tab`, `Enter`, `Space`, `Escape`).
-- Screenshots taken from the release candidate with synthetic data: [integrations](docs/images/integrations.png), [turning an adapter on](docs/images/integration-enable.png), [enabled](docs/images/integration-enabled.png), [reported agent state](docs/images/agent-state.png), [token creation](docs/images/token-create.png), [tokens](docs/images/tokens.png), [profile export](docs/images/profile-export.png), [profile import](docs/images/profile-import.png).
-
-## Security qualification
-
-Every check runs against the real daemon over TCP, with no mock ([integration-security.md](docs/integration-security.md)):
-
-| Case | Result | Test |
-|---|---|---|
-| No token, forged or tampered token, browser session, foreign `Host` (DNS rebinding), foreign `Origin`, `Sec-Fetch-*` | `401` or `403`, before the token is used | EXT-01; v0.2.0 security suite |
-| Expired, revoked token; revocation during a stream | `401 token_expired` / `token_revoked`; stream ended with `token_revoked` | EXT-02 to EXT-04; release build check |
-| Missing scope on every route; wrong scope | `403 insufficient_scope` | EXT-05 |
-| Token of one project: other project, session, working tree; lists, counts, filters, events, notifications, stream | `404` as for a missing resource; left out | EXT-06, EXT-07 |
-| Escalation: token management, settings, adapters, profiles, `agent-events:write` in a token | refused | EXT-01, EXT-02, EXT-05 |
-| Arbitrary fields, source spoofing, other session or run, replay, event from an ended run | `400`, `403 binding_mismatch`, `duplicate`, `401 credential_expired` | EXT-18 to EXT-22 |
-| Saturation, oversized requests | `429` / `413` at once; terminals unaffected | EXT-11, S-13 |
-| Synthetic secrets through every hook | in no file, database or log | EXT-24 |
-| Hostile manifest, hostile profile import | refused or unreviewed; nothing runs | EXT-29, EXT-31 |
-| Secrets in an exported profile | left out | EXT-30 |
-
-The security tests of earlier versions (loopback, `Host`, `Origin`, CORS, path traversal, launch codes, CSP, nothing typed or secret in logs) pass unchanged.
-
-## Integration qualification (EXT-01..35)
-
-| Scenario | Test | Result |
-|---|---|---|
-| EXT-01 API discovery | `ext01_the_integration_api_is_discoverable_and_refuses_browsers_and_foreign_credentials` | Pass |
-| EXT-02 Token creation | `ext02_tokens_are_shown_once_stored_as_digests_and_revocable`, `ext02_an_expired_token_is_refused_and_shown_as_expired` | Pass |
-| EXT-03 Token revocation | `ext02_tokens_are_shown_once_…`; release build check | Pass |
-| EXT-04 Active stream revocation | `ext08_…`, `ext10_…`; release build check | Pass |
-| EXT-05 Scope isolation | `ext05_every_route_refuses_a_token_without_its_scope` | Pass |
-| EXT-06 Resource isolation | `ext06_a_token_reaches_only_its_projects_and_sessions` | Pass |
-| EXT-07 Event filtering | `ext06_…` | Pass |
-| EXT-08 Replay from cursor, deduplication | `ext08_the_event_stream_resumes_resyncs_and_ends_on_revocation` | Pass |
-| EXT-09 Retention gap | `ext08_…` | Pass |
-| EXT-10 Slow subscriber | `ext10_a_stalled_subscriber_holds_nothing_and_ends_on_revocation`; S-13 | Pass |
-| EXT-11 API overload | `ext11_limits_refuse_with_429_and_bounded_pages`; S-13; integration measurements | Pass |
-| EXT-12 Git read saturation | `f02_…` (two tests) | Pass |
-| EXT-13 Journal overflow | `f01_…`, `sup22_…` | Pass |
-| EXT-14 Multi-tab notifications | "tabs agree on where a notification appears" (Chromium); `presence.test.ts`, `desktop.test.ts` | Pass |
-| EXT-15 Rust SDK, external project | `examples/sdk-consumers/check.mjs` (three systems; published files after release) | Pass |
-| EXT-16 TypeScript SDK, external project | the same | Pass |
-| EXT-17 CLI JSON and exit codes | `integration_commands_read_manage_and_report_through_the_command_line`; release build check | Pass |
-| EXT-18 Adapter credential bound to a run | `ext18_adapter_credentials_are_bound_to_one_run` | Pass |
-| EXT-19 Cross-session spoofing | `ext18_…` | Pass |
-| EXT-20 Ended-run credential | `ext18_…` | Pass |
-| EXT-21 Deduplication | `ext18_…`; `integrations/adapters.rs` unit tests | Pass |
-| EXT-22 Out of order | the same | Pass |
-| EXT-23 Unknown after turning off or disconnecting | the same | Pass |
-| EXT-24 Agent event privacy | `integration_commands_…` (synthetic secrets in every hook, logs at `trace`) | Pass |
-| EXT-25 Daemon unavailable | `ext25_a_hook_never_fails_or_holds_up_its_agent_whatever_agent_bridge_does`; hook timings on five targets | Pass |
-| EXT-26 Configuration preserved | `ext26_a_built_in_adapter_only_adds_its_own_files_and_arguments` | Pass |
-| EXT-27 Concurrent edits kept on turning off | `ext26_…` | Pass |
-| EXT-28 Custom adapter from the guide | `examples/custom-adapter/check.mjs` (three systems in the SDK job, five with the release build, each published archive) | Pass |
-| EXT-29 Manifest validation | `a_manifest_describes_and_cannot_ask_for_more`; `ext26_…`; end-to-end | Pass |
-| EXT-30 Profile export | `ext30_profiles_export_without_secrets_and_import_unreviewed`; release build check | Pass |
-| EXT-31 Profile import | `ext30_…`; `integrations/profiles.rs`; `integrations.test.tsx`; end-to-end | Pass |
-| EXT-32 Migration from v0.4.0 | `ext32_a_database_written_by_version_0_4_0_is_upgraded_without_loss`; installer tests; release build check | Pass |
-| EXT-33 Real agent | Claude Code 2.1.337 on Windows 11 ([Agent integrations](#agent-integrations)) | Pass for Claude Code |
-| EXT-34 Runtime under integrations | S-13 on five targets | Pass |
-| EXT-35 Notification recovery | `f04_events_and_their_notifications_are_saved_together_or_not_at_all` | Pass |
-
-The full mapping with what each test checks is in [testing.md](docs/testing.md#integrations).
+- **Processor.** In the minutes that saturate the read limits, the daemon's processor use stayed level over each run (medians of each minute): 45% to 53% on Windows, 42% to 44% on Linux x64, 26% to 48% on macOS Apple silicon, 34% to 37% and 82% to 104% over the 30 minutes on Linux ARM64 and macOS Intel. Before N-06 and N-07 it grew over two hours (55% → 198% on Linux x64).
+- **Requests in flight** peaked at 34 on Windows, 9 and 10 on the two Linux targets, 36 and 60 on the two Macs, under the limit of 64.
+- **Restarts.** Nothing failed during them, so no token had to be deleted after the run; one revocation check on Windows and one on Linux ARM64 fell during a restart and were counted apart.
+- **The test's own stalls.** The test process stalled for 1.2 s at its start and 2.2 s at 339 s on Windows, at most 0.44 s on the other targets; the slowest revocation on Windows, 822.6 ms against a bound of 1 s, may have been timed across the second (L-17).
+- **On the way**, S-14 ran on the five targets on `a38b93a`'s product code, `60964b9`, `13cfe60`, `efd814c`, `dba191c` and `5408812`. Every run on the five targets passed except four, each kept with its cause in [failures](docs/v0.5.1-qualification.md#failures-met-on-the-way): a revocation check cut by the kill (macOS Intel, a test defect, `2401ef0`); a process id held by a live process two seconds after the final stop (Windows, `13cfe60`, cause not established, the check made to name what it finds in `dba191c`, never seen again in fifteen runs); a revocation timed at 4.4 s (Windows, `dba191c`), with the test stopped by its own synchronous process sampling, now asynchronous (`5408812`) and its stalls recorded; one token left after a kill cut its steps (Linux ARM64, `5408812`), the test now deleting every token whose deletion a restart cut (`e4ebf61`, `b8ba314`). That deletion was not needed in the final runs, so it has not been exercised by a real cut.
 
 ## Regression qualification
 
+Every suite of earlier versions ran again on the released product code, `0563114`.
+
 | Suite | Run | Result |
 |---|---|---|
-| Rust (G-01 to G-22, SUP daemon tests, security, storage, PTY, integration) | CI [47855959380](https://github.com/OmegaMc1331/agent-bridge/actions/runs/47855959380) on `4019758` | 316 passed on Windows, 308 on Linux, 306 on macOS; none failed |
-| Web unit, lint, types, format, build; terminal fidelity | the same | 175 of 175 unit tests; lint, types, format and build pass; terminal fidelity 9 of 9 recordings |
-| End-to-end, Chromium and Firefox (v0.2.0 acceptance, v0.3.0 working trees, v0.4.0 supervision with SUP end-to-end steps, reconnection, the v0.5.0 views) | the same, on Windows, Linux and macOS | 98 passed and 2 skipped on each system. On `main` (CI [47871301003](https://github.com/OmegaMc1331/agent-bridge/actions/runs/47871301003), the same commit), the first run of the macOS job failed one test in Firefox (F-15); run again, it passed |
-| Release build on five targets: smoke test, upgrade from v0.4.0, integration API, command line, profiles, example adapter | the same | 5 of 5: the eight steps of `scripts/published-check.mjs` and the example adapter on each target |
-| Installers on five targets, updating from v0.4.0 and v0.3.0 | the same | 5 of 5, none failed: 124 tests per configuration on Linux and macOS, 124 and 110 on Windows; the skipped ones belong to another system or shell |
-| Runtime scenarios S-01 to S-13 | Runtime qualification [47801011718](https://github.com/OmegaMc1331/agent-bridge/actions/runs/47801011718) on `fbddd76` | 40 of 40 results on each of the five targets |
-| Git qualification Q-01 to Q-08 and the Git daemon tests, five targets, also with Apple's Git | the same | 4 of 5 jobs; macOS Intel failed SUP-19 (F-10, a test race) |
-| Activity announcements, seven configurations | the same | 7 of 7 |
-| Reload under heavy output, 30 repetitions and two full suites per configuration | the same | 5 of 7; SUP-16 (F-09) on Linux Chromium and a test driver error (F-13) on macOS Chromium |
-| Git and reload jobs again, with the SUP-16 and SUP-19 test fixes | Runtime qualification [47807845381](https://github.com/OmegaMc1331/agent-bridge/actions/runs/47807845381) on `45c2cb4` | 13 of 13: Git on the five targets, the seven reload configurations |
-| Reload jobs again, with the F-13 test fix | Runtime qualification [47815127150](https://github.com/OmegaMc1331/agent-bridge/actions/runs/47815127150) on `1f4057e` | 6 of 7; on Windows with Chromium and half the processors busy, 30 of 30 reloads, then one of two suite runs failed a second check of SUP-16, on the notification center (F-09) |
-| Reload jobs again, with that check fixed | Runtime qualification [47823158628](https://github.com/OmegaMc1331/agent-bridge/actions/runs/47823158628) on `3841a8d` | 6 of 7; the Windows configuration of run 47815127150 passed (30 of 30, 2 suites of 2); on macOS with Chromium, 6 of 30 reloads failed: a second window opened before the first had saved its workspace (F-14) |
-| Reload jobs again, with the F-14 test fix | Runtime qualification [47855966255](https://github.com/OmegaMc1331/agent-bridge/actions/runs/47855966255) on `4019758` | 8 of 8: the web build and the seven reload configurations, each with 30 of 30 reloads and 2 of 2 runs of the whole end-to-end suite (210 reloads, 14 suites, no failure) |
+| Rust: the Git crate, G-01 to G-22, the supervision, EXT and HARD tests of the daemon, storage, terminal, security | CI [48080960620](https://github.com/OmegaMc1331/agent-bridge/actions/runs/48080960620) on `0563114` | 338 passed on Linux x64, 336 on macOS Apple silicon, 346 on Windows; none failed or ignored |
+| Web unit tests, lint, types, format, build; terminal fidelity | the same | 195 of 195; lint, types, format and build pass; 9 of 9 recordings reconstructed |
+| End-to-end in Chromium and Firefox: v0.2.0 acceptance, working trees, supervision, reconnection, integration views, terminal recovery, workspace sync | the same, on Windows, Linux x64 and macOS Apple silicon | 110 passed and 2 skipped on each system |
+| Both SDKs in projects of their own; OpenAPI contract | the same, three systems | 7 Rust and 6 TypeScript tests on each |
+| Release builds on five targets, checked as published (`scripts/published-check.mjs`) | the same | its nine checks on each target |
+| Installers on five targets, updating from v0.5.0 and v0.4.0 | the same | 5 of 5, none failed |
+| Git operations: the Git crate, G-01 to G-22, supervision (SUP-01 to SUP-28), integration (EXT-01 to EXT-35, HARD) and terminal tests of the daemon, Q-01 to Q-08, also with Apple's Git on both Macs | Runtime qualification [48082503476](https://github.com/OmegaMc1331/agent-bridge/actions/runs/48082503476) on `5408812`; on macOS Apple silicon [48126956275](https://github.com/OmegaMc1331/agent-bridge/actions/runs/48126956275) on `b8ba314` (the same product code) | 5 of 5: the Git crate 47 tests (45 on Windows), working trees 20 (21 on Windows), supervision 15 and 19, integrations 30 and 21; Q-01 to Q-08 8 of 8 (7 of 7 on Windows, where Q-06 does not apply), and 8 of 8 with Apple's Git on both Macs |
+| Runtime scenarios S-01 to S-13, a million lines, 20 resize runs | 48082503476 | 5 of 5: 41 of 41, 5 of 5 and 20 of 20 on each target |
+| Activity announcements, seven configurations | 48082503476 (macOS Apple silicon idle in its second attempt) | 7 of 7: 300 or 1,000 runs each, no failure |
+| Reload under heavy output, seven configurations | 48082503476 | 7 of 7: 30 of 30 reloads and 2 of 2 runs of the end-to-end suite each |
+| Installer test stub, both Macs | 48082503476 | 2 of 2: 200 runs per shell and polling, none missed |
+| The CI jobs again on the release commit `97f35cc` (same product code) | CI [48139551438](https://github.com/OmegaMc1331/agent-bridge/actions/runs/48139551438) | 24 of 24 jobs; the two macOS Apple silicon jobs no runner took up in the first attempt passed in the second |
 
-The product code (`crates/*/src`, `web/src`, `api`, the SDK sources, `Cargo.toml`, `Cargo.lock`) is identical in `fbddd76`, `470d05b`, `45c2cb4`, `1f4057e`, `3841a8d` and the release commit; later commits changed tests, scripts, workflows and documentation only. No failure was hidden by a rerun: each one is a finding of the audit with its cause, and the reruns were made after the fix.
+The same suites ran on `a38b93a`'s product code, `60964b9`, `13cfe60` and `efd814c`, with the failures listed in the [qualification record](docs/v0.5.1-qualification.md#failures-met-on-the-way). None was rerun to pass: each was kept, its cause found and classified (product, test or infrastructure), fixed where it lay, and the suite run again on the next commit. Jobs cancelled because no hosted runner took them up (macOS Apple silicon, several times) were run again on their own and are counted as infrastructure.
 
 ## Performance
 
-Conditions: GitHub's hosted runners (four processors, three to five on Apple silicon, no GPU, shared); the published v0.4.0 binary and the v0.5.0 candidate alternately, five times each per target, fresh data directory per run, same fixture (`scripts/measure.mjs`, then five more pairs with `--git-load`), runtime qualification [47801011718](https://github.com/OmegaMc1331/agent-bridge/actions/runs/47801011718) on `fbddd76`; integration workloads with ten idle sessions, twenty API clients, a hundred subscriptions, revocation of ten streams, 200 adapter events and 100 duplicates, and the hook command (`scripts/integration-measure.mjs`, five pairs per target, run [47803830107](https://github.com/OmegaMc1331/agent-bridge/actions/runs/47803830107) on `470d05b`, the same product code). A regression is more than 10% worse with a variation below 10% in both builds and p < 0.05 in an exact two-sided Mann–Whitney test. Medians:
+Conditions: GitHub's hosted runners (four processors, three to five on Apple silicon, no GPU, shared); the published v0.5.0 binary and the v0.5.1 build alternately on the same runner, a fresh data directory per run, the same fixtures (`scripts/measure.mjs`, then again with `--git-load`; `scripts/integration-measure.mjs` with ten sessions). A difference counts as a regression when it is more than 10% worse, the variation of both builds is under 10% and an exact two-sided Mann–Whitney test gives p < 0.05. The released product code was measured in [48082503476](https://github.com/OmegaMc1331/agent-bridge/actions/runs/48082503476) (five pairs on four targets, its macOS Apple silicon job having found no runner; the integration API on five) and [48126956275](https://github.com/OmegaMc1331/agent-bridge/actions/runs/48126956275) (five pairs on the five); earlier candidates in seven more runs. Every figure, run by run, is in [runtime qualification](docs/runtime-qualification.md#v051-against-v050), the raw results in `docs/measurements/v0.5.1-*`.
 
-| Metric | v0.4.0 | v0.5.0 | Difference | Qualification |
-|---|---|---|---|---|
-| Daemon start-up, Linux x64 (ms) | 10.6 | 10.9 | +2.8% | Within 10% |
-| Idle CPU, Linux x64 (%) | 0 | 0 | +0.0% | Unchanged |
-| Idle memory, Linux x64 (MiB) | 15.2 | 16.8 | +10.5% | **Regression** (p < 0.01, variation 1%): a fixed amount, executable pages (L-11) |
-| Memory, 1 session, Linux x64 (MiB) | 16.9 | 18.6 | +10.1% | **Regression** (p < 0.01, variation 2%): a fixed amount, executable pages (L-11) |
-| Memory, 4 sessions, Linux x64 (MiB) | 18.4 | 20.6 | +12.0% | **Regression** (p < 0.01, variation 1%): a fixed amount, executable pages (L-11) |
-| Memory, 10 sessions, Linux x64 (MiB) | 21.4 | 23.3 | +8.9% | Within 10% |
-| Throughput, Linux x64 (MiB/s) | 45.9 | 45.6 | -0.7% | Within 10% |
-| Keystroke echo p50, Linux x64 (ms) | 0.18 | 0.18 | +0.0% | Unchanged |
-| Keystroke echo p99, Linux x64 (ms) | 0.43 | 0.51 | +18.6% | Not significant (p = 0.42, variation 25%) |
-| Reconnection, Linux x64 (ms) | 0.85 | 0.87 | +2.4% | Within 10% |
-| Restoration during a burst, Linux x64 (ms) | 112 | 109 | -3.1% | Within 10% |
-| Burst alone, Linux x64 (ms) | 136 | 136 | +0.6% | Within 10% |
-| Create, stop and delete p50, Linux x64 (ms) | 8.73 | 8.58 | -1.7% | Within 10% |
-| Stop with 10 sessions, Linux x64 (ms) | 105 | 105 | +0.0% | Unchanged |
-| Idle memory while an agent uses Git, Linux x64 (MiB) | 15 | 16.6 | +10.7% | **Regression** (p < 0.01, variation 2%): a fixed amount, executable pages (L-11) |
-| S-11 burst with Git reads ÷ alone, Linux x64 | 1.49 | 1.43 | -4.0% | Within 10% (p = 0.42) |
-| Daemon start-up, Linux ARM64 (ms) | 12.4 | 13.5 | +8.9% | Within 10% |
-| Idle CPU, Linux ARM64 (%) | 0 | 0 | +0.0% | Unchanged |
-| Idle memory, Linux ARM64 (MiB) | 14 | 15.1 | +7.9% | Within 10% |
-| Memory, 1 session, Linux ARM64 (MiB) | 15.7 | 16.9 | +7.6% | Within 10% |
-| Memory, 4 sessions, Linux ARM64 (MiB) | 17.4 | 18.7 | +7.5% | Within 10% |
-| Memory, 10 sessions, Linux ARM64 (MiB) | 20.3 | 21.4 | +5.4% | Within 10% |
-| Throughput, Linux ARM64 (MiB/s) | 49.4 | 50.4 | +2.0% | Within 10% |
-| Keystroke echo p50, Linux ARM64 (ms) | 0.29 | 0.27 | -6.9% | Within 10% |
-| Keystroke echo p99, Linux ARM64 (ms) | 0.58 | 0.72 | +24.1% | Not significant (p = 0.063, variation 15%) |
-| Reconnection, Linux ARM64 (ms) | 1.29 | 1.23 | -4.7% | Within 10% |
-| Restoration during a burst, Linux ARM64 (ms) | 112 | 110 | -2.1% | Within 10% |
-| Burst alone, Linux ARM64 (ms) | 121 | 126 | +4.1% | Within 10% |
-| Create, stop and delete p50, Linux ARM64 (ms) | 11.9 | 11.4 | -3.6% | Within 10% |
-| Stop with 10 sessions, Linux ARM64 (ms) | 107 | 107 | +0.2% | Within 10% |
-| Idle memory while an agent uses Git, Linux ARM64 (MiB) | 14 | 15.1 | +7.9% | Within 10% |
-| S-11 burst with Git reads ÷ alone, Linux ARM64 | 1.6 | 1.52 | -5.0% | Within 10% (p = 1) |
-| Daemon start-up, Windows (ms) | 60.4 | 60.9 | +0.8% | Within 10% |
-| Idle CPU, Windows (%) | 0 | 0 | +0.0% | Unchanged |
-| Idle memory, Windows (MiB) | 15.7 | 16.3 | +3.8% | Within 10% |
-| Memory, 1 session, Windows (MiB) | 20.6 | 20.9 | +1.5% | Within 10% |
-| Memory, 4 sessions, Windows (MiB) | 22.1 | 22.7 | +2.7% | Within 10% |
-| Memory, 10 sessions, Windows (MiB) | 25.4 | 26.1 | +2.8% | Within 10% |
-| Throughput, Windows (MiB/s) | 7.2 | 7.2 | +0.0% | Unchanged |
-| Keystroke echo p50, Windows (ms) | 0.55 | 0.55 | +0.0% | Unchanged |
-| Keystroke echo p99, Windows (ms) | 21.4 | 21.4 | +0.0% | Unchanged |
-| Reconnection, Windows (ms) | 1.55 | 1.62 | +4.5% | Within 10% |
-| Restoration during a burst, Windows (ms) | 785 | 788 | +0.3% | Within 10% |
-| Burst alone, Windows (ms) | 891 | 891 | -0.1% | Within 10% |
-| Create, stop and delete p50, Windows (ms) | 212 | 213 | +0.4% | Within 10% |
-| Stop with 10 sessions, Windows (ms) | 218 | 219 | +0.4% | Within 10% |
-| Idle memory while an agent uses Git, Windows (MiB) | 15.7 | 16.3 | +3.8% | Within 10% |
-| S-11 burst with Git reads ÷ alone, Windows | 2.49 | 2.49 | +0.0% | Within 10% (p = 0.84) |
-| Daemon start-up, macOS Apple silicon (ms) | 37.4 | 37.7 | +0.8% | Within 10% |
-| Idle CPU, macOS Apple silicon (%) | 0 | 0 | +0.0% | Unchanged |
-| Idle memory, macOS Apple silicon (MiB) | 12.4 | 13.2 | +6.5% | Within 10% |
-| Memory, 1 session, macOS Apple silicon (MiB) | 14.8 | 15.7 | +6.1% | Within 10% |
-| Memory, 4 sessions, macOS Apple silicon (MiB) | 16.6 | 17.5 | +5.4% | Within 10% |
-| Memory, 10 sessions, macOS Apple silicon (MiB) | 19.8 | 20.5 | +3.5% | Within 10% |
-| Throughput, macOS Apple silicon (MiB/s) | 20 | 19.7 | -1.5% | Within 10% |
-| Keystroke echo p50, macOS Apple silicon (ms) | 0.32 | 0.33 | +3.1% | Within 10% |
-| Keystroke echo p99, macOS Apple silicon (ms) | 0.86 | 1.39 | +61.6% | Not significant (p = 0.84, variation 94%) |
-| Reconnection, macOS Apple silicon (ms) | 1.19 | 2.29 | +92.4% | Not significant (p = 0.15, variation 38%) |
-| Restoration during a burst, macOS Apple silicon (ms) | 239 | 266 | +10.9% | Not significant (p = 0.69, variation 31%) |
-| Burst alone, macOS Apple silicon (ms) | 220 | 290 | +31.7% | Not significant (p = 0.55, variation 29%) |
-| Create, stop and delete p50, macOS Apple silicon (ms) | 18.5 | 18.9 | +2.2% | Within 10% |
-| Stop with 10 sessions, macOS Apple silicon (ms) | 218 | 261 | +19.5% | Not significant (p = 0.42, variation 35%) |
-| Idle memory while an agent uses Git, macOS Apple silicon (MiB) | 12.4 | 13.3 | +7.3% | Within 10% |
-| S-11 burst with Git reads ÷ alone, macOS Apple silicon | 1.65 | 1.52 | -7.9% | Within 10% (p = 0.42) |
-| Daemon start-up, macOS Intel (ms) | 46.1 | 45.4 | -1.5% | Within 10% |
-| Idle CPU, macOS Intel (%) | 0 | 0 | +0.0% | Unchanged |
-| Idle memory, macOS Intel (MiB) | 9.8 | 10.3 | +5.1% | Within 10% |
-| Memory, 1 session, macOS Intel (MiB) | 12.5 | 13 | +4.0% | Within 10% |
-| Memory, 4 sessions, macOS Intel (MiB) | 14.2 | 14.7 | +3.5% | Within 10% |
-| Memory, 10 sessions, macOS Intel (MiB) | 17.5 | 18.2 | +4.0% | Within 10% |
-| Throughput, macOS Intel (MiB/s) | 9.4 | 8.7 | -7.4% | Within 10% |
-| Keystroke echo p50, macOS Intel (ms) | 0.58 | 0.67 | +15.5% | Not significant (p = 0.45, variation 27%) |
-| Keystroke echo p99, macOS Intel (ms) | 0.88 | 2.8 | +218.2% | Not significant (p = 0.42, variation 132%) |
-| Reconnection, macOS Intel (ms) | 2.22 | 2.61 | +17.6% | Not significant (p = 0.31, variation 29%) |
-| Restoration during a burst, macOS Intel (ms) | 523 | 466 | -10.9% | Better, not significant (p = 1, variation 17%) |
-| Burst alone, macOS Intel (ms) | 600 | 584 | -2.6% | Within 10% |
-| Create, stop and delete p50, macOS Intel (ms) | 23.2 | 23.1 | -0.4% | Within 10% |
-| Stop with 10 sessions, macOS Intel (ms) | 213 | 250 | +16.9% | Not significant (p = 0.095, variation 16%) |
-| Idle memory while an agent uses Git, macOS Intel (MiB) | 9.8 | 10.3 | +5.1% | Within 10% |
-| S-11 burst with Git reads ÷ alone, macOS Intel | 1.49 | 1.49 | +0.0% | Within 10% (p = 0.55) |
-| Idle memory, 10 sessions, Linux x64 (MiB) | 19.9 | 21.2 | +6.5% | Within 10% |
-| Internal /api/v1/sessions p50, Linux x64 (ms) | 1.23 | 1.21 | -1.6% | Within 10% |
-| Integration /sessions, token p50, Linux x64 (ms) | — | 1.36 | — | New in v0.5.0 |
-| Integration /sessions, project token p50, Linux x64 (ms) | — | 1.27 | — | New in v0.5.0 |
-| 20 clients: answers per second, Linux x64 | — | 1150 | — | New in v0.5.0 |
-| Memory per subscription, Linux x64 (KiB) | — | 52.3 | — | New in v0.5.0 |
-| Revocation of 10 streams max, Linux x64 (ms) | — | 3.92 | — | New in v0.5.0 |
-| Adapter event accepted p50, Linux x64 (ms) | — | 1.21 | — | New in v0.5.0 |
-| Hook, request answered p50, Linux x64 (ms) | — | 4.85 | — | New in v0.5.0 |
-| Idle memory, 10 sessions, Linux ARM64 (MiB) | 18.5 | 19.7 | +6.5% | Within 10% |
-| Internal /api/v1/sessions p50, Linux ARM64 (ms) | 0.46 | 0.45 | -2.2% | Within 10% |
-| Integration /sessions, token p50, Linux ARM64 (ms) | — | 0.67 | — | New in v0.5.0 |
-| Integration /sessions, project token p50, Linux ARM64 (ms) | — | 0.61 | — | New in v0.5.0 |
-| 20 clients: answers per second, Linux ARM64 | — | 1150 | — | New in v0.5.0 |
-| Memory per subscription, Linux ARM64 (KiB) | — | 51.8 | — | New in v0.5.0 |
-| Revocation of 10 streams max, Linux ARM64 (ms) | — | 1.42 | — | New in v0.5.0 |
-| Adapter event accepted p50, Linux ARM64 (ms) | — | 0.72 | — | New in v0.5.0 |
-| Hook, request answered p50, Linux ARM64 (ms) | — | 3.35 | — | New in v0.5.0 |
-| Idle memory, 10 sessions, Windows (MiB) | 24.6 | 25.1 | +2.0% | Within 10% |
-| Internal /api/v1/sessions p50, Windows (ms) | 1.13 | 1.11 | -1.8% | Within 10% |
-| Integration /sessions, token p50, Windows (ms) | — | 1.39 | — | New in v0.5.0 |
-| Integration /sessions, project token p50, Windows (ms) | — | 1.32 | — | New in v0.5.0 |
-| 20 clients: answers per second, Windows | — | 1170 | — | New in v0.5.0 |
-| Memory per subscription, Windows (KiB) | — | 54.9 | — | New in v0.5.0 |
-| Revocation of 10 streams max, Windows (ms) | — | 3.92 | — | New in v0.5.0 |
-| Adapter event accepted p50, Windows (ms) | — | 1.11 | — | New in v0.5.0 |
-| Hook, request answered p50, Windows (ms) | — | 13.7 | — | New in v0.5.0 |
-| Idle memory, 10 sessions, macOS Apple silicon (MiB) | 18.8 | 19.7 | +4.8% | Within 10% |
-| Internal /api/v1/sessions p50, macOS Apple silicon (ms) | 1.77 | 1.7 | -4.0% | Within 10% |
-| Integration /sessions, token p50, macOS Apple silicon (ms) | — | 2.04 | — | New in v0.5.0 |
-| Integration /sessions, project token p50, macOS Apple silicon (ms) | — | 2.05 | — | New in v0.5.0 |
-| 20 clients: answers per second, macOS Apple silicon | — | 1170 | — | New in v0.5.0 |
-| Memory per subscription, macOS Apple silicon (KiB) | — | 56.5 | — | New in v0.5.0 |
-| Revocation of 10 streams max, macOS Apple silicon (ms) | — | 2.08 | — | New in v0.5.0 |
-| Adapter event accepted p50, macOS Apple silicon (ms) | — | 1.74 | — | New in v0.5.0 |
-| Hook, request answered p50, macOS Apple silicon (ms) | — | 9.56 | — | New in v0.5.0 |
-| Idle memory, 10 sessions, macOS Intel (MiB) | 16 | 16.5 | +3.1% | Within 10% |
-| Internal /api/v1/sessions p50, macOS Intel (ms) | 2.92 | 2.76 | -5.5% | Within 10% |
-| Integration /sessions, token p50, macOS Intel (ms) | — | 3.49 | — | New in v0.5.0 |
-| Integration /sessions, project token p50, macOS Intel (ms) | — | 3.33 | — | New in v0.5.0 |
-| 20 clients: answers per second, macOS Intel | — | 1120 | — | New in v0.5.0 |
-| Memory per subscription, macOS Intel (KiB) | — | 42.5 | — | New in v0.5.0 |
-| Revocation of 10 streams max, macOS Intel (ms) | — | 4.42 | — | New in v0.5.0 |
-| Adapter event accepted p50, macOS Intel (ms) | — | 2.77 | — | New in v0.5.0 |
-| Hook, request answered p50, macOS Intel (ms) | — | 8.76 | — | New in v0.5.0 |
-
-- **Memory on Linux x64** is the only difference that meets the test: +1.6 to +2.2 MiB at idle and with up to four sessions, the same 1.9 MiB with ten sessions (+8.9%), less after 40 session cycles (-2.0%). It was investigated: private memory at idle moved from 5.9 to 6.1 MiB; a separate run on the same runner type ([47809085887](https://github.com/OmegaMc1331/agent-bridge/actions/runs/47809085887), `/proc/<pid>/smaps_rollup`) gave 14.8 → 15.7 MiB resident, of which pages mapped from the executable 9.0 → 9.8 MiB and anonymous memory 5.8 → 5.8 to 6.0 MiB, with the same eight threads; the executable grew from 11.3 to 13.2 MB. It is the integration code and the larger interface it serves, not a leak, and it is documented (L-11). On the other targets the growth stays under 10%.
-- Every other difference above 10% (keystroke echo percentiles, reconnection, bursts, snapshots and stops, mostly on macOS) failed the significance or variation test; the list is in [runtime-qualification.md](docs/runtime-qualification.md#v050-against-v040). Processor percentages differ by 0.15 points or less.
-- The integration API answers the session list 0.04 to 0.80 ms slower than the internal API, whatever the token; twenty clients get about 1,150 answers a second, the rate their tokens allow, the rest refused at once; a subscription costs 42 to 57 KiB; revoking a token ends ten streams within 1.4 to 4.4 ms; an adapter event is accepted in 0.7 to 2.8 ms; the hook command takes 3 to 14 ms, and gives up after about 2 s when Agent Bridge does not answer.
-- S-13: 100,000 lines under integration load took 1.03 to 1.52 times as long as without (bound: twice plus three seconds), with no stream resync, every typed line echoed once and in order, and every subscription ended 1.0 to 2.7 ms after its client left.
-
-Raw results: [docs/measurements/v0.5.0-comparison](docs/measurements/v0.5.0-comparison) (with S-11) and [docs/measurements/v0.5.0-integrations](docs/measurements/v0.5.0-integrations); the per-target tables with the Git-activity runs, S-11 and S-13 are in [runtime-qualification.md](docs/runtime-qualification.md#v050-against-v040).
+- **No difference meets the regression test on the released code.** The terminal figures more than 10% worse in one run did not hold up, either varying by more than 10% in one build or with p ≥ 0.079. They were keystroke echo p99 (Linux x64, Windows, macOS Apple silicon), session cycles at p95 (both Linux targets, macOS Intel), stop with ten sessions (both Macs), restoration (macOS Intel) and reconnection (macOS Apple silicon). With Git activity they were start-up (Windows, macOS Apple silicon), reconnection (Windows) and session cycles at p95 (Linux x64).
+- **Windows with Git activity, investigated.** Start-up was +60.2% in 48082503476 (v0.5.1 105 to 154 ms in three of five runs, v0.5.0 64 to 69 ms), then −7.9% in 48126956275; reconnection +17.7% (p = 0.079), then +4.1%. Over the 37 pairs measured on Windows for this version, start-up with Git activity was slower in 22 of 36 (median +7.4%, sign test p = 0.24), with starts above 100 ms in both builds, and reconnection in 20 of 37 (p = 0.74). Starting a daemon runs v0.5.0's code but for one background task fewer; N-08 applies only when a crashed daemon still holds its lock. Not a regression.
+- **Memory after the session cycles on Linux, with Git activity.** On Linux x64 +6.2% and +10.9% in the two runs on the released code (variations under 6%, p = 0.095 in the second). Over the seven runs of this version v0.5.1 ended higher in 30 of 41 pairs, a median of +3.3% (sign test p = 0.004): small and steady, under 10%, only with Git activity and only on Linux. The Git and terminal crates are v0.5.0's; no cause was found (L-18).
+- **Terminal output while Git is read (S-11).** On Windows the burst with Git reads took 2.76 → 2.70 and 3.07 → 2.68 times the burst alone, as in v0.4.0 and v0.5.0 (L-13, F-11); 1.3 to 2.0 times on the other targets.
+- **Integration API.** No difference meets the test. Three figures were more than 10% slower without holding up, with variations of 12% to 109%: revocation of ten streams at p50 (+17.3%) and adapter events at p99 (+10.1%) on macOS Apple silicon, and the hook answering on macOS Intel (+12.1%). Six were more than 10% faster. The two Linux ARM64 figures of L-15, seen on earlier candidates, were −0.5% and +0.0%.
+- **Memory.** Idle and with sessions, with or without Git activity, and after the cycles without it, memory is within 5.5% of v0.5.0 on every target in both runs on the released code; after the cycles with Git activity, Linux x64 +6.2% and +10.9%, Linux ARM64 +3.3% and +7.4% (above, L-18). Over two hours: see [Prolonged qualification](#prolonged-qualification).
 
 ## Acceptance criteria
 
+The criteria that depend on the published files (AC-38 to AC-40, AC-42) were identified before publication and confirmed on the published release.
+
 | Id | Criterion | Critical | Status | Evidence |
 |---|---|---|---|---|
-| AC-01 | Existing v0.4.0 data is preserved during migration. | Yes | PASS | EXT-32 on a database written by the published v0.4.0 binary: every row of every v0.4.0 table kept, backup identical to the original; installer tests updating from the published v0.4.0 and v0.3.0 on the five targets (CI [47855959380](https://github.com/OmegaMc1331/agent-bridge/actions/runs/47855959380)); `scripts/published-check.mjs` on the release build of the five targets and on each published archive (release run [47871468143](https://github.com/OmegaMc1331/agent-bridge/actions/runs/47871468143), five jobs “Use the published release through its integration API”; again on Windows with the downloaded archive) |
-| AC-02 | The public integration API has a documented versioned contract. | Yes | PASS | `api/openapi.yaml` (API 1.0), [integration-api.md](docs/integration-api.md#versions): versions reported by `/info`, compatibility rules, `/capabilities` |
-| AC-03 | Public API routes are separated from privileged internal operations. | Yes | PASS | `/api/integrations/v1` read-only apart from adapter events; integration tokens refused by the internal API and browser sessions by the integration API (EXT-01); no route manages tokens, settings, adapters or profiles (EXT-05) |
-| AC-04 | Integration tokens use cryptographically secure secrets. | Yes | PASS | 256-bit secret from the operating system's generator (`getrandom`), format checked by EXT-02, the CLI test and the release build check |
-| AC-05 | Integration token secrets are not stored in plaintext or exposed after creation. | Yes | PASS | SHA-256 digest only, constant-time comparison; EXT-02: shown once, never listed, in no file of the data folder; logs checked at `trace` (EXT-24); the end-to-end test checks the page no longer holds it |
-| AC-06 | Token expiration and revocation are enforced. | Yes | PASS | EXT-02 (`401 token_expired`, listed as expired; revoked token refused on its next request); end-to-end revocation; release build check |
-| AC-07 | Active event subscriptions are terminated when their token is revoked. | Yes | PASS | EXT-04 (`ext08_…`, `ext10_…`, also a subscriber that stopped reading, F-07); release build check on five targets; S-13 |
-| AC-08 | Every public API operation enforces its required permissions. | Yes | PASS | EXT-05: every route with a token holding each other scope answers `403 insufficient_scope`; the OpenAPI contract test checks the scope of each route |
-| AC-09 | Resource-scoped tokens cannot access unauthorized resources. | Yes | PASS | EXT-06: `404` for other projects' details, the same answer as a missing resource |
-| AC-10 | Lists, aggregates and event streams do not leak unauthorized resource data. | Yes | PASS | EXT-06 and EXT-07: lists, counts, filters, event pages, notifications and the stream limited to the token's reach |
-| AC-11 | Integration tokens cannot grant themselves additional privileges. | Yes | PASS | No integration route changes tokens or settings; the internal routes refuse integration tokens; `agent-events:write` cannot be given to a token (EXT-01, EXT-02, EXT-05, CLI test) |
-| AC-12 | Existing localhost authentication and network security protections remain effective. | Yes | PASS | The security suite of v0.2.0 onward passes unchanged (CI [47855959380](https://github.com/OmegaMc1331/agent-bridge/actions/runs/47855959380)); EXT-01 adds `Host`, `Origin` and `Sec-Fetch-*` checks on the new API |
-| AC-13 | Public API requests, responses, concurrency and resource usage are bounded. | Yes | PASS | EXT-11 (`429`, `413`, `Retry-After`, bounded pages); measured: twenty clients get the rate their tokens allow, the rest refused at once, 21 to 30 MiB of daemon memory; 42 to 57 KiB per subscription |
-| AC-14 | Event subscriptions support filtering, reconnection and explicit retention gaps. | Yes | PASS | EXT-07 (filters), EXT-08 (`Last-Event-ID`, `after`, no gap or duplicate), EXT-09 (`resync_required`) |
-| AC-15 | Slow integration clients cannot permanently block the event journal or terminal runtime. | Yes | PASS | EXT-10 and F-07: a stalled subscriber holds nothing and ends after revocation or 60 s; S-13 on five targets: output 1.03 to 1.52 times as long under integration load, no lost or reordered input |
-| AC-16 | The OpenAPI specification matches the implemented public API. | Yes | PASS | `openapi_the_file_describes_the_integration_api_as_it_answers` in the "SDKs and API contract" job on three systems (CI [47855959380](https://github.com/OmegaMc1331/agent-bridge/actions/runs/47855959380)) |
-| AC-17 | The Rust SDK works from an external consumer project. | Yes | PASS | `examples/sdk-consumers/check.mjs` in CI on three systems; after publication with the attached `.crate` against the published binary (release run [47871468143](https://github.com/OmegaMc1331/agent-bridge/actions/runs/47871468143), job “Use the published SDK packages”) |
-| AC-18 | The TypeScript SDK works from an external consumer project. | Yes | PASS | The same, with the attached `.tgz` |
-| AC-19 | New CLI commands expose documented structured outputs and exit codes. | Yes | PASS | EXT-17 (`integration_commands_…`); exit codes documented in [integration-api.md](docs/integration-api.md#command-line); release build check (`--json`, exit codes 3, 4, 5) |
-| AC-20 | The adapter protocol has validated, versioned and bounded event schemas. | Yes | PASS | Protocol 1.0 ([adapter-protocol.md](docs/adapter-protocol.md)): strict schema, unknown fields refused, closed details, 64 KiB; `400 unsupported_protocol_version`; EXT-18 and `adapters.rs` unit tests |
-| AC-21 | Adapter credentials are restricted to their authorized session execution. | Yes | PASS | EXT-18: bound on the server to one adapter, session and run |
-| AC-22 | Adapter credentials cannot impersonate another session or execution. | Yes | PASS | EXT-18 and EXT-19: `403 binding_mismatch`, also for an impostor adapter |
-| AC-23 | Credentials from completed executions cannot submit new current-state events. | Yes | PASS | EXT-20: `401 credential_expired` after the run ends, after turning the adapter off and after a restart |
-| AC-24 | Replayed and out-of-order events do not corrupt current agent state. | Yes | PASS | EXT-21 (`duplicate`), EXT-22 (`stale`, state unchanged) |
-| AC-25 | Agent-reported state remains distinct from process state and terminal activity. | Yes | PASS | Three separate fields in the API, the supervision view and the session details; `views.test.tsx`; end-to-end step on the supervision view |
-| AC-26 | Unavailable or stale semantic state is explicitly represented. | Yes | PASS | *unknown* without an adapter or after a run, *stale* after 15 minutes, freshness and source shown (EXT-23, `views.test.tsx`) |
-| AC-27 | Native adapter payloads are filtered locally before transmission. | Yes | PASS | `agent-bridge adapter hook` keeps only the kind of a hook (`only_the_kind_of_hook_survives`, `codex_notifications_report_completed_turns_only`); the OpenCode plugin sends the event kind only; EXT-24 |
-| AC-28 | Conversation contents and credentials are excluded from persisted adapter events and diagnostics. | Yes | PASS | EXT-24: synthetic secrets sent through every hook are in no file, database or log at `trace`; real qualification: no prompt in the journal, notifications, runs, integrations or logs. The terminal screen of a session is stored as for every session since v0.2.0 (documented) |
-| AC-29 | At least one real agent adapter is fully qualified against an actual supported agent version. | Yes | PASS | Claude Code 2.1.337 on Windows 11, real interaction twice, the second with the release candidate `fbddd76` ([agent-integrations.md](docs/agent-integrations.md#claude-code)) |
-| AC-30 | Additional agent adapters are qualified or their unsupported and experimental status is accurately documented. | No | PASS | Codex CLI and OpenCode marked experimental with what was and was not observed; Gemini CLI not shipped because not installed ([agent-integrations.md](docs/agent-integrations.md)) |
-| AC-31 | Adapter activation is explicit and preserves existing agent configuration. | Yes | PASS | Off by default; turned on only after a preview and a confirmation (interface, `--yes`); EXT-26: only Agent Bridge's own files and option; real Claude Code: `~/.claude/settings.json` and project settings unchanged |
-| AC-32 | Adapter removal preserves unrelated configuration changes. | Yes | PASS | EXT-26 and EXT-27: turning off removes only the files Agent Bridge wrote and keeps any it finds changed |
-| AC-33 | Adapter failure or daemon unavailability does not permanently block native agent execution. | Yes | PASS | EXT-25: exit 0 within 5 s with no output whatever Agent Bridge does; measured on five targets: 3 to 14 ms answered, about 2 s at most otherwise; real: adapter turned off while Claude Code ran |
-| AC-34 | A custom adapter can integrate without modifying daemon source code. | Yes | PASS | EXT-28: `examples/custom-adapter` from [developing-an-adapter.md](docs/developing-an-adapter.md), on three systems in the SDK job, on the release build of five targets and on each published archive (release run [47871468143](https://github.com/OmegaMc1331/agent-bridge/actions/runs/47871468143), five jobs “Use the published release through its integration API”; again on Windows with the downloaded archive) |
-| AC-35 | Integration manifests are validated and do not trigger automatic arbitrary code execution. | Yes | PASS | EXT-29: invalid and hostile manifests refused with `422`, nothing run |
-| AC-36 | Profile export excludes sensitive information by default. | Yes | PASS | EXT-30; release build check with the v0.4.0 fixture's synthetic `API_TOKEN` |
-| AC-37 | Imported profiles require validation and never execute automatically. | Yes | PASS | EXT-31: unreviewed profiles cannot start a session; nothing runs on import; end-to-end import and review |
-| AC-38 | Integration and token management are usable from the existing interface. | Yes | PASS | Settings → Integrations, API tokens, Agents; end-to-end in Chromium and Firefox on three systems; screenshots |
-| AC-39 | Agent semantic notifications never approve actions or control agents automatically. | Yes | PASS | Rules only create notifications; no approve control (the end-to-end test checks there is none); the integration API has no route that acts on an agent |
-| AC-40 | Essential event overflow is bounded or the suspected defect is experimentally disproved. | Yes | PASS | F-01 fixed: bounded ordered overflow, `f01_…` (EXT-13) |
-| AC-41 | Distinct pending Git reads are bounded or the suspected defect is experimentally disproved. | Yes | PASS | F-02 fixed: 64 in all, 16 per place, cancellation, `f02_…` (EXT-12) |
-| AC-42 | Cross-tab notification behaviour is tested and its remaining guarantees are accurately documented. | Yes | PASS | F-03 fixed; EXT-14 (Chromium) and unit tests; guarantees in the [audit](docs/v0.5.0-audit.md#guarantees-after-f-03-and-f-04) |
-| AC-43 | Event and notification consistency across interruption is investigated and qualified. | Yes | PASS | F-04 fixed: one transaction; `f04_…` (EXT-35); guarantees documented |
-| AC-44 | Existing Git safety and worktree regression suites pass. | Yes | PASS | G-01 to G-22 in CI [47855959380](https://github.com/OmegaMc1331/agent-bridge/actions/runs/47855959380); Q-01 to Q-08 on five targets: 4 of 5 in run 47801011718 (F-10, a test race), 5 of 5 in run 47807845381 |
-| AC-45 | Existing supervision regression suites pass. | Yes | PASS | SUP-01 to SUP-28 in CI [47855959380](https://github.com/OmegaMc1331/agent-bridge/actions/runs/47855959380) (daemon, web unit, end-to-end); after the SUP-16 and SUP-19 test fixes (F-09, F-10) |
-| AC-46 | Existing terminal fidelity and runtime qualification suites pass. | Yes | PASS | Terminal fidelity in CI [47855959380](https://github.com/OmegaMc1331/agent-bridge/actions/runs/47855959380); S-01 to S-12 on five targets (run 47801011718); reload repetitions 30 of 30 and two runs of the whole suite in each of the seven configurations (run [47855966255](https://github.com/OmegaMc1331/agent-bridge/actions/runs/47855966255), after the test fixes of F-09, F-13 and F-14) |
-| AC-47 | Public API and adapter load do not introduce critical runtime regressions. | Yes | PASS | S-13 on five targets; integration measurements; the only regression is 1.6 MiB of memory on Linux x64, a fixed amount, not critical (L-11) |
-| AC-48 | Performance is compared with v0.4.0 under representative integration workloads. | Yes | PASS | Five pairs per target with and without Git activity, integration workloads, S-11 and S-13 ([Performance](#performance)) |
-| AC-49 | The generic integration API is qualified on all five distribution targets. | Yes | PASS | S-13 and the integration measurements on the five targets; release build check on the five targets (CI [47855959380](https://github.com/OmegaMc1331/agent-bridge/actions/runs/47855959380)) and on each published archive (release run [47871468143](https://github.com/OmegaMc1331/agent-bridge/actions/runs/47871468143), five jobs “Use the published release through its integration API”; again on Windows with the downloaded archive) |
-| AC-50 | Integration-specific platform and agent-version limitations are accurately documented. | Yes | PASS | Agent table with versions and systems; [platform-support.md](docs/platform-support.md#integrations); L-01 to L-04 |
-| AC-51 | New interface features receive keyboard and automated accessibility checks. | Yes | PASS | axe (WCAG 2.1 A and AA) on each new view and dialog and a keyboard-only step in the end-to-end test, Chromium and Firefox on three systems; F-12 documented |
-| AC-52 | Installation, upgrade and uninstallation remain functional on all five distribution targets. | Yes | PASS | Installer tests on the five targets, updating from v0.4.0 and v0.3.0 (CI [47855959380](https://github.com/OmegaMc1331/agent-bridge/actions/runs/47855959380), release [47871468143](https://github.com/OmegaMc1331/agent-bridge/actions/runs/47871468143) before publication); the public installation commands after publication (the one-line installers of the README with the published 0.5.0: sh on Linux x64, Linux ARM64, macOS Apple silicon and macOS Intel, Windows PowerShell 5.1 and PowerShell 7 on Windows; each installed, started and uninstalled it) |
-| AC-53 | Published SDK packages are usable and their distribution status is accurately documented. | Yes | PASS | `agent-bridge-sdk-0.5.0.crate` and `agent-bridge-sdk-0.5.0.tgz` attached to the release, listed in `SHA256SUMS` and attested; each used from a project of its own against the published Linux binary (release run [47871468143](https://github.com/OmegaMc1331/agent-bridge/actions/runs/47871468143)); [sdk-rust.md](docs/sdk-rust.md), [sdk-typescript.md](docs/sdk-typescript.md) and the CHANGELOG say they are release files, not published on crates.io or npm (L-09) |
-| AC-54 | Release artifacts and checksums carry verified provenance attestations. | Yes | PASS | `SHA256SUMS` covers the seven files; `gh attestation verify` succeeds for the eight files (the seven and `SHA256SUMS`) in the release workflow and again after download; each attestation names `.github/workflows/release.yml`, `refs/tags/v0.5.0` and commit `4019758` |
-| AC-55 | All new commits comply with the requested Git attribution rules. | Yes | PASS | The 42 commits from `023c6a0` to `4019758` and the commits made after publication, which record F-15 in the audit and add this report, all authored and committed by `OmegaMc1331 <104301205+OmegaMc1331@users.noreply.github.com>`; no trailer; no message mentions a generator or an assistant ([Git audit](#git-audit)) |
-| AC-56 | Release tag, source commit, binary versions and provenance are consistent. | Yes | PASS | Annotated tag `v0.5.0` (object `272947f`) on `4019758`, the commit CI and the last runtime qualification ran on; `Cargo.toml`, `web/package.json` and `sdk/typescript/package.json` say 0.5.0; each published binary prints `agent-bridge 0.5.0` (release run, and again on Windows); the attestations name the tag and that commit |
-| AC-57 | Extensibility introduces no telemetry, remote service requirement or automatic agent orchestration. | Yes | PASS | No outgoing connection beyond the loopback interface (the SDKs and the adapter client accept loopback addresses only); nothing downloaded; no route or rule starts, answers or approves an agent |
-| AC-58 | Remaining limitations and unresolved findings are accurately documented. | Yes | PASS | [Audit](docs/v0.5.0-audit.md): F-01 to F-15 with outcomes, L-01 to L-13; CHANGELOG known limitations; this report |
+| AC-01 | Existing v0.5.0 user data is preserved during upgrade. | Yes | PASS | HARD-30: the installer tests update the published v0.5.0 and v0.4.0 archives, with tokens and an imported profile, on the five targets (CI 48080960620; release run 48149219454 on the archives then published, same checksums); after publication the public PowerShell command installed v0.5.0, made a project and a session, updated to 0.5.1 and both were still there (Windows, in a folder of its own); each published archive upgrades a v0.4.0 database after a backup. Schema 5, unchanged |
+| AC-02 | Terminal connection attempts have bounded deadlines and cannot remain pending indefinitely. | Yes | PASS | Three stages with deadlines (5 s, 5 s, 10 s); HARD-01 to HARD-03 fail with the v0.5.0 code; end-to-end on three systems in two browsers; again with the published Windows binary (13 of 13 reconnection, recovery and workspace sync tests in Chromium) |
+| AC-03 | Obsolete WebSocket connection attempts cannot modify current terminal state or retain control. | Yes | PASS | HARD-05 (fails with v0.5.0), HARD-06; "control moves between two browsers and a reload does not take it back" |
+| AC-04 | Interrupted sessions are reconciled without automatically relaunching agents. | Yes | PASS | HARD-04, HARD-07; S-14: relaunched by the daemon 0 on the five targets after a stop and a kill |
+| AC-05 | The historical F-15 reconnection failure is addressed by deterministic regression tests. | Yes | PASS | F-01: nine unit tests with a fake socket and fake timers, seven failing with the v0.5.0 code; a hundred dropped connections end to end |
+| AC-06 | SSE revocation during historical replay is reproduced or experimentally ruled out, and any confirmed defect is fixed. | Yes | PASS | Reproduced: HARD-09 fails with v0.5.0 (the whole replay is sent); fixed (F-02); HARD-08 to HARD-11 |
+| AC-07 | Revoked subscriptions stop authorizing new event delivery within the documented bound. | Yes | PASS | HARD-08 to HARD-11; S-14 on the released code: 1,465 to 5,993 revocations per run, slowest 822.6 ms against 1 s; after publication `token_revoked` 1 ms after the revocation (Windows) and the stream ended on each published archive |
+| AC-08 | Expired tokens cannot retain authorized SSE access indefinitely. | Yes | PASS | HARD-12, HARD-13 (fail with v0.5.0, up to 60 s); S-14: expiry told within 31 ms at most; after publication `token_expired` 1 ms after the expiry (Windows) |
+| AC-09 | Slow subscribers release application resources within documented bounds after authorization ends. | Yes | PASS | HARD-11 (fails with v0.5.0: the slot was kept until the send timed out, up to 60 s); `too_slow` after 60 s unread; S-14 after the idle period: no subscription, no request running |
+| AC-10 | SSE replay failures and retention gaps are handled without silently claiming successful recovery. | Yes | PASS | HARD-14 (N-05 found and fixed), HARD-15 |
+| AC-11 | Default profile export excludes custom environment values without relying on secret detection heuristics. | Yes | PASS | F-04; HARD-16 (fails with v0.5.0); after publication through the API and the CLI (Windows) and on each published archive |
+| AC-12 | Custom arguments and other potentially private profile fields require explicit sharing decisions by default. | Yes | PASS | HARD-17: nothing preselected; a custom export holds exactly what is picked, after confirmation |
+| AC-13 | The profile export preview matches the actual exported file. | Yes | PASS | HARD-18, in both modes, API and CLI |
+| AC-14 | Imported profiles never execute automatically and retain explicit review safeguards. | Yes | PASS | HARD-19; each published archive imports a profile unreviewed |
+| AC-15 | Resource-scoped event responses do not expose unauthorized global activity counters or bounds. | Yes | PASS | F-05, HARD-20 (v0.5.0 gave the global sequence and `latest`); each published archive: a token limited to one project pages by id and sees no global sequence |
+| AC-16 | Event cursors cannot bypass token permissions or resource restrictions. | Yes | PASS | HARD-21: malformed, altered, foreign and removed cursors refused |
+| AC-17 | Public API compatibility changes are versioned, documented and tested. | Yes | PASS | API 1.1 through `Agent-Bridge-API-Version`; `api/openapi.yaml` version 1.1, checked against the daemon in CI on three systems; [integration API](docs/integration-api.md#version-11); the published binary reports versions 1.0 and 1.1 |
+| AC-18 | Project, repository, worktree, session and execution isolation is verified through actual API responses. | Yes | PASS | HARD-22, HARD-23; EXT-05 to EXT-07 on the five targets |
+| AC-19 | Execution-scoped tokens cannot access unauthorized later executions of the same session. | Yes | PASS | F-06; HARD-23 fails without the fix; again on the published Windows binary |
+| AC-20 | Integration resource limits remain effective under prolonged load. | Yes | PASS | HARD-24; S-14 on the five targets: 18,245 to 111,228 requests refused with `429` per run, requests in flight at most 60 under the limit of 64, nothing held after the idle period |
+| AC-21 | Repeated token and execution lifecycle operations do not cause unbounded resource accumulation. | Yes | PASS | HARD-25; S-14: 138 to 554 sessions created and deleted, tokens left 31 of 31 kept, memory levelling off within each daemon's life, handles back to their baseline; 1,000 tokens locally: private memory 8.9 → 8.7 MiB |
+| AC-22 | Dialog initial focus and keyboard navigation follow the documented accessibility contract. | Yes | PASS | F-08; HARD-26 (seven of eight tests fail with v0.5.0); axe audit of the integration views in Chromium and Firefox |
+| AC-23 | Codex CLI is natively qualified where authorized environments are available, or its experimental status is accurately documented. | No | PASS (status documented) | Native qualification not reached: Codex 0.174.0 launched with the adapter, the account's usage limit refused the prompt, no event (HARD-27, NOT TESTED beyond launch). Experimental status and what was observed: [agent integrations](docs/agent-integrations.md#codex-cli), L-01 |
+| AC-24 | OpenCode is natively qualified where authorized environments are available, or its experimental status is accurately documented. | No | PASS (status documented) | Partly observed with OpenCode 1.19.4: connected, turn started and completed; no answer, no event at exit (HARD-28, PARTIAL). Experimental status: [agent integrations](docs/agent-integrations.md#opencode), L-01 to L-04 |
+| AC-25 | Previously qualified Claude Code integration behaviour remains functional. | Yes | PASS | HARD-29: Claude Code 2.1.339 on Windows 11, the eight events on one run, attribution to the right run, turning off while running; the adapter tests with the fixture on the released code; the example adapter against each published archive |
+| AC-26 | Adapter activation and removal preserve unrelated native agent configuration. | Yes | PASS | HARD-27 to HARD-29: Codex, OpenCode and Claude Code configuration unchanged by turning on and off; EXT-26 and EXT-27 on the released code |
+| AC-27 | Synthetic secrets are excluded from unauthorized exports, events, notifications and diagnostics. | Yes | PASS | HARD-16 (exports); EXT-24 (events, notifications, logs at `trace`) on the released code |
+| AC-28 | The targeted security and dependency audit is completed with no unresolved applicable critical vulnerability. | Yes | PASS | [Security audit](#security-audit); `cargo audit` and `npm audit` in CI 48080960620 without vulnerability; N-04 fixed |
+| AC-29 | The Rust and TypeScript SDKs support the documented integration contract. | Yes | PASS | 7 Rust and 6 TypeScript tests on three systems; the published packages in projects of their own against the published binary (release run, Linux x64; locally, Windows) |
+| AC-30 | Compatibility with v0.5.0 SDKs is tested and any necessary restrictions are documented. | Yes | PASS | HARD-31: the published v0.5.0 packages keep working with a token for all projects and get `400 api_version_required` with a scoped one; L-07 |
+| AC-31 | Existing Git safety and worktree regression suites pass. | Yes | PASS | G-01 to G-22, worktree tests, Q-01 to Q-08 (also with Apple's Git) on the five targets on the released code |
+| AC-32 | Existing supervision and integration regression suites pass. | Yes | PASS | SUP-01 to SUP-28 and EXT-01 to EXT-35 on the five targets on the released code |
+| AC-33 | Existing terminal fidelity and runtime qualification suites pass. | Yes | PASS | Terminal fidelity 9 of 9; S-01 to S-13 41 of 41, a million lines and 20 resize runs on the five targets; activity and reload configurations 7 of 7; HARD-32 |
+| AC-34 | The new prolonged runtime and integration recovery qualification passes. | Yes | PASS | S-14 on the released product code, 48092000913: two hours on Windows, Linux x64 and macOS Apple silicon, 30 minutes on Linux ARM64 and macOS Intel, all checks passed |
+| AC-35 | Performance is compared with v0.5.0 using representative and reproducible workloads. | Yes | PASS | `scripts/measure.mjs` (with and without Git activity) and `scripts/integration-measure.mjs`, the two builds alternated on the same runner, nine runs; raw results in `docs/measurements/v0.5.1-*` |
+| AC-36 | Significant performance regressions are investigated and accurately documented. | Yes | PASS | No difference meets the regression test on the released code; every difference above 10% investigated across runs ([Performance](#performance)); L-13, L-15, L-16, L-18 |
+| AC-37 | Backend security corrections are qualified on all five distribution targets. | Yes | PASS | HARD-08 to HARD-23 in the daemon's integration tests on the five targets (48082503476, 48126956275); S-14 on the five; revocation, scoped tokens and profile export on each published archive |
+| AC-38 | Installation, upgrade and uninstallation remain functional on all five distribution targets. | Yes | PASS | Installer suites on the five targets before publication, on the archives then published; after publication the public one-line installer on the five systems (release run 48149219454); the macOS Apple silicon job, given no runner three times, ran in the fifth attempt; the public update from v0.5.0 on Windows |
+| AC-39 | Published SDK packages are tested from external consumer projects. | Yes | PASS | Release job "Use the published SDK packages" (Linux x64); locally on Windows from the downloaded packages: Rust and TypeScript consumers against the published binary, both ok |
+| AC-40 | Release archives and SDK packages have verified checksums and provenance attestations. | Yes | PASS | `sha256sum -c SHA256SUMS`: seven files OK; GitHub's recorded digests: eight OK; `gh attestation verify`: eight, `refs/tags/v0.5.1`, commit `97f35cc`, `release.yml`, run 48149219454; and in the release job that verifies them |
+| AC-41 | All new commits comply with the requested Git attribution rules. | Yes | PASS | [Git audit](#git-audit): 44 commits, all authored and committed by the configured identity, no trailer, no mention of a generator or an assistant |
+| AC-42 | Release tag, qualified source commit, binary versions and provenance are consistent. | Yes | PASS | Tag object `5ff067b` → `97f35cc`, whose product code is the qualified `0563114` (empty diff of the crates, web interface, SDKs, lockfiles and packaging scripts); attestations name `97f35cc` and `refs/tags/v0.5.1`; `agent-bridge 0.5.1` on each published archive; SDK packages 0.5.1; API contract 1.1 |
+| AC-43 | Remaining findings and limitations are accurately documented. | Yes | PASS | [Audit](docs/v0.5.1-audit.md): F-01 to F-12, N-01 to N-10, L-01 to L-18; CHANGELOG; this report |
+| AC-44 | The product remains local, independent, and free of automatic agent orchestration or telemetry. | Yes | PASS | No change adds an outgoing connection beyond the loopback interface, a download or a data collection; no route or rule starts, answers or approves an agent; interrupted sessions are never relaunched (HARD-07, S-14) and imported profiles never run (HARD-19) |
 
 ## Platform qualification
 
-| Target | Build and smoke test | Rust tests | Release build check | Git qualification | Runtime scenarios, S-13 | Browser end-to-end | Performance and integration measurements | Installers | After publication |
-|---|---|---|---|---|---|---|---|---|---|
-| Windows x86_64 | Yes | All | Yes | Yes | Yes | Chromium, Firefox | Yes | Yes | Yes: public installer (PowerShell 5.1 and 7), integration API check, example adapter; again locally |
-| Linux x86_64 | Yes | All | Yes | Yes | Yes | Chromium, Firefox | Yes | Yes | Yes: public installer, integration API check, example adapter, published SDKs |
-| Linux ARM64 | Yes | Git and PTY crates, daemon working tree and supervision tests | Yes | Yes | Yes | — | Yes | Yes | Yes: public installer, integration API check, example adapter |
-| macOS Apple silicon | Yes | All | Yes | Yes, also with Apple's Git | Yes | Chromium, Firefox | Yes | Yes | Yes: public installer, integration API check, example adapter |
-| macOS Intel | Yes | Git and PTY crates, daemon working tree and supervision tests | Yes | Yes, also with Apple's Git | Yes | — | Yes | Yes | Yes: public installer, integration API check, example adapter |
+| Target | Build and smoke test | Rust tests | Release build check | HARD and integration tests | Git qualification, Q-01 to Q-08 | Runtime scenarios, S-13 | S-14 | Browser end-to-end | Performance and integration measurements | Installers | After publication |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| Windows x86_64 | Yes | All (346) | Yes | Yes | Yes | Yes | 2 h: pass | Chromium, Firefox | Yes | Yes | Public installer (PowerShell 5.1 and 7), published archive check, example adapter; locally: update from v0.5.0 with the public commands, the checks after publication, both SDKs, reconnection end to end |
+| Linux x86_64 | Yes | All (338) | Yes | Yes | Yes | Yes | 2 h: pass | Chromium, Firefox | Yes | Yes | Public installer, published archive check, example adapter, published SDKs |
+| Linux ARM64 | Yes | Git and PTY crates, daemon working tree, supervision and integration tests | Yes | Yes | Yes | Yes | 30 min: pass | — | Yes | Yes | Public installer, published archive check, example adapter |
+| macOS Apple silicon | Yes | All (336) | Yes | Yes | Yes, also with Apple's Git | Yes | 2 h: pass | Chromium, Firefox | Yes | Yes | Public installer, published archive check, example adapter |
+| macOS Intel | Yes | Git and PTY crates, daemon working tree, supervision and integration tests | Yes | Yes | Yes, also with Apple's Git | Yes | 30 min: pass | — | Yes | Yes | Public installer, published archive check, example adapter |
 
-The generic integration API (tokens, scopes, reads, limits, streams, revocation, adapter events, the hook command) is qualified on the five targets by S-13, the integration measurements and the release build check. The SDKs are tested on Windows, Linux x64 and macOS Apple silicon. Real agents were run on Windows 11 only ([platform-support.md](docs/platform-support.md#integrations)).
+The backend corrections (HARD-08 to HARD-23) are tested by the daemon's integration tests, which run on the five targets in the runtime qualification and on Windows, Linux x64 and macOS Apple silicon in CI. The SDKs are tested on Windows, Linux x64 and macOS Apple silicon. Real agents were run on Windows 11 only ([platform support](docs/platform-support.md)).
 
 ## Installer qualification
 
-The installer suites (`tests/installers`: installation, update, reinstallation, downgrade, uninstallation, concurrency, recovery and the installer contract) ran in CI [47855959380](https://github.com/OmegaMc1331/agent-bridge/actions/runs/47855959380) on the five targets with the candidate, and in the Release run [47871468143](https://github.com/OmegaMc1331/agent-bridge/actions/runs/47871468143) on the archives that were then published (124 tests per configuration on Linux and macOS, 124 and 110 on Windows with Windows PowerShell 5.1 and PowerShell 7; none failed; the skipped ones belong to another system or shell). Both update the published v0.3.0 to 0.5.0 and keep every piece of user data, and update the published v0.4.0 to 0.5.0, then reinstall, refuse a downgrade unless it is allowed, downgrade when it is, and uninstall while keeping the data directory.
+The installer suites (`tests/installers`: installation, update, reinstallation, downgrade, uninstallation, concurrency, recovery and the installer contract) ran in CI [48080960620](https://github.com/OmegaMc1331/agent-bridge/actions/runs/48080960620) on the five targets with the build of `0563114`, and in the release run [48149219454](https://github.com/OmegaMc1331/agent-bridge/actions/runs/48149219454) on the archives that were then published: the five checksums each installer job computed are those of the published files. In the release run, 124 tests per shell on Linux and macOS (dash, bash, ksh, BusyBox and zsh; 115 passed on Linux, 114 on macOS, the rest belonging to another system), 38 more with a shell under Rosetta on Apple silicon; on Windows 124 under Git Bash and 110 with each of Windows PowerShell 5.1 and PowerShell 7 (70 and 92 passed, the rest belonging to another system); none failed. Each configuration updated the published v0.5.0 and v0.4.0 archives with tokens and an imported profile, reinstalled, refused a downgrade unless allowed, downgraded when it was, and uninstalled while keeping the data directory (HARD-30).
 
-After publication, the Release run's last jobs used the published release:
+After publication, the release run's last jobs used the published release:
 
 | Check | Windows x86_64 | Linux x86_64 | Linux ARM64 | macOS Apple silicon | macOS Intel |
 |---|---|---|---|---|---|
-| Public one-line installer: download, install, start, uninstall 0.5.0 | Pass (PowerShell 5.1 and 7) | Pass | Pass | Pass | Pass |
-| `scripts/published-check.mjs` on the published archive: version, upgrade of a v0.4.0 database after a backup, token, scopes, browser refusal, revocation and stream end, command line, profiles, stop | 8 of 8 | 8 of 8 | 8 of 8 | 8 of 8 | 8 of 8 |
+| Public one-line installer: download, install, start, uninstall 0.5.1 | Pass (PowerShell 5.1 and 7) | Pass | Pass | Pass | Pass |
+| `scripts/published-check.mjs` on the published archive: version 0.5.1, upgrade of a v0.4.0 database after a backup, token, scopes, API 1.1 for a scoped token, revocation and stream end, command line, profiles, stop | 9 of 9 | 9 of 9 | 9 of 9 | 9 of 9 | 9 of 9 |
 | Example adapter on the published archive | Pass | Pass | Pass | Pass | Pass |
 | Published SDK packages against the published binary | | Rust and TypeScript: pass | | | |
 
-On Windows, the files were downloaded again into an empty folder: `sha256sum -c SHA256SUMS` passed for the seven files, `gh attestation verify` for the eight, and the published `agent-bridge.exe`, run from that folder without installing it, printed `agent-bridge 0.5.0`, passed the eight steps of `scripts/published-check.mjs` and the example adapter check. The published v0.4.0 then refused the upgraded database (“the database uses schema version 5, but this version of Agent Bridge supports up to 4”) and left it byte-identical; the schema 4 backup was there.
+Locally on Windows, in folders of their own (a temporary install directory and data directory, the user PATH untouched):
+
+- **Public commands.** `install.ps1` from `main` with `AGENT_BRIDGE_INSTALL_VERSION=v0.5.0` installed 0.5.0; a project, an agent profile and a session were made; the same command without a version updated to 0.5.1, and the project and the session were still there; `uninstall.ps1` removed the binary and kept the data; the user PATH was unchanged.
+- **Downloaded files.** The files were downloaded into an empty folder; `sha256sum -c SHA256SUMS` passed for the seven files and GitHub's recorded digests for the eight; `gh attestation verify` passed for the eight. The published `agent-bridge.exe`, run from that folder without installing it, printed `agent-bridge 0.5.1`. With it:
+  - the checks after publication passed: API 1.1 reported, profile export through the API and the CLI without value or argument, a token limited to one run losing the session when it restarts, `token_revoked` 1 ms and `token_expired` 1 ms after the event;
+  - both SDK consumer projects passed with the published packages;
+  - the reconnection, terminal recovery and workspace sync end-to-end tests passed in Chromium, 13 of 13.
+- **Install scripts.** `install.sh`, `install.ps1`, `uninstall.sh` and `uninstall.ps1` at the raw URLs of `main` and of the tag are byte-identical to those of the tag (and unchanged since v0.5.0).
 
 ## Git audit
 
 | Item | Value |
 |---|---|
 | Identity | `OmegaMc1331 <104301205+OmegaMc1331@users.noreply.github.com>`, the identity configured in the repository; it was not changed |
-| New commits | 42 from `023c6a0` (the v0.4.0 delivery report, `main` before this version) to `4019758`, listed below, then the commits made after publication, which record F-15 in the audit and add this report; every one authored and committed by that identity, none signed |
-| AI co-authors | none: no `Co-authored-by` or other trailer, and no message mentions a generator or an assistant (`git log --format=%B 023c6a0..4019758` and `--format=%(trailers)`) |
-| Final `main` | `4019758`, fast-forwarded from `023c6a0` without force, then the commits made after publication, which record F-15 in the audit and add this report |
-| History | `023c6a0` is an ancestor of `4019758` (`git merge-base --is-ancestor`); nothing published was rewritten |
-| Tags | `v0.1.0` to `v0.4.0` unchanged (same objects as before the work); `v0.5.0` is a new annotated tag |
-| Branches | `agent-supervision`, `git-integration`, `release-v0.2.0` and `v0.2.2` unchanged; work branch `extensibility` |
+| New commits | 44 from `2532089` (`main` before this version) to `97f35cc`, listed below, then the commit that adds this report; every one authored and committed by that identity, none signed, as in earlier versions |
+| AI co-authors | none: no `Co-authored-by` or other trailer, and no message mentions a generator or an assistant (`git log --format=%B 2532089..97f35cc`) |
+| Final `main` | `97f35cc` at publication, fast-forwarded from `2532089` without force; then the commit that adds this report |
+| History | `2532089` is an ancestor of `97f35cc`; nothing published was rewritten |
+| Tags | `v0.1.0` to `v0.5.0` unchanged (same objects as before the work, compared with `git ls-remote`); `v0.5.1` is a new annotated tag |
+| Branches | `agent-supervision`, `extensibility`, `git-integration`, `release-v0.2.0` and `v0.2.2` unchanged; work branch `hardening` at `97f35cc` |
 
-- `6d754b8` Bound pending supervision events and save notifications with them
-- `5961fa1` Limit outstanding Git reads
-- `36a610d` Coordinate desktop notifications across tabs
-- `865252c` Add the integration API, scoped tokens and agent adapters
-- `384155c` Add the Rust SDK and integration commands to the CLI
-- `600a444` Describe the integration API in OpenAPI and check it against the daemon
-- `a093a69` Add the TypeScript SDK
-- `8ad333e` Add a custom adapter example and commands to register integrations
-- `c55117d` Open a dialog started from another one outside its form
-- `9e53064` Manage integrations, API tokens and portable profiles from the interface
-- `239b797` Upgrade a database written by v0.4.0 in the migration tests
-- `b941a4f` Name an adapter whose name already says adapter only once
-- `4f5d2fc` Mark the Codex and OpenCode adapters with what was tested on the real agents
-- `6905c67` End event subscriptions of clients that stop reading
-- `139bb82` Check that nothing a hook receives is stored or logged
-- `837e49d` Check both SDK packages from projects of their own
-- `38eed1b` Update from v0.4.0 and v0.3.0 in the installer tests
-- `a646e14` Measure terminal output under integration load (S-13)
-- `06aabc9` Attach both SDK packages to the release and check them once published
-- `707bb47` Version 0.5.0
-- `eaf7b4f` Check that a hook returns at once whatever state Agent Bridge is in
-- `bf3ef7e` List the scopes a token can be given with token scopes
-- `acf2944` Check every route against a token holding each other scope
-- `3c7c7e7` Change the last character of a token for real when tampering with it
-- `fbddd76` Document integrations, adapters, SDKs and the v0.5.0 audit
-- `3068e11` Check that an expired token is refused and listed as expired
-- `f7c5e9d` Describe v0.5.0 in the changelog, the README and the existing docs
-- `470d05b` Measure what the integration API costs against v0.4.0
-- `df0c659` Add screenshots of the integration views taken with the release candidate
-- `45c2cb4` Make two timing-sensitive tests independent of runner load
-- `9642473` Document the integration measurements and the two test findings of the qualification
-- `a516f5b` Wait for the fixture to finish writing its file in G-06
-- `2cc47e7` Check the integration, token and profile views from the keyboard alone
-- `d905d58` Wait a moment before retrying a quick reload Chromium refused
-- `5cd8552` Record the comparison with v0.4.0 and the cost of the integration API
-- `8cd4a9d` Update the test counts and record the last findings of the qualification
-- `1f4057e` Check the release build and the published archives through the integration API on every target
-- `fb90535` List every adapter event type in the changelog
-- `713cd6e` Check only the exit notification in the notification center too in SUP-16
-- `3841a8d` Record the second check of SUP-16 in the audit
-- `4571978` Wait for the first window's workspace to be saved before opening a second one
-- `4019758` Record the second-window workspace race in the audit
-- then, after publication, the commits made after publication, which record F-15 in the audit and add this report
+- `6017744` Bound terminal connection attempts
+- `f162785` Enforce authorization during event replay and expire streams on time
+- `303c526` Answer refused integration requests instead of resetting them
+- `1e21499` Protect scoped event cursors
+- `1ba7527` Restrict execution-level access
+- `65bb707` Tell version 1.1 streams where to resume from the start
+- `717fb58` Speak version 1.1 of the integration API in the SDKs and the CLI
+- `ddbf812` Forget rate limit buckets as soon as they refill
+- `15a68ee` Sweep refilled rate limit buckets every second
+- `7ad253a` Say that another page follows a page of the largest size
+- `cf55881` Qualify prolonged use and recovery against v0.5.0
+- `ec8a212` Export profiles without guessing what is secret
+- `cf44e4d` Open dialogs where the keyboard is expected
+- `6c2fb7e` Qualify terminal recovery in real browsers
+- `bce2b68` Check terminal fidelity while the view reconnects under integration load
+- `f7f96c0` Set the version to 0.5.1
+- `0f5b0bd` Update from v0.5.0 and v0.4.0 in the installer tests
+- `e525606` Close the server side of a dropped test socket with a code a page may use
+- `302c4fb` Audit the Rust crates and npm packages in CI
+- `509efa8` Check that a token revoked before its replay opens no stream
+- `cfdd704` Check the published binaries and SDK packages against API 1.1
+- `d91e290` Pace the sessions the busy expiring stream test starts
+- `6a32022` Let S-14 finish two-hour runs and judge memory by whether it levels off
+- `4a0e4d6` Update serde_json past two advisories
+- `a38b93a` Look for the end of a burst in the screen a lagging watcher is sent
+- `4480eec` Run the integration security tests on all five targets in qualification
+- `02be4ce` Follow the exit's notification in the SUP-13 test
+- `6600508` Document terminal recovery, event stream security and API version 1.1
+- `92764bf` Record the v0.5.1 adapter runs and where the hardening is tested
+- `2401ef0` Leave S-14's revocation check unjudged when a restart cuts its stream
+- `58c6edb` Check SUP-19's refreshes against their own rule, not their arrival
+- `60964b9` Read the retention range and each replay page from one snapshot
+- `f1b88e8` Wait for the announced unread flag in S-03 and S-06
+- `13cfe60` Read session runs and the event range through indexes
+- `7d7980e` Forward nothing from a connection the recovery test has dropped
+- `237e464` Leave the recovery test's relay out of the page's console errors
+- `efd814c` Start a daemon when a crashed one lets go of the lock without answering
+- `dba191c` Tell S-14's agents left behind from programs that took their ids
+- `59a4399` Hand over a workspace change whose save a page reload cut off
+- `0563114` Keep a workspace change the page has not saved across a resync
+- `5408812` Read S-14's process figures without holding up the test
+- `e4ebf61` Delete the tokens of S-14 whose deletion a restart cut
+- `b8ba314` Find by name an S-14 token whose creation a restart cut
+- `97f35cc` Document the v0.5.1 audit and qualification
 
 ## Release
 
 | Item | Value |
 |---|---|
-| Release commit | `4019758` (“Record the second-window workspace race in the audit”), the tagged commit, on which CI run [47855959380](https://github.com/OmegaMc1331/agent-bridge/actions/runs/47855959380) passed 23 of 23 jobs (one job, never given a macOS runner by GitHub, was run again) and the runtime qualification [47855966255](https://github.com/OmegaMc1331/agent-bridge/actions/runs/47855966255) 8 of 8 |
-| Final `main` | `4019758` at publication, fast-forwarded from `023c6a0` without force; then the commits made after publication, which record F-15 in the audit and add this report |
-| Tag | `v0.5.0`, annotated (object `272947f`), “Agent Bridge v0.5.0 — Extensibility”, on `4019758`, tagged by `OmegaMc1331` |
-| Release | [Agent Bridge v0.5.0 — Extensibility](https://github.com/OmegaMc1331/agent-bridge/releases/tag/v0.5.0), published 2026-12-07 by the Release workflow, not a draft or a prerelease, marked latest; notes taken from the CHANGELOG |
-| Workflow | Release run [47871468143](https://github.com/OmegaMc1331/agent-bridge/actions/runs/47871468143), 26 of 26 jobs: web interface, five builds with smoke tests, the macOS Intel build run on an Intel runner, SDK packages, installers on the five archives with updates from the published v0.4.0 and v0.3.0, publication, verification of the published files and their provenance, the published SDK packages, the integration API on the five published archives, the public installers on the five targets |
-| Archives | `agent-bridge-v0.5.0-x86_64-pc-windows-msvc.zip`, `-x86_64-unknown-linux-gnu.tar.gz`, `-aarch64-unknown-linux-gnu.tar.gz`, `-x86_64-apple-darwin.tar.gz`, `-aarch64-apple-darwin.tar.gz` |
-| SDK packages | `agent-bridge-sdk-0.5.0.crate`, `agent-bridge-sdk-0.5.0.tgz` (release files only) |
-| SHA-256 | `59ab0304…fe94` Windows x86_64, `c29cb9c7…2371` Linux x86_64, `7e0ab40f…d6ae` Linux ARM64, `73a9290f…c55a` macOS Intel, `a9fcc3e5…0dea` macOS Apple silicon, `1183f82c…486f` Rust SDK, `eae597cc…db67` TypeScript SDK, `03cece69…74fe` `SHA256SUMS` |
-| Checksums | `sha256sum -c SHA256SUMS`: seven files OK |
-| Provenance | One SLSA provenance v1 attestation per file and for `SHA256SUMS`, verified with `gh attestation verify` (repository, `refs/tags/v0.5.0`, `release.yml`), source commit `4019758` |
-| Versions | `agent-bridge 0.5.0` on each target in the release run; the downloaded Windows binary prints the same |
-| Public installation | the one-line commands of the README installed, started and uninstalled 0.5.0 on the five targets |
-| Upgrade | a v0.4.0 database upgraded by each published binary after a backup, its project and sessions kept; the published v0.4.0 and v0.3.0 updated to 0.5.0 by the installers with every piece of user data; v0.4.0 refuses the upgraded database without touching it |
-| Previous releases | v0.1.0 to v0.4.0 still published, each with its six files, none modified after its publication date |
-| References | tags `v0.1.0` to `v0.4.0` and branches `agent-supervision`, `git-integration`, `release-v0.2.0` and `v0.2.2` point where they did before the release; `main` moved forward from `023c6a0` to `4019758`, then with the commits made after publication, which record F-15 in the audit and add this report |
+| Release commit | `97f35cc` ("Document the v0.5.1 audit and qualification"), the tagged commit. Its product code is identical to `0563114`, the code qualified (no difference in the crates, the web interface, the SDKs, the lockfiles or the packaging scripts); the four commits after `0563114` change the S-14 harness and the documentation. CI [48139551438](https://github.com/OmegaMc1331/agent-bridge/actions/runs/48139551438) passed 24 of 24 jobs on it after the push to `main` (two macOS Apple silicon jobs, never given a runner in the first attempt, ran again) |
+| Final `main` | `97f35cc` at publication, fast-forwarded from `2532089` without force; verified on GitHub |
+| Tag | `v0.5.1`, annotated (object `5ff067b`), "Agent Bridge v0.5.1 — Integration & Security Hardening", on `97f35cc`, tagged by `OmegaMc1331` |
+| Release | [Agent Bridge v0.5.1 — Integration & Security Hardening](https://github.com/OmegaMc1331/agent-bridge/releases/tag/v0.5.1), published 2026-12-08 at 20:51 UTC by the Release workflow, not a draft or a prerelease, marked latest; notes taken from the CHANGELOG, with the verification instructions |
+| Workflow | Release run [48149219454](https://github.com/OmegaMc1331/agent-bridge/actions/runs/48149219454), 26 jobs: web interface, five builds with smoke tests, the macOS Intel build run on an Intel runner, SDK packages, installers on the five archives, publication, verification of the published files and their provenance, the published SDKs, the published archive on each target, the public installer on each system. In the first attempt the installers on macOS Apple silicon found no runner and nothing was published; they passed in the second, which published the release. After publication, the public installer job on macOS Apple silicon found no runner three times and was run again on its own each time; it passed in the fifth attempt. All 26 jobs passed; the publication job ran once, and no file was replaced. |
+| Archives | `agent-bridge-v0.5.1-x86_64-pc-windows-msvc.zip`, `-x86_64-unknown-linux-gnu.tar.gz`, `-aarch64-unknown-linux-gnu.tar.gz`, `-x86_64-apple-darwin.tar.gz`, `-aarch64-apple-darwin.tar.gz` |
+| SDK packages | `agent-bridge-sdk-0.5.1.crate`, `agent-bridge-sdk-0.5.1.tgz` (release files only, not on crates.io or npm) |
+| SHA-256 | `a54c8d6c…8bbe` Windows x86_64, `279c5f8d…caab` Linux x86_64, `1c8e3d0f…d971` Linux ARM64, `c21e880a…1711` macOS Intel, `b990195d…39ad` macOS Apple silicon, `7c7aae5c…39d0` Rust SDK, `4c2dabf1…c9ed` TypeScript SDK, `2f7537b2…5f75` `SHA256SUMS` |
+| Checksums | `sha256sum -c SHA256SUMS`: seven files OK; GitHub's recorded digest of each of the eight files matches the download |
+| Provenance | One SLSA provenance v1 attestation per file and for `SHA256SUMS`, verified with `gh attestation verify` (repository, `refs/tags/v0.5.1`, `release.yml`), source commit `97f35cc`, run 48149219454 |
+| Versions | `agent-bridge 0.5.1` on each published archive (release run) and from the downloaded Windows binary; SDK packages 0.5.1; integration API contract 1.1 (versions 1.0 and 1.1 reported by `/info`) |
+| Public installation | The one-line commands of the README installed, started and uninstalled 0.5.1 on the five systems; on Windows the same command updated v0.5.0 to 0.5.1 with its data |
+| Upgrade | v0.5.0 and v0.4.0 updated to the published archives by the installers with every piece of user data, on the five targets; a v0.4.0 database upgraded by each published binary after a backup |
+| Previous releases | v0.1.0 to v0.5.0 still published, with the same files and dates as before the work (release ids, publication dates and the update time of every file compared) |
+| References | Only `main`, `hardening` and the new tag `v0.5.1` changed on GitHub; every other branch and tag points where it did before (`git ls-remote` compared) |
 
 ## Known limitations
 
-From the [audit](docs/v0.5.0-audit.md#known-limitations):
+From the [audit](docs/v0.5.1-audit.md#known-limitations):
 
-- **L-01.** Only the Claude Code adapter is fully qualified, with Claude Code 2.1.337 on Windows 11. Codex (0.174.0) and OpenCode (1.19.4) are experimental.
-- **L-02.** No adapter for Gemini CLI: it was not installed on the qualification machine.
-- **L-03.** OpenCode installs about 62 MB of packages into the configuration folder Agent Bridge gives it, and they stay after the adapter is turned off.
-- **L-04.** Real agents were run on Windows only; the protocol, the hook command and the example adapter are tested on the five targets with a synthetic agent.
-- **L-05.** An adapter credential is visible to every process the agent starts.
-- **L-06.** Tokens do not protect against programs running under your own account, which can read the data folder.
-- **L-07.** Event streams deliver at least once; adapter events that cannot be sent are lost.
-- **L-08.** The checks that keep secrets out of exported profiles recognise common forms only.
-- **L-09.** The SDKs are distributed as release files, not through crates.io or npm.
-- **L-10.** The limitations of v0.4.0 not changed by this version remain, including the Windows slowdown under continuous Git reads (S-11 2.4 to 3.1 times on the hosted runner).
-- **L-11.** On Linux x64 the daemon uses about 1.6 MiB more memory than v0.4.0 at idle and with up to four sessions, executable pages of its larger binary.
-- **L-12.** The field meant to receive the focus when a dialog opens does not get it; the Close button does, and `Tab` reaches the field next.
-- **L-13.** After the daemon restarts, a terminal view can stay on “Connection lost. Reconnecting…” although the page is connected and the sidebar shows the session's state; seen once, in Firefox on macOS, in CI (F-15). Reloading the page opens a new connection.
+- **Agents.** Codex CLI and OpenCode stay experimental (L-01); OpenCode sends no event at exit, reports an interrupted turn as completed and leaves its 62 MB of packages after the adapter is turned off (L-02 to L-04); real agents were run on Windows only (L-05); the tested versions shown in Settings → Integrations read as in v0.5.0 (L-06).
+- **API.** Clients of version 1.0 with a token limited to some resources must move to 1.1 for events and notifications, which the v0.5.0 SDKs cannot do (L-07); streams deliver at least once, so what was handed to a connection before a revocation or an expiry may still arrive (L-08); response times were not examined as a side channel (L-11).
+- **Terminal.** A frozen page that keeps its connection open stays attached, with control if it had it (L-09); a program that prints and exits at once may or may not also get an unread-output notification (L-14).
+- **Data.** Deleted sessions and replaced screens can leave bytes in the database file, its log and its backups until SQLite reuses the space (L-10).
+- **From v0.5.0.** An adapter credential is visible to the agent's children, tokens do not protect against programs running as you, the SDKs are release files only (L-12).
+- **Performance.** On Windows terminal output slows 2.7 to 3.0 times while Git is read without pause, as in v0.4.0 and v0.5.0 (L-13); on Linux ARM64 two integration figures were more than 10% slower in one run each on earlier candidates and not in the others, no cause found (L-15); the macOS runners vary too much to show differences under 13% to 66% (L-16); on Linux, with Git activity, memory after fifty session cycles is about 3% higher than with v0.5.0, steady across runs and under 10%, no cause found (L-18).
+- **Qualification.** On the hosted Windows runner the S-14 test process itself stalls for one to three seconds at times, which a figure timed across a stall includes; the 1 s bound on revocations was kept (L-17). The S-14 cleanup of tokens whose deletion a restart cut has not yet been exercised by a real cut.
 
 ## Final verdict
 
-**GO WITH DOCUMENTED LIMITATIONS.** The verdict rests on the critical acceptance criteria: all 57 pass, with the evidence above, and AC-30 too. The four suspected defects of v0.4.0 are fixed with tests that fail without the fixes. The integration API is local, versioned, read only except for adapter events, described by an OpenAPI file checked against the daemon, and protected by scoped tokens whose revocation ends open streams. Claude Code is fully qualified with a real installation on Windows; Codex CLI and OpenCode are shipped as experimental, and Gemini CLI is not shipped as an adapter. The SDKs work from projects of their own, also as published. A v0.4.0 database is upgraded after a backup without losing a row. S-01 to S-13 pass on the five targets, and the comparison with v0.4.0 finds one regression, 1.6 MiB of memory on Linux x64 (L-11). CI (23 of 23 jobs) and the runtime qualification (8 of 8) ran on the tagged commit, and the release (26 of 26) produced five archives and two SDK packages with checksums and verified provenance, checked again after publication. What remains is documented rather than hidden: only Claude Code is fully qualified and real agents ran on Windows only (L-01, L-04), Linux x64 memory (L-11), the dialog focus (L-12), and a terminal view seen once waiting to reconnect after a daemon restart in Firefox on macOS (L-13, F-15). No critical defect is known.
+**GO WITH DOCUMENTED LIMITATIONS.** The verdict rests on the critical acceptance criteria: all 42 pass, with the evidence above. The two non-critical ones pass through their second branch: Codex CLI and OpenCode could not be qualified natively without spending, and their experimental status is documented with what was and was not observed.
 
-## Next version readiness
+The defects of v0.5.0 the brief named are fixed or established:
+- **Fixed with tests that fail without the fixes:** terminal connections without deadlines, revocation during replay, streams of expired tokens, a run token seeing later runs, dialog focus.
+- **Changed by design:** profile export without heuristics, scoped tokens without global counters.
+- **Found during qualification and fixed:** N-01 and N-03 to N-10, each with its test.
 
-**Ready for the next version.** `main` is at the published v0.5.0 plus this report; CI, the runtime qualification and the release pass, and no known defect blocks further work. Nothing of the next version was started. Points to carry into it, none of them blocking: qualify Codex CLI and OpenCode with real installations and on more systems (L-01, L-04); add an adapter for Gemini CLI once it can be qualified (L-02); set a time limit on a terminal connection attempt so a view cannot wait indefinitely after a restart (L-13, F-15); give a dialog's first field the focus when it opens (L-12); measure again the Linux x64 memory difference (L-11).
+Every earlier suite passes on the released code on the five targets. S-14 passes for two hours on three systems and 30 minutes on the other two. No performance difference meets the regression test, and the differences above 10% were investigated and documented.
+
+The release was published from the qualified code by its workflow and verified on the published files: checksums, provenance, versions, public installation, upgrade from v0.5.0, the essential fixes on the real binaries, and both SDK packages from projects of their own. No critical defect was found after publication.
+
+The limitations that remain are listed above and in the audit (L-01 to L-18). None makes a fix of this version incomplete:
+- the adapters for Codex CLI and OpenCode stay experimental;
+- version 1.1 is required for scoped tokens;
+- delivery is at least once;
+- performance variation on hosted runners limits what can be shown;
+- memory after the cycles on Linux with Git activity is about 3% higher, under the test and without a cause found.
+
+## V1.0.0 readiness
+
+**Not yet ready for 1.0.0.** `main` is at the published v0.5.1, plus this report. CI, the runtime qualification and the release pass, and no known defect blocks further work. Nothing of a next version was started.
+
+Before a 1.0.0 that promises stable integrations on the five targets, these points need work. None blocks v0.5.1:
+- **Agents.** Qualify Codex CLI and OpenCode natively, with accounts that can complete turns, and real agents on Linux and macOS (L-01 to L-05). Update the tested versions shown in Settings (L-06).
+- **Terminal.** Decide whether a terminal client that no longer reads should be detected by the daemon, for example by pinging it (L-09).
+- **Data.** Decide whether deleted data must leave the database file, its log and its backups (L-10).
+- **Distribution.** Publish the SDKs to crates.io and npm, once the owner allows it (L-12). Pin the GitHub Actions by commit.
+- **Performance.** Look for the cause of the memory difference on Linux with Git activity (L-18). Measure on dedicated machines, where the macOS and Windows variation (L-15, L-16) hides less, if smaller differences must be shown.
+- **Qualification.** Give S-14 a sampling path on Windows that never stalls the test, or a bound that accounts for it (L-17). Exercise the cleanup of tokens whose deletion a restart cut.
+- **Security.** Look at the response timing of a token's own events (L-11).
