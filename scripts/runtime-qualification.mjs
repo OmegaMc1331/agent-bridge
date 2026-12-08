@@ -791,6 +791,12 @@ async function unread(id) {
   return (await api("GET", `/api/v1/sessions/${id}`)).unread;
 }
 
+// A session's state carries the flag as last announced, at most 250 ms after
+// it changed, so output that has just ended may not be reported unread yet.
+async function announcedUnread(id, what, problems) {
+  await until(() => unread(id), what, 1000).catch((error) => problems.push(error.message));
+}
+
 async function hiddenView() {
   return [
     await burst("ansi", heaviest, {
@@ -801,7 +807,7 @@ async function hiddenView() {
         await sleep(300);
       },
       after: async ({ session, main, problems }) => {
-        if (!(await unread(session.id))) problems.push("output written while hidden is not unread");
+        await announcedUnread(session.id, "output written while hidden to be unread", problems);
         main.send({ type: "visibility", visible: true });
         await until(async () => !(await unread(session.id)), "the output to be seen", 5000, 100).catch(
           (error) => problems.push(error.message),
@@ -890,7 +896,7 @@ async function disconnected() {
           budget(heaviest),
           250,
         );
-        if (!(await unread(session.id))) problems.push("output written with no client is not unread");
+        await announcedUnread(session.id, "output written with no client to be unread", problems);
         const returning = await new TerminalClient(session.id).open();
         clients.push(returning);
         tracked.push(["a client that came back", returning]);
