@@ -22,6 +22,7 @@ export class WorkspaceSync {
   private readonly delay: number;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private saving = false;
+  private unsent = false;
   private fetching = false;
   private again = false;
   private announced = 0;
@@ -58,7 +59,7 @@ export class WorkspaceSync {
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
     const edits = this.store.edits();
-    if (!waiting && !(this.saving && this.handedOver !== edits)) return null;
+    if (!waiting && !((this.saving || this.unsent) && this.handedOver !== edits)) return null;
     this.handedOver = edits;
     return this.store.workspace();
   }
@@ -86,18 +87,23 @@ export class WorkspaceSync {
     const edits = this.store.edits();
     try {
       const saved = await this.api.put(this.store.workspace());
+      this.unsent = false;
       if (this.store.edits() === edits && !this.timer) this.store.adopt(saved);
       else this.store.confirm(saved.revision);
     } catch (error) {
       if (error instanceof ApiError && error.status === 409) {
         this.saving = false;
         this.again = false;
+        this.unsent = false;
         if (this.timer) clearTimeout(this.timer);
         this.timer = null;
         this.store.conflict();
         await this.refetch();
         return;
       }
+      // A save that never reached the daemon, as one cut off when the page is
+      // left (Firefox cancels it before `pagehide`), is handed over then.
+      this.unsent = true;
     } finally {
       this.saving = false;
     }
@@ -115,7 +121,10 @@ export class WorkspaceSync {
     const edits = this.store.edits();
     try {
       const workspace = await this.api.get();
-      if (!this.stopped && !this.pending && this.store.edits() === edits) this.store.adopt(workspace);
+      if (!this.stopped && !this.pending && this.store.edits() === edits) {
+        this.store.adopt(workspace);
+        this.unsent = false;
+      }
     } catch {
       return;
     } finally {

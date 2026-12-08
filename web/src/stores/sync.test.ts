@@ -148,4 +148,26 @@ describe("workspace sync", () => {
     expect(sync.takePending()).toMatchObject({ selected_project: "in flight", revision: 0 });
     expect(sync.takePending()).toBeNull();
   });
+
+  it("hands over a change whose save was cut off when the page is left", async () => {
+    const server = new Server();
+    const store = new Store();
+    let cut = true;
+    const leaving: SyncApi = {
+      get: () => server.get(),
+      put: (workspace) => (cut ? Promise.reject(new TypeError("NetworkError")) : server.put(workspace)),
+    };
+    const sync = new WorkspaceSync(store, leaving, 100);
+    store.edit({ selected_project: "cut off" }, sync);
+    await vi.advanceTimersByTimeAsync(150);
+    expect(sync.pending).toBe(false);
+    expect(sync.takePending()).toMatchObject({ selected_project: "cut off", revision: 0 });
+    expect(sync.takePending()).toBeNull();
+
+    cut = false;
+    store.edit({ selected_project: "sent" }, sync);
+    await vi.advanceTimersByTimeAsync(150);
+    expect(server.current).toMatchObject({ selected_project: "sent", revision: 1 });
+    expect(sync.takePending()).toBeNull();
+  });
 });
