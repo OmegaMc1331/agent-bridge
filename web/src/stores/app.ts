@@ -55,6 +55,7 @@ interface AppState {
   sessions: Record<string, Session>;
   workspace: Workspace;
   localEdits: number;
+  syncedEdits: number;
   preferences: Preferences;
   layouts: SavedLayout[];
   toasts: Toast[];
@@ -157,6 +158,7 @@ export const useApp = create<AppState>((set, get) => ({
   sessions: {},
   workspace: DEFAULT_WORKSPACE,
   localEdits: 0,
+  syncedEdits: 0,
   preferences: DEFAULT_PREFERENCES,
   layouts: [],
   toasts: [],
@@ -176,16 +178,21 @@ export const useApp = create<AppState>((set, get) => ({
         api.preferences.get(),
         api.layouts.list(),
       ]);
-    set({
+    set((state) => ({
       status,
       projects,
       profiles,
       presets,
       sessions: sessionMap(sessions),
-      workspace,
+      // A change the daemon does not have yet stays, its save follows or reports
+      // a conflict, and so does a workspace saved after this one was read.
+      workspace:
+        state.localEdits === state.syncedEdits && workspace.revision >= state.workspace.revision
+          ? workspace
+          : state.workspace,
       preferences,
       layouts,
-    });
+    }));
   },
 
   setProjectList: (projects) => set({ projects }),
@@ -226,7 +233,7 @@ export const useApp = create<AppState>((set, get) => ({
     set((state) => ({ sessions: { ...state.sessions, [id]: { ...session, unread } } }));
   },
 
-  adoptWorkspace: (workspace) => set({ workspace }),
+  adoptWorkspace: (workspace) => set((state) => ({ workspace, syncedEdits: state.localEdits })),
 
   confirmWorkspace: (revision) =>
     set((state) => ({
