@@ -2107,10 +2107,14 @@ fn started(activity: &Value) -> u64 {
 }
 
 // Each reader opens its connection before the barrier, so the twelve requests
-// leave together on connections that are already open. On a busy macOS
-// runner, readers that each connected after the barrier once reached the
-// daemon over more than one Git read.
-fn concurrent_status_reads(daemon: &Daemon, token: &str, id: &str, query: &str) -> Vec<Value> {
+// leave together on connections that are already open, and notes when it sent
+// its request.
+fn concurrent_status_reads(
+    daemon: &Daemon,
+    token: &str,
+    id: &str,
+    query: &str,
+) -> Vec<(i64, Value)> {
     let barrier = std::sync::Barrier::new(12);
     std::thread::scope(|scope| {
         let readers: Vec<_> = (0..12)
@@ -2124,6 +2128,7 @@ fn concurrent_status_reads(daemon: &Daemon, token: &str, id: &str, query: &str) 
                     assert_eq!(warm.status().as_u16(), 200);
                     warm.into_body().read_to_string().expect("health body");
                     barrier.wait();
+                    let sent = bridge_core::model::now_ms();
                     let mut response = agent
                         .get(daemon.url(&format!("/api/v1/worktrees/{id}/status{query}")))
                         .header("Authorization", format!("Bearer {token}"))
@@ -2133,7 +2138,7 @@ fn concurrent_status_reads(daemon: &Daemon, token: &str, id: &str, query: &str) 
                     let text = response.body_mut().read_to_string().unwrap_or_default();
                     let view: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
                     assert_eq!(status, 200, "{view}");
-                    view
+                    (sent, view)
                 })
             })
             .collect();
@@ -2171,26 +2176,49 @@ fn sup19_identical_concurrent_git_reads_start_git_once() {
     );
     assert_eq!(computed, 1, "twelve identical reads share one: {after}");
     assert_eq!(processes, 3, "one status and two line counts: {after}");
-    for view in &views {
+    for (_, view) in &views {
         assert_eq!(view["unstaged"], 1, "{view}");
-        assert_eq!(view["checked_at"], views[0]["checked_at"], "{view}");
+        assert_eq!(view["checked_at"], views[0].1["checked_at"], "{view}");
     }
 
-    let asked = bridge_core::model::now_ms();
+    // A refresh shares only a read that started after it arrived. Requests
+    // that reach the daemon over more than one read therefore need more than
+    // two reads, as one did on a busy macOS runner, so the count of reads
+    // depends on when they arrive. Whatever it is, each answer is newer than
+    // its request, every read answers some of them, and they share reads.
     let before = git_activity(&daemon, &token);
     let views = concurrent_status_reads(&daemon, &token, id, "?refresh=true");
     let after = git_activity(&daemon, &token);
     let computed =
         counter(&after, &["reads", "computed"]) - counter(&before, &["reads", "computed"]);
     let processes = started(&after) - started(&before);
+    assert_eq!(
+        counter(&after, &["reads", "requests"]) - counter(&before, &["reads", "requests"]),
+        12
+    );
+    let mut reads: Vec<i64> = views
+        .iter()
+        .map(|(sent, view)| {
+            let checked = view["checked_at"].as_i64().unwrap();
+            assert!(
+                checked >= *sent,
+                "a refresh sent at {sent} answered by {view}"
+            );
+            checked
+        })
+        .collect();
+    reads.sort_unstable();
+    reads.dedup();
+    assert_eq!(
+        computed as usize,
+        reads.len(),
+        "every read answers a refresh: {after}"
+    );
     assert!(
-        (1..=2).contains(&computed),
-        "twelve refreshes need at most a running read and one after it: {after}"
+        computed < 12,
+        "twelve refreshes sent together share reads: {after}"
     );
     assert_eq!(processes, computed * 3, "{after}");
-    for view in &views {
-        assert!(view["checked_at"].as_i64().unwrap() >= asked, "{view}");
-    }
 }
 
 #[test]
