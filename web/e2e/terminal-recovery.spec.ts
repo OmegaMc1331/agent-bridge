@@ -42,6 +42,12 @@ const NETWORK_REPORTS = [
   /The connection to ws:\/\/.* was interrupted/i,
   /can.t establish a connection to the server/i,
 ];
+// The test's relay runs in a script of Playwright's, which has no address. It
+// may forward what the page sent to a socket the daemon is closing (an ended
+// session's, closed right after its `exit`), and Chromium reports that there.
+// A send of the page's own on a closed socket throws through the relay and is
+// a page error.
+const RELAY_REPORT = /WebSocket is already in CLOSING or CLOSED state/;
 const CYCLES = 100;
 
 let context: BrowserContext;
@@ -108,6 +114,7 @@ test.beforeAll(async ({ browser, browserName }) => {
   page.on("console", (message) => {
     if (message.type() !== "error") return;
     if (NETWORK_REPORTS.some((report) => report.test(message.text()))) return;
+    if (RELAY_REPORT.test(message.text()) && !message.location().url) return;
     pageErrors.push(message.text());
   });
   await page.routeWebSocket(/\/ws\/v1\/sessions\//, (socket) => {
