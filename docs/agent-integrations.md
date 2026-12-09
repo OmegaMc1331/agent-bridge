@@ -6,12 +6,12 @@ Agent Bridge ships adapters for three agents. Each is off until you turn it on, 
 |---|---|---|---|---|
 | Claude Code | 2.1.337 and 2.1.339 (Windows 11) | Connected, disconnected, turn started, completed, failed, input requested, approval requested, approval resolved | Real interaction, again with v0.5.1: two prompts, one approval answered in the terminal, exit, then the adapter turned off while Claude Code ran; every event seen except `turn_failed` and `input_requested`, which no prompt caused, each attributed to the right run; no prompt, tool or credential in events, notifications, runs or logs | **Stable** |
 | Codex CLI | 0.174.0 (Windows 11) | Turn completed | Launched by Agent Bridge with the adapter's `notify` setting; the one prompt sent was refused by the account's usage limit, so no turn completed and nothing was reported | Experimental |
-| OpenCode | 1.19.4 (Windows 11) | Connected, turn started, completed, failed, input requested, approval requested, approval resolved (declared); disconnected declared but never sent by OpenCode 1.19.4 | Start, turn started and turn completed observed (the turn interrupted, the free models being over their limit); no answer from a model, no question or permission; nothing at exit | Experimental |
+| OpenCode | 1.19.4 (Windows 11) | Connected, turn started, end of a turn reported as an unknown state; failed, input requested, approval requested, approval resolved declared but not seen; disconnected declared but never sent by OpenCode 1.19.4 | Start, turn started and the end of a turn observed (the turn interrupted, the free models being over their limit); no answer from a model, no question or permission; nothing at exit | Experimental |
 | Gemini CLI | none | none | Not installed on the qualification machine | Not shipped |
 
 The levels used below: **installed** (the program runs), **launched** (Agent Bridge started it with the adapter's settings), **native event observed** (an event sent by the real agent through its own mechanism reached Agent Bridge), **real interaction** (a person used the agent and every expected event was seen), **fully qualified** (all of that, plus attribution to the right run, turning off, privacy and failure behaviour checked). Only Claude Code is fully qualified. Codex is launched, with no native event observed; OpenCode has native events observed, without a full interaction.
 
-In **Settings → Integrations**, the versions each adapter was tested with still read as v0.5.0 left them ("2.1.337", "0.174.0 (launch settings and the notify conflict check only)", "1.19.4 (startup only)"); this page has the v0.5.1 results.
+**Settings → Integrations** shows, for each adapter, the versions and systems it was tested with, the events a real agent was seen sending (**Seen reporting**), the events it maps but no real agent has sent in a qualification (**Not yet seen**), and its limitations. Those values and the **Tested with** line of each section below come from one table in Agent Bridge's code, and a test checks that this page says the same.
 
 ### How the v0.5.1 runs were made
 
@@ -76,6 +76,8 @@ Afterwards, the journal, notifications, runs, integrations and logs held none of
 
 ![The Supervision view during step 7: the Claude Code session running and quiet, its agent state "Waiting for approval" reported by the Claude Code adapter 10 seconds earlier, with a note that Agent Bridge shows what the agent says, does not check it, and that the answer belongs in the agent's terminal](images/agent-state.png)
 
+**Tested with:** Claude Code 2.1.337, 2.1.339 on Windows 11.
+
 **Limitations.** Only the Windows build of Claude Code was used. `turn_failed` and `input_requested` were never caused by a real prompt. The hooks run Agent Bridge's own executable; if you move or reinstall it while a session runs, that session's hooks fail silently until it is restarted. A hook takes at most about two seconds when Agent Bridge does not answer; the settings file gives each hook 10 seconds before Claude Code stops waiting for it.
 
 ## Codex CLI
@@ -100,6 +102,8 @@ Afterwards, the journal, notifications, runs, integrations and logs held none of
 
 Codex reports only completed turns through `notify`; its hooks, which could report more, ask the user to trust each one, which Agent Bridge does not go around. An interrupted or refused turn runs no `notify`.
 
+**Tested with:** Codex CLI 0.174.0 (launch settings and the notify conflict check only) on Windows 11.
+
 **Status.** Experimental: launched with the adapter, no native event observed with a real Codex. Remove the `notify` line from your `config.toml` (or move it to a profile Agent Bridge does not launch) to use it, and expect only completed turns.
 
 ## OpenCode
@@ -111,11 +115,13 @@ Codex reports only completed turns through `notify`; its hooks, which could repo
 | `agent_connected` | plugin loaded |
 | `agent_disconnected` | `server.instance.disposed` |
 | `turn_started` | `session.status` (busy) |
-| `turn_completed` | `session.idle` |
+| `agent_state_changed`, state `unknown` | `session.idle`, while a turn is running |
 | `turn_failed` | `session.error` |
 | `input_requested` | `question.asked` |
 | `approval_requested` | `permission.asked` |
 | `approval_resolved` | `permission.replied` |
+
+**Why the end of a turn is unknown.** OpenCode sends `session.idle` when a turn ends with an answer and when you interrupt it (seen with OpenCode 1.19.4 in the v0.5.1 qualification below), and its plugin documentation describes no event or field that tells the two apart. So since v1.0.0-rc.1 the plugin reports the end of a running turn as the state `unknown` (an `agent_state_changed` event), never as `turn_completed`: Agent Bridge does not say a turn succeeded when it may have been interrupted, and sends no "turn completed" notification for OpenCode. A `session.idle` that follows a `session.error` changes nothing, so the failure stays the state. Before v1.0.0-rc.1 it was reported as `turn_completed`. An enabled adapter's plugin file is rewritten when Agent Bridge starts, so upgrading is enough.
 
 **What the plugin receives.** It runs inside OpenCode and sees the events OpenCode gives plugins, which can carry messages and tool details. **What it sends.** The event kind only; it never reads message or tool fields into what it sends.
 
@@ -137,7 +143,11 @@ Codex reports only completed turns through `notify`; its hooks, which could repo
 
 **The packages.** The configuration folder Agent Bridge gives OpenCode (`<data>/adapters/opencode`) holds, after the first start, `package.json` (one dependency, `@opencode-ai/plugin` at OpenCode's own version), `package-lock.json` (every package resolved from `registry.npmjs.org`), a `.gitignore` and `node_modules`: 26 packages, 62 MB, among them `@opencode-ai/plugin`, `effect`, `zod`, `@ai-sdk` packages and `msgpackr`. OpenCode installs them itself, from the npm registry, in every configuration folder that has plugins, so that plugins can import its plugin API; Agent Bridge's plugin imports nothing and does not need them. They are installed once and reused by every session; they stay when the adapter is turned off, since Agent Bridge removes only the file it wrote, and Agent Bridge never downloads or deletes them. Delete that folder yourself if you stop using the adapter. Whether OpenCode starts without network access when they are missing was not tested. Avoiding the installation would need a setting of OpenCode that 1.19.4 does not document.
 
-**Status.** Experimental: start, turn start and turn end observed with a real OpenCode, no model answer, question or permission; no disconnection is reported, since OpenCode 1.19.4 tells plugins nothing at exit.
+**Release candidate v1.0.0-rc.1.** No OpenCode turn was run: the qualification was limited to tests without a model. RC-23 runs the plugin file Agent Bridge writes, with Node, against a daemon, feeding it the events OpenCode sends: a turn that starts then goes idle ends as `unknown` with an `agent_state_changed` event; a turn that fails then goes idle stays `turn_failed`; no `agent_turn_completed` event or notification is ever recorded.
+
+**Tested with:** OpenCode 1.19.4 (startup, turn start and turn end; no answer from a model) on Windows 11.
+
+**Status.** Experimental: start, turn start and turn end observed with a real OpenCode, no model answer, question or permission; the end of a turn is reported as unknown; no disconnection is reported, since OpenCode 1.19.4 tells plugins nothing at exit.
 
 ## Gemini CLI
 

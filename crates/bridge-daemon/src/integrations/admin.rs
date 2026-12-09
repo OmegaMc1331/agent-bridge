@@ -264,6 +264,7 @@ pub struct IntegrationDetail {
     pub data_sent: Option<&'static str>,
     pub conflicts: Vec<String>,
     pub disable_steps: Option<&'static str>,
+    pub limitations: Option<&'static str>,
     pub profiles: Vec<ProfileUse>,
 }
 
@@ -318,6 +319,7 @@ pub async fn get_integration(
                     } else {
                         ""
                     },
+                    observed: false,
                 })
                 .collect()
         },
@@ -344,6 +346,7 @@ pub async fn get_integration(
         data_sent: built_in.map(|adapter| adapter.sent),
         conflicts: built_in.map_or_else(Vec::new, |adapter| adapters::conflicts(adapter.id)),
         disable_steps: built_in.map(|adapter| adapter.disable),
+        limitations: built_in.map(|adapter| adapter.limitations),
         profiles,
         integration,
     }))

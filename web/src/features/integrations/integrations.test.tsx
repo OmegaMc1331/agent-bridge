@@ -36,8 +36,10 @@ function integration(overrides: Partial<IntegrationView> = {}): IntegrationView 
     status: "disabled",
     enabled: false,
     protocol_version: "1.0",
-    tested_versions: "2.1.337",
-    capabilities: ["turn_started", "turn_completed", "approval_requested"],
+    tested_versions: "2.1.337, 2.1.339",
+    tested_platforms: "Windows 11",
+    capabilities: ["turn_started", "turn_completed", "approval_requested", "turn_failed"],
+    observed_capabilities: ["turn_started", "turn_completed", "approval_requested"],
     requested_permissions: ["agent-events:write"],
     granted_permissions: [],
     registered_at: null,
@@ -51,9 +53,10 @@ function detail(overrides: Partial<IntegrationDetail> = {}): IntegrationDetail {
   return {
     ...integration(),
     capability_matrix: [
-      { event: "turn_started", supported: true, source: "UserPromptSubmit hook" },
-      { event: "approval_requested", supported: true, source: "PermissionRequest hook" },
-      { event: "turn_interrupted", supported: false, source: "" },
+      { event: "turn_started", supported: true, source: "UserPromptSubmit hook", observed: true },
+      { event: "approval_requested", supported: true, source: "PermissionRequest hook", observed: true },
+      { event: "turn_failed", supported: true, source: "StopFailure hook", observed: false },
+      { event: "turn_interrupted", supported: false, source: "", observed: false },
     ],
     mechanism: "Sessions launched by Agent Bridge get --settings with a file of hooks.",
     changes: ["Agent Bridge writes /data/adapters/claude-code/settings.json"],
@@ -61,6 +64,7 @@ function detail(overrides: Partial<IntegrationDetail> = {}): IntegrationDetail {
     data_sent: "Only the kind of event is sent to Agent Bridge.",
     conflicts: [],
     disable_steps: "Turn it off here; Agent Bridge removes the file it wrote.",
+    limitations: "Qualified with the Windows build of Claude Code only.",
     profiles: [],
     ...overrides,
   };
@@ -127,8 +131,17 @@ describe("the integrations settings", () => {
     expect(within(row).getByText("Off")).toBeInTheDocument();
     await user.click(within(row).getByRole("button", { name: /Claude Code/ }));
     const details = await screen.findByTestId("integration-details");
+    expect(
+      within(row).getByText(/tested with Claude Code 2\.1\.337, 2\.1\.339 on Windows 11/),
+    ).toBeInTheDocument();
     expect(within(details).getByText("approval_requested")).toBeInTheDocument();
     expect(within(details).getByText("turn_interrupted")).toBeInTheDocument();
+    const notSeen = within(details).getByText("Not yet seen").nextElementSibling as HTMLElement;
+    expect(within(notSeen).getByText("turn_failed")).toBeInTheDocument();
+    expect(within(notSeen).queryByText("turn_started")).toBeNull();
+    expect(
+      within(details).getByText("Qualified with the Windows build of Claude Code only."),
+    ).toBeInTheDocument();
     expect(within(details).getByText(/Only the kind of event/)).toBeInTheDocument();
     expect(await accessibilityViolations(container)).toEqual([]);
 

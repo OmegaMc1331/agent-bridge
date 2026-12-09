@@ -131,7 +131,9 @@ function IntegrationRow({
           <span className="block truncate text-sm font-medium">{item.name}</span>
           <span className="block truncate text-[11px] text-ink-faint">
             {item.type === "external" ? "Registered from a manifest" : "Built in"}
-            {item.tested_versions ? ` · tested with ${item.agent ?? ""} ${item.tested_versions}` : ""}
+            {item.tested_versions
+              ? ` · tested with ${item.agent ?? ""} ${item.tested_versions}${item.tested_platforms ? ` on ${item.tested_platforms}` : ""}`
+              : ""}
           </span>
         </span>
         <StatusBadge status={item.status} />
@@ -193,21 +195,57 @@ function IntegrationDetails({ id }: { id: string }) {
     }
   };
 
-  const supported = detail.capability_matrix.filter((entry) => entry.supported);
+  const builtIn = detail.type === "builtin_adapter";
+  const supported = detail.capability_matrix.filter(
+    (entry) => entry.supported && (entry.observed || !builtIn),
+  );
+  const declared = detail.capability_matrix.filter((entry) => entry.supported && !entry.observed && builtIn);
   const unsupported = detail.capability_matrix.filter((entry) => !entry.supported);
   return (
     <div className="flex flex-col gap-3 text-xs" data-testid="integration-details">
       {detail.description ? <p className="text-sm text-ink-muted">{detail.description}</p> : null}
       <dl className="grid grid-cols-[8rem_1fr] gap-x-3 gap-y-2">
-        <dt className="text-ink-faint">Reports</dt>
+        <dt className="text-ink-faint">{builtIn ? "Seen reporting" : "Reports"}</dt>
         <dd className="flex flex-wrap gap-1">
           {supported.length === 0 ? <span className="text-ink-muted">Nothing yet</span> : null}
           {supported.map((entry) => (
-            <span key={entry.event} className="rounded border border-line px-1.5 py-px font-mono text-[11px]">
+            <span
+              key={entry.event}
+              title={entry.source}
+              className="rounded border border-line px-1.5 py-px font-mono text-[11px]"
+            >
               {entry.event}
             </span>
           ))}
         </dd>
+        {declared.length > 0 ? (
+          <>
+            <dt className="text-ink-faint">Not yet seen</dt>
+            <dd className="flex flex-wrap items-center gap-1">
+              {declared.map((entry) => (
+                <span
+                  key={entry.event}
+                  title={entry.source}
+                  className="rounded border border-dashed border-line px-1.5 py-px font-mono text-[11px] text-ink-muted"
+                >
+                  {entry.event}
+                </span>
+              ))}
+              <span className="text-ink-faint">
+                — mapped, but no real agent has sent it in a qualification
+              </span>
+            </dd>
+          </>
+        ) : null}
+        {detail.tested_versions ? (
+          <>
+            <dt className="text-ink-faint">Tested with</dt>
+            <dd className="text-ink-muted">
+              {detail.agent} {detail.tested_versions}
+              {detail.tested_platforms ? ` on ${detail.tested_platforms}` : ""}
+            </dd>
+          </>
+        ) : null}
         {unsupported.length > 0 ? (
           <>
             <dt className="text-ink-faint">Does not report</dt>
@@ -230,6 +268,12 @@ function IntegrationDetails({ id }: { id: string }) {
           <>
             <dt className="text-ink-faint">What it sends</dt>
             <dd className="text-ink-muted">{detail.data_sent}</dd>
+          </>
+        ) : null}
+        {detail.limitations ? (
+          <>
+            <dt className="text-ink-faint">Limitations</dt>
+            <dd className="text-ink-muted">{detail.limitations}</dd>
           </>
         ) : null}
         <dt className="text-ink-faint">Permissions</dt>

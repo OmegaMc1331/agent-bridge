@@ -437,6 +437,31 @@ pub struct Capability {
     pub event: AgentEventType,
     pub supported: bool,
     pub source: &'static str,
+    pub observed: bool,
+}
+
+/// An event an adapter reports, where it comes from in the agent, and whether a real agent was seen
+/// sending it during a qualification.
+pub struct Support {
+    pub event: AgentEventType,
+    pub source: &'static str,
+    pub observed: bool,
+}
+
+const fn seen(event: AgentEventType, source: &'static str) -> Support {
+    Support {
+        event,
+        source,
+        observed: true,
+    }
+}
+
+const fn declared(event: AgentEventType, source: &'static str) -> Support {
+    Support {
+        event,
+        source,
+        observed: false,
+    }
 }
 
 /// An adapter Agent Bridge ships. It only describes what to give a session at
@@ -449,50 +474,58 @@ pub struct BuiltIn {
     pub description: &'static str,
     pub stability: Stability,
     pub tested_versions: &'static str,
+    pub tested_platforms: &'static str,
     pub mechanism: &'static str,
-    pub capabilities: &'static [(AgentEventType, &'static str)],
+    pub capabilities: &'static [Support],
     pub received: &'static str,
     pub sent: &'static str,
     pub disable: &'static str,
+    pub limitations: &'static str,
 }
 
-const CLAUDE_CAPABILITIES: &[(AgentEventType, &str)] = &[
-    (AgentEventType::AgentConnected, "SessionStart hook"),
-    (AgentEventType::AgentDisconnected, "SessionEnd hook"),
-    (AgentEventType::TurnStarted, "UserPromptSubmit hook"),
-    (AgentEventType::TurnCompleted, "Stop hook"),
-    (AgentEventType::TurnFailed, "StopFailure hook"),
-    (
+const CLAUDE_CAPABILITIES: &[Support] = &[
+    seen(AgentEventType::AgentConnected, "SessionStart hook"),
+    seen(AgentEventType::AgentDisconnected, "SessionEnd hook"),
+    seen(AgentEventType::TurnStarted, "UserPromptSubmit hook"),
+    seen(AgentEventType::TurnCompleted, "Stop hook"),
+    declared(AgentEventType::TurnFailed, "StopFailure hook"),
+    declared(
         AgentEventType::InputRequested,
         "Notification hook (idle_prompt, elicitation_dialog)",
     ),
-    (
+    seen(
         AgentEventType::ApprovalRequested,
         "PermissionRequest hook and Notification hook (permission_prompt)",
     ),
-    (
+    seen(
         AgentEventType::ApprovalResolved,
         "PostToolUse and PermissionDenied hooks",
     ),
 ];
 
-const CODEX_CAPABILITIES: &[(AgentEventType, &str)] = &[(
+const CODEX_CAPABILITIES: &[Support] = &[declared(
     AgentEventType::TurnCompleted,
     "notify program (agent-turn-complete)",
 )];
 
-const OPENCODE_CAPABILITIES: &[(AgentEventType, &str)] = &[
-    (AgentEventType::AgentConnected, "plugin loaded"),
-    (
+// OpenCode sends session.idle after an answer and after an interruption alike, and documents no
+// event that tells them apart, so the end of a turn is reported as an unknown state, never as a
+// completed turn.
+const OPENCODE_CAPABILITIES: &[Support] = &[
+    seen(AgentEventType::AgentConnected, "plugin loaded"),
+    declared(
         AgentEventType::AgentDisconnected,
         "server.instance.disposed event",
     ),
-    (AgentEventType::TurnStarted, "session.status event (busy)"),
-    (AgentEventType::TurnCompleted, "session.idle event"),
-    (AgentEventType::TurnFailed, "session.error event"),
-    (AgentEventType::InputRequested, "question.asked event"),
-    (AgentEventType::ApprovalRequested, "permission.asked event"),
-    (AgentEventType::ApprovalResolved, "permission.replied event"),
+    seen(AgentEventType::TurnStarted, "session.status event (busy)"),
+    seen(
+        AgentEventType::AgentStateChanged,
+        "session.idle event, reported as unknown",
+    ),
+    declared(AgentEventType::TurnFailed, "session.error event"),
+    declared(AgentEventType::InputRequested, "question.asked event"),
+    declared(AgentEventType::ApprovalRequested, "permission.asked event"),
+    declared(AgentEventType::ApprovalResolved, "permission.replied event"),
 ];
 
 pub const BUILT_IN: &[BuiltIn] = &[
@@ -503,12 +536,14 @@ pub const BUILT_IN: &[BuiltIn] = &[
         programs: &["claude"],
         description: "Reports turns, input requests and approval requests of Claude Code through its hooks.",
         stability: Stability::Stable,
-        tested_versions: "2.1.337",
+        tested_versions: "2.1.337, 2.1.339",
+        tested_platforms: "Windows 11",
         mechanism: "Sessions launched by Agent Bridge get --settings with a file of hooks that Agent Bridge writes in its own data folder. Claude Code adds these hooks to yours for that session only; your settings files are not changed.",
         capabilities: CLAUDE_CAPABILITIES,
         received: "The hook command receives the JSON Claude Code gives every hook: the session identifier, the transcript path, the working folder and, for some hooks, the prompt or the tool and its arguments.",
         sent: "Only the hook name and, where it has one, the kind of notification, start or end reason or error category, mapped to a closed list. Prompts, messages, tool names, tool arguments and paths are dropped before anything is sent.",
         disable: "Turn the adapter off here. Sessions started afterwards no longer get --settings, running sessions stop being able to report at once, and the settings file Agent Bridge wrote is removed.",
+        limitations: "Qualified with the Windows build of Claude Code only. Failed turns and input requests have not been seen from a real Claude Code. If Agent Bridge's executable moves while a session runs, that session's hooks fail silently until it restarts.",
     },
     BuiltIn {
         id: "codex",
@@ -518,11 +553,13 @@ pub const BUILT_IN: &[BuiltIn] = &[
         description: "Reports completed turns of Codex through its notify program.",
         stability: Stability::Experimental,
         tested_versions: "0.174.0 (launch settings and the notify conflict check only)",
+        tested_platforms: "Windows 11",
         mechanism: "Sessions launched by Agent Bridge get -c notify=[...] so Codex runs Agent Bridge when a turn completes. For that session this replaces a notify program set in your config.toml, so Agent Bridge refuses to turn the adapter on while your config sets one. Codex hooks are not used: Codex asks you to review and trust each hook first, and Agent Bridge does not go around that.",
         capabilities: CODEX_CAPABILITIES,
         received: "The notify program receives one JSON argument with the thread and turn identifiers, the working folder, the input messages and the last assistant message.",
         sent: "Only that a turn completed. Messages, identifiers and paths are dropped before anything is sent.",
         disable: "Turn the adapter off here. Sessions started afterwards no longer get the notify setting, and running sessions stop being able to report at once. Agent Bridge wrote no file for this adapter.",
+        limitations: "No turn of a real Codex has been reported yet. Codex reports only completed turns through notify; interrupted or refused turns report nothing. It cannot be turned on while your config.toml sets its own notify program.",
     },
     BuiltIn {
         id: "opencode",
@@ -531,12 +568,14 @@ pub const BUILT_IN: &[BuiltIn] = &[
         programs: &["opencode"],
         description: "Reports what OpenCode is doing through a plugin loaded for the sessions Agent Bridge launches.",
         stability: Stability::Experimental,
-        tested_versions: "1.19.4 (startup only)",
+        tested_versions: "1.19.4 (startup, turn start and turn end; no answer from a model)",
+        tested_platforms: "Windows 11",
         mechanism: "Sessions launched by Agent Bridge get OPENCODE_CONFIG_DIR pointing to a folder in Agent Bridge's data folder that holds one plugin file. OpenCode adds that folder to your configuration for that session only; your files are not changed. No OpenCode server is started.",
         capabilities: OPENCODE_CAPABILITIES,
         received: "The plugin runs inside OpenCode and sees the events OpenCode gives plugins, which can include message and tool details.",
         sent: "Only the event kind, mapped to a closed list. Messages, tools, arguments and paths are never read into what is sent.",
         disable: "Turn the adapter off here. Sessions started afterwards no longer get OPENCODE_CONFIG_DIR, running sessions stop being able to report at once, and the plugin file Agent Bridge wrote is removed.",
+        limitations: "OpenCode sends the same event when a turn ends with an answer and when you interrupt it, so the end of a turn shows as an unknown state, never as a completed turn. OpenCode 1.19.4 tells plugins nothing when it exits; the state returns to unknown when its process ends. At the first start OpenCode installs about 62 MB of packages into the adapter's folder, which stay there when the adapter is turned off.",
     },
 ];
 
@@ -549,15 +588,15 @@ impl BuiltIn {
         AgentEventType::ALL
             .iter()
             .map(|event| {
-                let source = self
+                let support = self
                     .capabilities
                     .iter()
-                    .find(|(supported, _)| supported == event)
-                    .map(|(_, source)| *source);
+                    .find(|support| support.event == *event);
                 Capability {
                     event: *event,
-                    supported: source.is_some(),
-                    source: source.unwrap_or(""),
+                    supported: support.is_some(),
+                    source: support.map_or("", |support| support.source),
+                    observed: support.is_some_and(|support| support.observed),
                 }
             })
             .collect()
@@ -744,7 +783,7 @@ const execution = process.env.AGENT_BRIDGE_EXECUTION_ID;
 let sequence = 0;
 let busy = false;
 
-async function send(type, detail) {
+async function send(type, detail, state) {
   if (!url || !token || !session || !execution) return;
   try {
     await fetch(`${url}/api/integrations/v1/agent-events`, {
@@ -759,7 +798,7 @@ async function send(type, detail) {
         event_type: type,
         occurred_at: Date.now(),
         sequence: Date.now() * 1000 + (sequence++ % 1000),
-        payload: detail ? { detail } : {},
+        payload: { ...(detail ? { detail } : {}), ...(state ? { state } : {}) },
       }),
       signal: AbortSignal.timeout(2000),
     });
@@ -780,8 +819,12 @@ export const AgentBridge = async () => {
           }
           break;
         case "session.idle":
-          busy = false;
-          await send("turn_completed");
+          // Sent after an answer and after an interruption alike: a turn still running is over, but how it
+          // ended is unknown. After an error the failure stands.
+          if (busy) {
+            busy = false;
+            await send("agent_state_changed", undefined, "unknown");
+          }
           break;
         case "session.error":
           busy = false;
@@ -942,5 +985,23 @@ mod tests {
         assert!(sets_notify("model = \"x\"\nnotify = [\"a\"]\n"));
         assert!(!sets_notify("[tui]\nnotify = true\n"));
         assert!(!sets_notify("notifications = 1\n"));
+    }
+
+    #[test]
+    fn the_integrations_page_says_what_each_adapter_was_tested_with() {
+        let page = include_str!("../../../../docs/agent-integrations.md");
+        for adapter in BUILT_IN {
+            let line = format!(
+                "**Tested with:** {} {} on {}.",
+                adapter.agent, adapter.tested_versions, adapter.tested_platforms
+            );
+            assert!(page.contains(&line), "the page lacks {line:?}");
+        }
+        let opencode = &page[page.find("## OpenCode").expect("OpenCode section")..];
+        let opencode = &opencode[..opencode.find("\n## ").unwrap_or(opencode.len())];
+        assert!(
+            !opencode.contains("| `turn_completed` |"),
+            "OpenCode does not report completed turns"
+        );
     }
 }

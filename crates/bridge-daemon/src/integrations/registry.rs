@@ -205,7 +205,9 @@ pub struct IntegrationView {
     pub enabled: bool,
     pub protocol_version: String,
     pub tested_versions: Option<String>,
+    pub tested_platforms: Option<String>,
     pub capabilities: Vec<AgentEventType>,
+    pub observed_capabilities: Vec<AgentEventType>,
     pub requested_permissions: Vec<Scope>,
     pub granted_permissions: Vec<Scope>,
     pub registered_at: Option<i64>,
@@ -324,10 +326,17 @@ impl Registry {
                     enabled,
                     protocol_version: super::ADAPTER_PROTOCOL_VERSION.to_owned(),
                     tested_versions: Some(adapter.tested_versions.to_owned()),
+                    tested_platforms: Some(adapter.tested_platforms.to_owned()),
                     capabilities: adapter
                         .capabilities
                         .iter()
-                        .map(|(event, _)| *event)
+                        .map(|support| support.event)
+                        .collect(),
+                    observed_capabilities: adapter
+                        .capabilities
+                        .iter()
+                        .filter(|support| support.observed)
+                        .map(|support| support.event)
                         .collect(),
                     requested_permissions: vec![Scope::AgentEventsWrite],
                     granted_permissions: record
@@ -421,10 +430,12 @@ fn view_of(record: &IntegrationRecord) -> IntegrationView {
             .as_ref()
             .map_or_else(String::new, |manifest| manifest.protocol_version.clone()),
         tested_versions: None,
+        tested_platforms: None,
         capabilities: manifest
             .as_ref()
             .map(|manifest| manifest.capabilities.clone())
             .unwrap_or_default(),
+        observed_capabilities: Vec::new(),
         requested_permissions: manifest
             .as_ref()
             .map(|manifest| manifest.permissions.clone())

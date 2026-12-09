@@ -856,7 +856,9 @@ export interface IntegrationView {
   enabled: boolean;
   protocol_version: string;
   tested_versions: string | null;
+  tested_platforms: string | null;
   capabilities: string[];
+  observed_capabilities: string[];
   requested_permissions: string[];
   granted_permissions: string[];
   registered_at: number | null;
@@ -865,13 +867,14 @@ export interface IntegrationView {
 }
 
 export interface IntegrationDetail extends IntegrationView {
-  capability_matrix: { event: string; supported: boolean; source: string }[];
+  capability_matrix: { event: string; supported: boolean; source: string; observed: boolean }[];
   mechanism: string | null;
   changes: string[];
   data_received: string | null;
   data_sent: string | null;
   conflicts: string[];
   disable_steps: string | null;
+  limitations: string | null;
   profiles: { id: string; name: string; uses_adapter: boolean; runs_agent: boolean }[];
 }
 

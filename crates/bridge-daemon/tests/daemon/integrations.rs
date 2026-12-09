@@ -2125,3 +2125,164 @@ mod isolation;
 
 #[path = "integrations/profiles.rs"]
 mod profiles;
+
+fn ends_with(kinds: &[String], tail: &[&str]) -> bool {
+    kinds.len() >= tail.len()
+        && kinds[kinds.len() - tail.len()..]
+            .iter()
+            .zip(tail)
+            .all(|(kind, expected)| kind == expected)
+}
+
+fn agent_kinds(daemon: &Daemon, owner: &str, session: &Value) -> Vec<String> {
+    let (status, body) = daemon.call(
+        "GET",
+        &format!(
+            "/api/v1/supervision/events?limit=500&session_id={}",
+            session["id"].as_str().unwrap()
+        ),
+        Some(owner),
+        None,
+    );
+    assert_eq!(status, 200, "{body}");
+    let mut events = body["events"].as_array().unwrap().clone();
+    events.sort_by_key(|event| event["sequence"].as_i64());
+    events
+        .iter()
+        .filter_map(|event| event["kind"].as_str())
+        .filter(|kind| kind.starts_with("agent_"))
+        .map(str::to_owned)
+        .collect()
+}
+
+const OPENCODE_DRIVER: &str = r#"
+import { pathToFileURL } from "node:url";
+const { AgentBridge } = await import(pathToFileURL(process.argv[2]).href);
+const hooks = await AgentBridge({});
+for (const event of JSON.parse(process.argv[3])) await hooks.event({ event });
+"#;
+
+/// Runs the plugin file Agent Bridge wrote, as OpenCode would, with the events given.
+fn run_opencode_plugin(plugin: &Path, env: &Value, events: &Value) {
+    let driver = plugin.with_file_name("driver.mjs");
+    std::fs::write(&driver, OPENCODE_DRIVER).expect("driver");
+    let mut command = Command::new("node");
+    command.arg(&driver).arg(plugin).arg(events.to_string());
+    for name in [
+        "AGENT_BRIDGE_URL",
+        "AGENT_BRIDGE_ADAPTER_TOKEN",
+        "AGENT_BRIDGE_SESSION_ID",
+        "AGENT_BRIDGE_EXECUTION_ID",
+    ] {
+        command.env(name, env[name].as_str().expect("adapter variable"));
+    }
+    let output = command.output().expect("node runs the plugin");
+    std::fs::remove_file(&driver).expect("driver removed");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+#[test]
+fn rc23_opencode_reports_the_end_of_a_turn_as_unknown_never_as_completed() {
+    let daemon = Daemon::start();
+    let owner = daemon.browser_token();
+    let folder = daemon.home.path().join("bin");
+    std::fs::create_dir_all(&folder).unwrap();
+    let opencode = folder.join(format!("opencode{}", std::env::consts::EXE_SUFFIX));
+    std::fs::copy(bridge_fixture::binary_path(), &opencode).unwrap();
+    let mut args = vec!["write-env", "opencode-env.json"];
+    args.extend_from_slice(ADAPTER_ENV);
+    profile_with_adapter(
+        &daemon,
+        &owner,
+        "opencode-like",
+        &opencode.to_string_lossy(),
+        &args,
+        Some("opencode"),
+    );
+    let project = import_project(&daemon, &owner);
+    let (status, detail) = daemon.call("GET", "/api/v1/integrations/opencode", Some(&owner), None);
+    assert_eq!(status, 200, "{detail}");
+    let matrix = detail["capability_matrix"].as_array().expect("matrix");
+    let entry = |event: &str| {
+        matrix
+            .iter()
+            .find(|entry| entry["event"] == event)
+            .expect("listed")
+            .clone()
+    };
+    assert_eq!(entry("turn_completed")["supported"], false, "{detail}");
+    assert_eq!(entry("agent_state_changed")["supported"], true);
+    assert_eq!(entry("turn_started")["observed"], true);
+    assert_eq!(entry("turn_failed")["observed"], false);
+    assert!(
+        detail["limitations"]
+            .as_str()
+            .is_some_and(|text| text.contains("interrupt")),
+        "{detail}"
+    );
+    let (status, body) = daemon.call(
+        "POST",
+        "/api/v1/integrations/opencode/enable",
+        Some(&owner),
+        Some(json!({"confirm": true})),
+    );
+    assert_eq!(status, 200, "{body}");
+    let session = create_session(&daemon, &owner, &project, "opencode-like");
+    let env = read_env(&project, "opencode-env.json", None);
+    let plugin = PathBuf::from(env["OPENCODE_CONFIG_DIR"].as_str().expect("config folder"))
+        .join("plugins")
+        .join("agent-bridge.js");
+    let state = || {
+        let (_, overview) = daemon.call("GET", "/api/v1/supervision", Some(&owner), None);
+        overview["sessions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["session_id"] == session["id"])
+            .unwrap()["agent_state"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+
+    let busy = json!({"type": "session.status", "properties": {"status": {"type": "busy"}}});
+    let idle = json!({"type": "session.idle"});
+    run_opencode_plugin(&plugin, &env, &json!([busy, idle]));
+    until("the idle session to be unknown", WAIT, || {
+        let kinds = agent_kinds(&daemon, &owner, &session);
+        (ends_with(&kinds, &["agent_turn_started", "agent_state_changed"]) && state() == "unknown")
+            .then_some(())
+    });
+    run_opencode_plugin(
+        &plugin,
+        &env,
+        &json!([busy, {"type": "session.error", "properties": {"error": {"name": "UnknownError"}}}, idle]),
+    );
+    until("the failed turn", WAIT, || {
+        (state() == "turn_failed").then_some(())
+    });
+
+    let kinds = agent_kinds(&daemon, &owner, &session);
+    assert!(
+        ends_with(
+            &kinds,
+            &["agent_connected", "agent_turn_started", "agent_turn_failed"]
+        ),
+        "an idle after a failure leaves the failure: {kinds:?}"
+    );
+    assert!(
+        !kinds.contains(&"agent_turn_completed".to_owned()),
+        "an ambiguous idle is never a completed turn: {kinds:?}"
+    );
+    let (status, notifications) =
+        daemon.call("GET", "/api/v1/notifications?limit=200", Some(&owner), None);
+    assert_eq!(status, 200, "{notifications}");
+    assert!(
+        !notifications.to_string().contains("agent_turn_completed"),
+        "{notifications}"
+    );
+}
