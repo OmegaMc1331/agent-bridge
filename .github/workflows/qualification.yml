@@ -16,7 +16,7 @@ on:
         description: Runs of the whole end-to-end suite per browser
         default: "2"
       measurement_pairs:
-        description: Interleaved v0.5.0 and candidate measurement pairs
+        description: Interleaved v0.5.1 and candidate measurement pairs
         default: "5"
       endurance_minutes:
         description: Minutes of the S-14 run on Windows, Linux x64 and macOS Apple silicon (30 on the others)
@@ -402,7 +402,7 @@ jobs:
           [ "$failed" -eq 0 ]
 
   performance:
-    name: v0.5.0 against the candidate (${{ matrix.os }})
+    name: v0.5.1 against the candidate (${{ matrix.os }})
     if: ${{ !inputs.jobs || inputs.jobs == 'all' || contains(format(',{0},', inputs.jobs), ',performance,') }}
     needs: web
     strategy:
@@ -416,7 +416,7 @@ jobs:
         shell: bash
     env:
       PAIRS: ${{ inputs.measurement_pairs || '5' }}
-      BASELINE: v0.5.0
+      BASELINE: v0.5.1
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -548,7 +548,7 @@ jobs:
           retention-days: 30
 
   integration-performance:
-    name: Integration API against v0.5.0 (${{ matrix.os }})
+    name: Integration API against v0.5.1 (${{ matrix.os }})
     if: ${{ !inputs.jobs || inputs.jobs == 'all' || contains(format(',{0},', inputs.jobs), ',integrations,') }}
     needs: web
     strategy:
@@ -562,7 +562,7 @@ jobs:
         shell: bash
     env:
       PAIRS: ${{ inputs.measurement_pairs || '5' }}
-      BASELINE: v0.5.0
+      BASELINE: v0.5.1
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
