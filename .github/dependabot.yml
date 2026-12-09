@@ -1,0 +1,11 @@
+# Workflow actions are pinned to full commit SHAs, each followed by the release it is (# v5.1.0).
+# Dependabot proposes the new SHA and comment when an action publishes a release. The Rust
+# toolchain action is pinned to its stable and 1.94 branches, which Dependabot does not follow:
+# see docs/release-process.md for updating those by hand.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
