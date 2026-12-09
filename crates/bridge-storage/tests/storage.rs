@@ -1221,6 +1221,107 @@ async fn ext32_a_database_written_by_version_0_4_0_is_upgraded_without_loss() {
     );
 }
 
+/// RC-38: databases written by the published v0.5.0 and v0.5.1 binaries (`scripts/make-db-fixture.mjs`)
+/// already have the current schema, so v1.0.0-rc.1 opens them as they are: no migration, no backup,
+/// every row unchanged. v0.5.1 can therefore open them again after v1.0.0-rc.1 used them.
+#[tokio::test]
+async fn rc38_databases_written_by_versions_0_5_0_and_0_5_1_open_unchanged() {
+    for version in ["v0.5.0", "v0.5.1"] {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("agent-bridge.db");
+        std::fs::copy(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("tests/fixtures/{version}.db")),
+            &path,
+        )
+        .expect("fixture copied");
+        assert_eq!(schema_version(&path).await, 5, "{version}");
+        assert_eq!(Database::schema_version(), 5, "v1.0.0-rc.1 keeps schema 5");
+        let before = table_contents(&path).await;
+
+        let database = Database::open(&path).await.unwrap();
+        assert_eq!(
+            backups(dir.path()),
+            Vec::<String>::new(),
+            "{version}: no migration, no backup"
+        );
+        let profiles = database.list_profiles().await.unwrap();
+        assert_eq!(profiles.len(), 7, "{version}");
+        let custom = profiles
+            .iter()
+            .find(|profile| profile.id == "fixture-agent")
+            .expect("custom profile kept");
+        assert_eq!(custom.env.len(), 2);
+        let shared = profiles
+            .iter()
+            .find(|profile| profile.id == "shared-agent")
+            .expect("imported profile kept");
+        assert!(
+            !shared.verified,
+            "{version}: an imported profile stays to be reviewed"
+        );
+        let sessions = database.list_sessions().await.unwrap();
+        assert_eq!(sessions.len(), 2);
+        assert!(sessions.iter().any(|session| session.exit_code == Some(3)));
+        for session in &sessions {
+            assert!(
+                database
+                    .load_terminal_state(session.id)
+                    .await
+                    .unwrap()
+                    .is_some(),
+                "{version}: the saved screen of {} is kept",
+                session.name
+            );
+        }
+        let preferences = database.load_preferences().await.unwrap();
+        assert_eq!(preferences.terminal.scrollback_lines, 10_000);
+        assert_eq!(preferences.supervision.retention_days, 14);
+        assert_eq!(database.list_layouts().await.unwrap().len(), 1);
+        let events = database
+            .list_events(&bridge_storage::EventQuery {
+                limit: 100,
+                ..bridge_storage::EventQuery::default()
+            })
+            .await
+            .unwrap();
+        assert_eq!(events.len(), 7, "{version}");
+        assert!(
+            database
+                .list_rules()
+                .await
+                .unwrap()
+                .iter()
+                .any(|rule| rule.name == "Feature branch changed")
+        );
+        let tokens = database.list_tokens().await.unwrap();
+        assert_eq!(tokens.len(), 2);
+        assert_eq!(
+            tokens
+                .iter()
+                .filter(|token| token.revoked_at.is_some())
+                .count(),
+            1
+        );
+        let integrations = database.list_integrations().await.unwrap();
+        for id in ["claude-code", "fixture-adapter"] {
+            assert!(
+                integrations
+                    .iter()
+                    .any(|record| record.id == id && record.enabled),
+                "{version}: {id} stays on"
+            );
+        }
+        database.close().await;
+
+        assert_eq!(schema_version(&path).await, 5);
+        assert_eq!(
+            table_contents(&path).await,
+            before,
+            "{version}: every row is kept as it was"
+        );
+    }
+}
+
 #[tokio::test]
 async fn sup17_retention_removes_the_oldest_records_and_nothing_else() {
     use bridge_core::supervision::{
