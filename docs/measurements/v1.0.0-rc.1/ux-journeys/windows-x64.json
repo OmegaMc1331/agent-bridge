@@ -1,0 +1,236 @@
+{
+  "platform": "win32-x64",
+  "journeys": [
+    {
+      "name": "Agent Bridge is not running",
+      "steps": [
+        {
+          "command": "agent-bridge status",
+          "code": 3,
+          "stdout": "Agent Bridge is not running.",
+          "stderr": ""
+        },
+        {
+          "command": "agent-bridge sessions list",
+          "code": 3,
+          "stdout": "",
+          "stderr": "error: Agent Bridge is not running; start it with `agent-bridge start`"
+        },
+        {
+          "command": "agent-bridge open",
+          "code": 3,
+          "stdout": "",
+          "stderr": "Agent Bridge is not running. Run `agent-bridge` to start it and open the workspace."
+        }
+      ],
+      "verdict": "exit code 3 and a sentence saying how to start it"
+    },
+    {
+      "name": "First launch with --no-browser",
+      "steps": [
+        {
+          "command": "agent-bridge --no-browser --port 52139",
+          "code": 0,
+          "stdout": "Agent Bridge 1.0.0-rc.1 started at http://localhost:52139\nOpen this single-use link within 2 minutes to sign in:\n  http://localhost:52139/#launch=<redacted>",
+          "stderr": ""
+        },
+        {
+          "command": "agent-bridge status",
+          "code": 0,
+          "stdout": "Agent Bridge 1.0.0-rc.1 is running\n  URL       http://localhost:52139\n  Process   8296\n  Uptime    0s\n  Sessions  0 active, 0 total\n  Git       git version 2.55.0.windows.5\n  Data      <work>\\data\n  Logs      <work>\\data\\logs",
+          "stderr": ""
+        }
+      ],
+      "verdict": "starts in the background and prints a single-use sign-in link"
+    },
+    {
+      "name": "Port already in use",
+      "steps": [
+        {
+          "command": "agent-bridge start --port 52143",
+          "code": 1,
+          "stdout": "",
+          "stderr": "error: port 52143 is already in use by another program. Choose another one, for example `agent-bridge --port 8080`."
+        }
+      ],
+      "verdict": "refused, names the port, suggests --port, changes nothing"
+    },
+    {
+      "name": "Agent not installed",
+      "steps": [
+        {
+          "request": "POST /api/v1/sessions",
+          "status": 201,
+          "body": {
+            "status": "failed",
+            "error": "`agent-bridge-no-such-agent` was not found in PATH"
+          }
+        },
+        {
+          "request": "GET /api/v1/sessions/{id}",
+          "status": 200,
+          "body": {
+            "status": "failed",
+            "error": "`agent-bridge-no-such-agent` was not found in PATH",
+            "exit_code": null
+          }
+        },
+        {
+          "request": "supervision events",
+          "kinds": [
+            "session_failed"
+          ]
+        }
+      ],
+      "verdict": "the session is marked failed with the reason; nothing is retried by itself"
+    },
+    {
+      "name": "Profile pointing to a file that is not a program",
+      "steps": [
+        {
+          "request": "POST /api/v1/sessions",
+          "status": 201,
+          "body": {
+            "status": "failed",
+            "error": "<work>\\notes.txt cannot be started directly; use an .exe, .com, .cmd or .bat file"
+          }
+        },
+        {
+          "request": "GET /api/v1/sessions/{id}",
+          "status": 200,
+          "body": {
+            "status": "failed",
+            "error": "<work>\\notes.txt cannot be started directly; use an .exe, .com, .cmd or .bat file",
+            "exit_code": null
+          }
+        },
+        {
+          "request": "supervision events",
+          "kinds": [
+            "session_failed"
+          ]
+        }
+      ],
+      "verdict": "the session is marked failed with the reason; nothing is retried by itself"
+    },
+    {
+      "name": "Working tree deleted outside Agent Bridge",
+      "steps": [
+        {
+          "request": "GET /api/v1/worktrees/{id}",
+          "status": 200,
+          "body": {
+            "state": "missing"
+          }
+        },
+        {
+          "request": "POST /api/v1/sessions in it",
+          "status": 409,
+          "body": {
+            "error": {
+              "code": "worktree_unavailable",
+              "message": "the working tree <work>\\repo-feature is not available"
+            }
+          }
+        }
+      ],
+      "verdict": "shown as missing; starting a session there is refused with a reason"
+    },
+    {
+      "name": "Integration token without the scope",
+      "steps": [
+        {
+          "status": 403,
+          "body": {
+            "error": {
+              "code": "insufficient_scope",
+              "message": "this token does not have the projects:read scope"
+            }
+          }
+        }
+      ],
+      "verdict": "403 naming the scope"
+    },
+    {
+      "name": "Integration token revoked",
+      "steps": [
+        {
+          "revoke": "Revoked token 9ff110243adc292e.",
+          "code": 0
+        },
+        {
+          "status": 401,
+          "body": {
+            "error": {
+              "code": "token_revoked",
+              "message": "this token was revoked"
+            }
+          }
+        }
+      ],
+      "verdict": "401 token_revoked"
+    },
+    {
+      "name": "Token limited to a project, API 1.0",
+      "steps": [
+        {
+          "status": 400,
+          "body": {
+            "error": {
+              "code": "api_version_required",
+              "message": "this token is limited to some resources: send Agent-Bridge-API-Version: 1.1 and page with after_id and before_id"
+            }
+          }
+        }
+      ],
+      "verdict": "400 api_version_required naming the header"
+    },
+    {
+      "name": "Resource out of reach",
+      "steps": [
+        {
+          "status": 404,
+          "body": {
+            "error": {
+              "code": "not_found",
+              "message": "session not found"
+            }
+          }
+        }
+      ],
+      "verdict": "404, as if it did not exist"
+    },
+    {
+      "name": "Git not installed",
+      "steps": [
+        {
+          "command": "agent-bridge start --port 52158",
+          "code": 0,
+          "stdout": "Agent Bridge 1.0.0-rc.1 started at http://localhost:52158\nRun `agent-bridge open` to open the workspace in your browser.",
+          "stderr": ""
+        },
+        {
+          "request": "POST /api/v1/projects",
+          "status": 503,
+          "body": {
+            "error": {
+              "code": "git_not_installed",
+              "message": "Git was not found in PATH"
+            }
+          }
+        },
+        {
+          "request": "GET /api/v1/status",
+          "git": {
+            "available": false,
+            "version": null,
+            "worktrees": false,
+            "minimum_for_worktrees": "2.36.0",
+            "processes": 0
+          }
+        }
+      ],
+      "verdict": "the workspace starts; adding a project says Git is needed"
+    }
+  ]
+}

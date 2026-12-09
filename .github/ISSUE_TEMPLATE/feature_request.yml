@@ -1,0 +1,25 @@
+name: Suggestion
+description: An idea for Agent Bridge.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Agent Bridge is a local workspace for command-line agents. It does not orchestrate agents, run them by itself or approve what they ask; suggestions in those directions are unlikely to be taken up.
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem
+      description: What you are trying to do, and what gets in the way today.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What you suggest
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: What you do instead today

@@ -8,6 +8,7 @@ Agent Bridge is one native binary with the web interface built in. Installing it
 - [Directories](#directories)
 - [PATH](#path)
 - [Updating](#updating)
+- [Pre-releases](#pre-releases)
 - [Uninstalling](#uninstalling)
 - [Manual installation](#manual-installation)
 - [Common errors](#common-errors)
@@ -189,6 +190,36 @@ It finds a running Agent Bridge in two ways: it asks the installed binary (`agen
 Until the new binary is copied into the install directory, a failure changes nothing there. From then on, the replacement is journaled: if the new binary does not start, or the installer fails or is interrupted (`Ctrl+C`), the previous binary is put back and the temporary files are removed. If the installer is killed or the computer stops, the next installer or uninstaller finishes or undoes the interrupted replacement before anything else (`Restored Agent Bridge 0.2.1, left by an interrupted installation.`). When it cannot tell which file is the right one, it changes nothing and points to [manual recovery](installer-transactions.md#manual-recovery).
 
 Only one installer or uninstaller works on a directory at a time; a second one stops with `another installer or uninstaller is working on ...`. A lock left by a killed installer is released by Windows, and taken over on Linux and macOS when its process is provably gone. See [Installer transactions](installer-transactions.md) for the guarantees and their limits.
+
+## Pre-releases
+
+A pre-release, such as `v1.0.0-rc.1`, is installed only when you name it. Without `--version` the installers take the latest stable release, and they never move you from a stable release to a pre-release by themselves. A pre-release is published on GitHub as a pre-release and is never marked as the latest release.
+
+To install the release candidate:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/OmegaMc1331/agent-bridge/main/install.sh | sh -s -- --version v1.0.0-rc.1
+```
+
+```powershell
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/OmegaMc1331/agent-bridge/main/install.ps1))) -Version v1.0.0-rc.1
+```
+
+The installer says `Note: v1.0.0-rc.1 is a pre-release.` and replaces an installed v0.5.1. Stop Agent Bridge first (`agent-bridge stop`). Running the installer again without `--version` then changes nothing: the installed candidate is newer than the latest stable release.
+
+To go back to v0.5.1:
+
+```sh
+agent-bridge stop
+curl -fsSL https://raw.githubusercontent.com/OmegaMc1331/agent-bridge/main/install.sh | sh -s -- --version v0.5.1 --allow-downgrade
+```
+
+```powershell
+agent-bridge stop
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/OmegaMc1331/agent-bridge/main/install.ps1))) -Version v0.5.1 -AllowDowngrade
+```
+
+v1.0.0-rc.1 keeps the database schema of v0.5.0 and v0.5.1, so v0.5.1 opens the data the candidate used, as it is: nothing to restore ([compatibility policy](compatibility-policy.md#data)). The release workflow checks this path on every system after publication: stable by default, the candidate by name, back to the stable release on the same data.
 
 ## Uninstalling
 

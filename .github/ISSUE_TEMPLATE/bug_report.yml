@@ -1,0 +1,71 @@
+name: Bug report
+description: Something in Agent Bridge does not work as documented.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please do not report security problems here. See [SECURITY.md](https://github.com/OmegaMc1331/agent-bridge/blob/main/SECURITY.md) for how to report them privately.
+
+        Before sending, remove from logs and screenshots anything you would not post publicly: tokens, paths, project names, terminal contents.
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: The output of `agent-bridge --version`.
+      placeholder: agent-bridge 1.0.0-rc.1
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: System
+      description: Operating system and version, processor (x64 or ARM64), browser and version, Git version.
+      placeholder: Windows 11 24H2 x64, Firefox 146, Git 2.52
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Installation or update
+        - Terminals and sessions
+        - Workspace and layouts
+        - Git and working trees
+        - Supervision and notifications
+        - Agent integrations (Claude Code, Codex CLI, OpenCode)
+        - Integration API, SDKs or command line
+        - Data and storage
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: From a fresh start if you can.
+      placeholder: |
+        1. Start Agent Bridge with `agent-bridge`
+        2. ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened
+      description: Error messages as text, and what `agent-bridge status` says.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: The relevant lines of the log files in the `logs` folder of the data folder ([troubleshooting](https://github.com/OmegaMc1331/agent-bridge/blob/main/docs/troubleshooting.md)). Check them for anything private first.
+      render: text

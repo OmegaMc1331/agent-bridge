@@ -6,10 +6,11 @@ Agent Bridge gives a web page control over terminals that can run anything your 
 
 | Version | Supported |
 |---|---|
-| 0.2.x | Yes |
-| 0.1.x | No; please update to 0.2 |
+| 1.0.0-rc.1 | Yes, as a release candidate: fixes go into the next candidate or into 1.0.0 |
+| 0.5.x | Yes: 0.5.1 is the latest stable release |
+| 0.4.x and older | No; please update to 0.5.1 |
 
-Fixes are released as new patch versions; please update to the latest one.
+Fixes are released as new versions; please update to the latest one. A pre-release is installed only when you ask for it by name ([installation](docs/installation.md#pre-releases)).
 
 ## Reporting a vulnerability
 
@@ -35,7 +36,11 @@ In scope, for example:
 - processes surviving a stop that Agent Bridge claims to clean up;
 - path traversal or file disclosure through the static files, the folder picker or projects;
 - terminal output, session or layout names, exported files or search patterns executing code in the page or in a terminal that displays an export;
-- a shortcut, the command palette or a saved layout stopping, restarting or deleting a session without the confirmation the interface asks for.
+- a shortcut, the command palette or a saved layout stopping, restarting or deleting a session without the confirmation the interface asks for;
+- an integration token reading projects, sessions, events or notifications outside its scopes or resources, or after it was revoked or expired; an integration token or an adapter credential reaching the internal API;
+- an adapter changing an agent's own configuration, or reporting for a run it does not belong to;
+- an imported profile or manifest running anything before you review it;
+- `agent-bridge data` removing anything other than what it lists, or leaving the database damaged when interrupted.
 
 Out of scope: software already running under the same user account (it can read the data directory directly), what the agents themselves do with the permissions you grant them, and denial of service by the local user against their own instance.
 
