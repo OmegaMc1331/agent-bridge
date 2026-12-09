@@ -2139,13 +2139,13 @@ fn agent_kinds(daemon: &Daemon, owner: &str, session: &Value) -> Vec<String> {
         "GET",
         &format!(
             "/api/v1/supervision/events?limit=500&session_id={}",
-            session["id"].as_str().unwrap()
+            session["id"].as_str().expect("session id")
         ),
         Some(owner),
         None,
     );
     assert_eq!(status, 200, "{body}");
-    let mut events = body["events"].as_array().unwrap().clone();
+    let mut events = body["events"].as_array().expect("events").clone();
     events.sort_by_key(|event| event["sequence"].as_i64());
     events
         .iter()
