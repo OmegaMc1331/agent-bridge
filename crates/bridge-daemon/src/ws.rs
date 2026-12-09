@@ -1,17 +1,19 @@
 use std::sync::Arc;
-use std::time::Instant;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::time::{Duration, Instant};
 
 use axum::extract::ws::{CloseFrame, Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{Path, State};
 use axum::response::{IntoResponse, Response};
 use bridge_core::model::{Session, SessionStatus};
-use bridge_core::runtime::{Attachment, InputError, RuntimeStatus, SessionRuntime};
+use bridge_core::runtime::{Attachment, InputError, Liveness, RuntimeStatus, SessionRuntime};
 use bridge_core::terminal::{RingRead, Snapshot, TerminalSize};
 use futures_util::stream::{SplitSink, SplitStream};
 use futures_util::{SinkExt, StreamExt};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use tokio::sync::{broadcast, watch};
+use tokio::time::Instant as Clock;
 
 use crate::App;
 use crate::error::ApiError;
@@ -25,6 +27,8 @@ const FRAME_OUTPUT: u8 = 1;
 const FRAME_SNAPSHOT: u8 = 2;
 const CLOSE_NORMAL: u16 = 1000;
 const CLOSE_GOING_AWAY: u16 = 1001;
+const CLOSE_UNRESPONSIVE: u16 = 4001;
+const CLOSE_WAIT: Duration = Duration::from_secs(2);
 
 type Sink = SplitSink<WebSocket, Message>;
 type Stream = SplitStream<WebSocket>;
@@ -45,8 +49,9 @@ pub async fn session_socket(
         .on_upgrade(move |socket| async move {
             let (sink, stream) = socket.split();
             let shutdown = app.shutdown.subscribe();
+            let liveness = app.supervisor.config().liveness;
             let result = match app.supervisor.get(session.id) {
-                Some(runtime) => live(runtime, sink, stream, shutdown).await,
+                Some(runtime) => live(runtime, sink, stream, shutdown, liveness).await,
                 None => stored(&app, &session, sink).await,
             };
             if let Err(error) = result {
@@ -93,15 +98,111 @@ struct Attached<'a> {
     pid: Option<u32>,
     cols: u16,
     rows: u16,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    heartbeat_ms: Option<u64>,
+}
+
+// The last time a client spoke, as milliseconds from `origin`. Only the socket's own task reads
+// and writes it; the atomics just make the socket future `Send`.
+struct Heard {
+    origin: Clock,
+    last: AtomicU64,
+    unresponsive: AtomicBool,
+}
+
+impl Heard {
+    fn new() -> Self {
+        Self {
+            origin: Clock::now(),
+            last: AtomicU64::new(0),
+            unresponsive: AtomicBool::new(false),
+        }
+    }
+
+    fn now(&self) -> u64 {
+        u64::try_from(self.origin.elapsed().as_millis()).unwrap_or(u64::MAX)
+    }
+
+    /// Records that the client spoke; tells whether it had been marked unresponsive.
+    fn spoke(&self) -> bool {
+        self.restart();
+        self.unresponsive.swap(false, Ordering::Relaxed)
+    }
+
+    fn restart(&self) {
+        self.last.store(self.now(), Ordering::Relaxed);
+    }
+
+    fn silence(&self) -> Duration {
+        Duration::from_millis(self.now().saturating_sub(self.last.load(Ordering::Relaxed)))
+    }
+
+    fn mark_unresponsive(&self) -> bool {
+        !self.unresponsive.swap(true, Ordering::Relaxed)
+    }
 }
 
 async fn live(
     runtime: Arc<SessionRuntime>,
     mut sink: Sink,
-    mut stream: Stream,
-    mut shutdown: watch::Receiver<bool>,
+    stream: Stream,
+    shutdown: watch::Receiver<bool>,
+    liveness: Liveness,
 ) -> SendResult {
     let attachment = runtime.attach();
+    let heard = Heard::new();
+    let served = tokio::select! {
+        result = serve(&attachment, &mut sink, stream, shutdown, &heard, liveness) => Some(result),
+        () = watch_liveness(&heard, liveness, || attachment.set_responsive(false)) => None,
+    };
+    if let Some(result) = served {
+        return result;
+    }
+    runtime.record_unresponsive_detach();
+    tracing::info!(session = %runtime.id(), client = attachment.id(), "terminal client stopped responding, disconnecting it");
+    drop(attachment);
+    // A frozen page may have stopped reading, so the close frame is best effort.
+    let closing = close(&mut sink, CLOSE_UNRESPONSIVE, "client stopped responding");
+    if let Ok(Err(error)) = tokio::time::timeout(CLOSE_WAIT, closing).await {
+        tracing::debug!(%error, "could not tell an unresponsive client why it was disconnected");
+    }
+    Ok(())
+}
+
+// Marks the client unresponsive once it has been silent for `unresponsive_after` and returns
+// when it has been silent for `detach_after`. A check that comes late means this daemon was not
+// running, as when the computer sleeps, so the silence is counted again from then.
+async fn watch_liveness(heard: &Heard, liveness: Liveness, mut unresponsive: impl FnMut()) {
+    let period =
+        (liveness.unresponsive_after / 30).clamp(Duration::from_millis(10), Duration::from_secs(1));
+    let stalled = liveness.unresponsive_after / 3;
+    let mut checked = Clock::now();
+    loop {
+        tokio::time::sleep(period).await;
+        let now = Clock::now();
+        if now.duration_since(checked) >= stalled {
+            heard.restart();
+        }
+        checked = now;
+        let silence = heard.silence();
+        if silence >= liveness.detach_after {
+            return;
+        }
+        if silence >= liveness.unresponsive_after && heard.mark_unresponsive() {
+            unresponsive();
+        }
+    }
+}
+
+async fn serve(
+    attachment: &Attachment,
+    sink: &mut Sink,
+    mut stream: Stream,
+    mut shutdown: watch::Receiver<bool>,
+    heard: &Heard,
+    liveness: Liveness,
+) -> SendResult {
+    let runtime = attachment.runtime();
     let mut output = runtime.subscribe_output();
     let mut status = runtime.subscribe_status();
     let mut view = runtime.subscribe_view();
@@ -109,7 +210,7 @@ async fn live(
     let mut controller = initial.controller == Some(attachment.id());
     let status_name = status_name(&status.borrow_and_update());
     send_json(
-        &mut sink,
+        sink,
         &Attached {
             r#type: "attached",
             client_id: Some(attachment.id()),
@@ -118,6 +219,7 @@ async fn live(
             pid: Some(runtime.pid()),
             cols: initial.size.cols,
             rows: initial.size.rows,
+            heartbeat_ms: Some(u64::try_from(liveness.heartbeat.as_millis()).unwrap_or(u64::MAX)),
         },
     )
     .await?;
@@ -131,9 +233,9 @@ async fn live(
         output.borrow_and_update();
         let current = *view.borrow_and_update();
         if current.size != size {
-            offset = flush_until(&runtime, &mut sink, offset, current.resized_at).await?;
+            offset = flush_until(runtime, sink, offset, current.resized_at).await?;
             send_json(
-                &mut sink,
+                sink,
                 &json!({"type": "resize", "cols": current.size.cols, "rows": current.size.rows}),
             )
             .await?;
@@ -142,19 +244,15 @@ async fn live(
         let is_controller = current.controller == Some(attachment.id());
         if is_controller != controller {
             controller = is_controller;
-            send_json(
-                &mut sink,
-                &json!({"type": "control", "controller": controller}),
-            )
-            .await?;
+            send_json(sink, &json!({"type": "control", "controller": controller})).await?;
         }
-        let (next, drained) = flush(&runtime, &mut sink, offset).await?;
+        let (next, drained) = flush(runtime, sink, offset).await?;
         offset = next;
         let current_status = status.borrow_and_update().clone();
         match current_status {
             RuntimeStatus::Exited(exit) if drained => {
                 send_json(
-                    &mut sink,
+                    sink,
                     &json!({
                         "type": "exit",
                         "status": "exited",
@@ -163,11 +261,11 @@ async fn live(
                     }),
                 )
                 .await?;
-                return close(&mut sink, CLOSE_NORMAL, "session exited").await;
+                return close(sink, CLOSE_NORMAL, "session exited").await;
             }
             RuntimeStatus::Stopping if !announced_stopping => {
                 announced_stopping = true;
-                send_json(&mut sink, &json!({"type": "status", "status": "stopping"})).await?;
+                send_json(sink, &json!({"type": "status", "status": "stopping"})).await?;
             }
             _ => {}
         }
@@ -180,22 +278,25 @@ async fn live(
             _ = status.changed() => {}
             _ = view.changed() => {}
             message = stream.next() => {
+                if heard.spoke() {
+                    attachment.set_responsive(true);
+                }
                 match message {
                     None | Some(Err(_)) => return Ok(()),
-                    Some(Ok(Message::Close(_))) => return finish_close(&mut sink).await,
+                    Some(Ok(Message::Close(_))) => return finish_close(sink).await,
                     Some(Ok(Message::Binary(bytes))) => {
                         if let Err(InputError::NotController) = attachment.write(bytes.to_vec()).await {
-                            send_error(&mut sink, "not_controller", "take control of the terminal to type").await?;
+                            send_error(sink, "not_controller", "take control of the terminal to type").await?;
                         }
                     }
                     Some(Ok(Message::Text(text))) => {
-                        offset = command(&attachment, text.as_str(), &mut sink, offset).await?;
+                        offset = command(attachment, text.as_str(), sink, offset).await?;
                     }
                     Some(Ok(_)) => {}
                 }
             }
             _ = shutdown.changed() => {
-                return close(&mut sink, CLOSE_GOING_AWAY, "Agent Bridge is shutting down").await;
+                return close(sink, CLOSE_GOING_AWAY, "Agent Bridge is shutting down").await;
             }
             () = std::future::ready(()), if !drained => {}
         }
@@ -323,6 +424,7 @@ async fn stored(app: &App, session: &Session, mut sink: Sink) -> SendResult {
             pid: None,
             cols: size.cols,
             rows: size.rows,
+            heartbeat_ms: None,
         },
     )
     .await?;
@@ -436,4 +538,73 @@ async fn close(sink: &mut Sink, code: u16, reason: &'static str) -> SendResult {
         reason: reason.into(),
     })))
     .await
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+
+    use super::*;
+
+    const LIVENESS: Liveness = Liveness {
+        heartbeat: Duration::from_secs(10),
+        unresponsive_after: Duration::from_secs(30),
+        detach_after: Duration::from_secs(120),
+    };
+
+    async fn run_for(watch: &mut (impl Future<Output = ()> + Unpin), duration: Duration) -> bool {
+        tokio::time::timeout(duration, watch).await.is_ok()
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_silent_client_is_marked_then_released_and_a_speaking_one_never_is() {
+        let heard = Heard::new();
+        let marked = Cell::new(0);
+        let mut watch = Box::pin(watch_liveness(&heard, LIVENESS, || {
+            marked.set(marked.get() + 1)
+        }));
+        for _ in 0..30 {
+            assert!(!run_for(&mut watch, Duration::from_secs(9)).await);
+            assert!(!heard.spoke());
+        }
+        assert_eq!(
+            marked.get(),
+            0,
+            "a client that speaks every 9 s stays responsive"
+        );
+
+        assert!(!run_for(&mut watch, Duration::from_secs(29)).await);
+        assert_eq!(marked.get(), 0);
+        assert!(!run_for(&mut watch, Duration::from_secs(2)).await);
+        assert_eq!(marked.get(), 1, "silent for 30 s");
+        assert!(heard.spoke(), "speaking again clears the mark");
+
+        assert!(!run_for(&mut watch, Duration::from_secs(119)).await);
+        assert_eq!(marked.get(), 2, "marked once per silence");
+        assert!(
+            run_for(&mut watch, Duration::from_secs(2)).await,
+            "released after 120 s"
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_pause_of_the_daemon_itself_restarts_the_silence() {
+        let heard = Heard::new();
+        let marked = Cell::new(0);
+        let mut watch = Box::pin(watch_liveness(&heard, LIVENESS, || {
+            marked.set(marked.get() + 1)
+        }));
+        assert!(!run_for(&mut watch, Duration::from_secs(5)).await);
+        // The computer slept for an hour: the next check comes an hour late.
+        tokio::time::advance(Duration::from_secs(3600)).await;
+        assert!(!run_for(&mut watch, Duration::from_secs(25)).await);
+        assert_eq!(
+            marked.get(),
+            0,
+            "the client gets a full silence after the pause"
+        );
+        assert!(!run_for(&mut watch, Duration::from_secs(10)).await);
+        assert_eq!(marked.get(), 1);
+        assert!(run_for(&mut watch, Duration::from_secs(100)).await);
+    }
 }

@@ -5,7 +5,7 @@ use std::sync::mpsc;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use bridge_core::runtime::RuntimeConfig;
+use bridge_core::runtime::{Liveness, RuntimeConfig};
 use bridge_daemon::{DaemonInfo, Paths, ServeOptions};
 use serde_json::{Value, json};
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
@@ -27,6 +27,10 @@ impl Daemon {
     }
 
     fn start_in(home: tempfile::TempDir) -> Self {
+        Self::start_with(home, Liveness::default())
+    }
+
+    fn start_with(home: tempfile::TempDir, liveness: Liveness) -> Self {
         let paths = Paths::at(home.path().join("data"));
         let (ready_tx, ready_rx) = mpsc::channel();
         let thread = std::thread::spawn(move || {
@@ -39,6 +43,7 @@ impl Daemon {
                     paths,
                     runtime: RuntimeConfig {
                         stop_grace: Duration::from_millis(800),
+                        liveness,
                         ..RuntimeConfig::default()
                     },
                 },
@@ -1856,3 +1861,6 @@ mod supervision;
 
 #[path = "daemon/integrations.rs"]
 mod integrations;
+
+#[path = "daemon/liveness.rs"]
+mod liveness;

@@ -308,7 +308,11 @@ class Typist {
       const decoder = new TextDecoder();
       socket.onopen = () => done(true);
       socket.onerror = () => done(false);
+      const heartbeat = setInterval(() => {
+        if (socket.readyState === WebSocket.OPEN) socket.send('{"type":"ping"}');
+      }, 10_000);
       socket.onclose = () => {
+        clearInterval(heartbeat);
         if (this.socket === socket) this.socket = null;
       };
       socket.onmessage = (event) => {

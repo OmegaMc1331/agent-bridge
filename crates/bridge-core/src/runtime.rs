@@ -32,6 +32,7 @@ const KILL_WAIT: Duration = Duration::from_secs(5);
 pub struct RuntimeConfig {
     pub limits: TerminalLimits,
     pub stop_grace: Duration,
+    pub liveness: Liveness,
 }
 
 impl Default for RuntimeConfig {
@@ -39,6 +40,25 @@ impl Default for RuntimeConfig {
         Self {
             limits: TerminalLimits::default(),
             stop_grace: Duration::from_secs(3),
+            liveness: Liveness::default(),
+        }
+    }
+}
+
+/// How often terminal clients must speak, and how long a silent one keeps its place.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Liveness {
+    pub heartbeat: Duration,
+    pub unresponsive_after: Duration,
+    pub detach_after: Duration,
+}
+
+impl Default for Liveness {
+    fn default() -> Self {
+        Self {
+            heartbeat: Duration::from_secs(10),
+            unresponsive_after: Duration::from_secs(30),
+            detach_after: Duration::from_secs(120),
         }
     }
 }
@@ -98,6 +118,7 @@ struct Counters {
     bytes_sent: AtomicU64,
     send_wait_ns: AtomicU64,
     resyncs: AtomicU64,
+    unresponsive_detaches: AtomicU64,
 }
 
 fn add_duration(counter: &AtomicU64, duration: Duration) {
@@ -153,6 +174,8 @@ pub struct TransportDiagnostics {
     pub bytes_sent: u64,
     pub send_wait_ms: f64,
     pub resyncs: u64,
+    pub unresponsive_clients: usize,
+    pub unresponsive_detaches: u64,
 }
 
 #[derive(Default)]
@@ -160,14 +183,33 @@ struct Clients {
     next: ClientId,
     order: Vec<ClientId>,
     hidden: Vec<ClientId>,
+    unresponsive: Vec<ClientId>,
 }
 
+// A client is on screen while its view is shown and it keeps answering. An unresponsive client
+// counts as hidden: it cannot keep control from a client that is on screen, and output it
+// cannot draw is unread.
 impl Clients {
-    fn first_visible(&self) -> Option<ClientId> {
+    fn on_screen(&self, client: ClientId) -> bool {
+        !self.hidden.contains(&client) && !self.unresponsive.contains(&client)
+    }
+
+    fn first_on_screen(&self) -> Option<ClientId> {
         self.order
             .iter()
             .copied()
-            .find(|client| !self.hidden.contains(client))
+            .find(|client| self.on_screen(*client))
+    }
+
+    fn successor(&self) -> Option<ClientId> {
+        self.first_on_screen()
+            .or_else(|| {
+                self.order
+                    .iter()
+                    .copied()
+                    .find(|client| !self.unresponsive.contains(client))
+            })
+            .or_else(|| self.order.first().copied())
     }
 }
 
@@ -394,11 +436,11 @@ impl SessionRuntime {
         clients.next += 1;
         let id = clients.next;
         clients.order.push(id);
-        let hidden = &clients.hidden;
+        let current = &*clients;
         let controls = self.view.send_if_modified(|view| {
             if view
                 .controller
-                .is_none_or(|controller| hidden.contains(&controller))
+                .is_none_or(|controller| !current.on_screen(controller))
             {
                 view.controller = Some(id);
                 true
@@ -421,11 +463,10 @@ impl SessionRuntime {
         let mut clients = self.clients.lock();
         clients.order.retain(|client| *client != id);
         clients.hidden.retain(|client| *client != id);
-        let successor = clients
-            .first_visible()
-            .or_else(|| clients.order.first().copied());
+        clients.unresponsive.retain(|client| *client != id);
+        let successor = clients.successor();
         self.any_visible
-            .store(clients.first_visible().is_some(), Ordering::Release);
+            .store(clients.first_on_screen().is_some(), Ordering::Release);
         self.view.send_if_modified(|view| {
             if view.controller == Some(id) {
                 view.controller = successor;
@@ -459,14 +500,14 @@ impl SessionRuntime {
         if !visible {
             clients.hidden.push(id);
         }
-        let first_visible = clients.first_visible();
+        let first_visible = clients.first_on_screen();
         self.any_visible
             .store(first_visible.is_some(), Ordering::Release);
-        let hidden = &clients.hidden;
+        let current = &*clients;
         self.view.send_if_modified(|view| {
             let current_hidden = view
                 .controller
-                .is_none_or(|controller| hidden.contains(&controller));
+                .is_none_or(|controller| !current.on_screen(controller));
             let next = if visible && current_hidden {
                 Some(id)
             } else if !visible && view.controller == Some(id) {
@@ -483,6 +524,45 @@ impl SessionRuntime {
         if visible {
             self.mark_seen();
         }
+    }
+
+    // A client that falls silent hands control to a client on screen, if there is one. One that
+    // speaks again gets its place back but not control: it takes control explicitly, or by the
+    // usual rules when a view is shown or a controller leaves.
+    fn set_responsive(&self, id: ClientId, responsive: bool) {
+        let mut clients = self.clients.lock();
+        if !clients.order.contains(&id) || clients.unresponsive.contains(&id) != responsive {
+            return;
+        }
+        if responsive {
+            clients.unresponsive.retain(|client| *client != id);
+        } else {
+            clients.unresponsive.push(id);
+        }
+        let first_on_screen = clients.first_on_screen();
+        self.any_visible
+            .store(first_on_screen.is_some(), Ordering::Release);
+        if !responsive {
+            self.view.send_if_modified(|view| {
+                if view.controller != Some(id) || first_on_screen.is_none() {
+                    return false;
+                }
+                view.controller = first_on_screen;
+                true
+            });
+        }
+        let shown = responsive && clients.on_screen(id);
+        drop(clients);
+        tracing::debug!(session = %self.id, client = id, responsive, "client responsiveness");
+        if shown {
+            self.mark_seen();
+        }
+    }
+
+    pub fn record_unresponsive_detach(&self) {
+        self.counters
+            .unresponsive_detaches
+            .fetch_add(1, Ordering::Relaxed);
     }
 
     pub fn mark_seen(&self) {
@@ -576,6 +656,8 @@ impl SessionRuntime {
                 bytes_sent: counters.bytes_sent.load(Ordering::Relaxed),
                 send_wait_ms: millis(&counters.send_wait_ns),
                 resyncs: counters.resyncs.load(Ordering::Relaxed),
+                unresponsive_clients: self.clients.lock().unresponsive.len(),
+                unresponsive_detaches: counters.unresponsive_detaches.load(Ordering::Relaxed),
             },
         }
     }
@@ -802,6 +884,10 @@ impl Attachment {
 
     pub fn set_visible(&self, visible: bool) {
         self.runtime.set_visible(self.id, visible);
+    }
+
+    pub fn set_responsive(&self, responsive: bool) {
+        self.runtime.set_responsive(self.id, responsive);
     }
 
     pub async fn write(&self, bytes: Vec<u8>) -> Result<(), InputError> {

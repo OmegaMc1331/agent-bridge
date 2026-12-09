@@ -181,7 +181,7 @@ For a running session, `GET /api/v1/sessions/{id}/diagnostics` returns counters 
 
 - `pty`: reads, bytes, largest read, time spent waiting for output, time since the last read;
 - `terminal`: end and retained offsets, seen offset, the unread flag and the value last announced, size, history rows and bytes, the limits, time spent ingesting and waiting for the terminal lock, snapshots and their time;
-- `transport`: attached and controlling clients, frames and bytes sent, time spent sending, resyncs.
+- `transport`: attached and controlling clients, frames and bytes sent, time spent sending, resyncs, clients currently unresponsive and clients disconnected for not responding ([liveness](terminal-protocol.md#liveness)).
 
 In the web interface, `window.agentBridgeTerminals()` returns each mounted terminal's phase, renderer and connection counters (connections, frames, bytes, snapshots, skipped output, resync requests, backlog). Debug log lines for attaching, detaching, visibility and the unread flag are turned on with `AGENT_BRIDGE_LOG=info,bridge_core=debug,bridge_daemon=debug`.
 

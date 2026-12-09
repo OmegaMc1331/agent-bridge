@@ -311,3 +311,69 @@ async fn hidden_views_give_up_control_and_output_they_miss_is_unread() {
     runtime.terminate(Duration::from_secs(2)).await;
     harness.next_exit().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn unresponsive_clients_lose_control_to_clients_on_screen_and_do_not_take_it_back() {
+    let mut harness = Harness::new();
+    let runtime = harness.start(&["lines"]);
+    wait_for_screen(&runtime, "READY").await;
+    let frozen = runtime.attach();
+    frozen.set_visible(true);
+    assert!(frozen.is_controller());
+    frozen.set_responsive(false);
+    assert!(
+        frozen.is_controller(),
+        "an unresponsive client keeps control while nobody else watches"
+    );
+    let newcomer = runtime.attach();
+    assert!(
+        newcomer.is_controller(),
+        "a client that attaches takes control from an unresponsive one"
+    );
+    frozen.set_responsive(true);
+    frozen.set_visible(true);
+    assert!(
+        newcomer.is_controller(),
+        "answering again does not bring control back"
+    );
+    assert_eq!(
+        frozen.write(b"stale\r".to_vec()).await,
+        Err(InputError::NotController)
+    );
+
+    let watcher = runtime.attach();
+    watcher.set_visible(true);
+    newcomer.set_responsive(false);
+    assert!(
+        frozen.is_controller(),
+        "control passes to the first client on screen"
+    );
+    frozen.set_responsive(false);
+    assert!(watcher.is_controller());
+    drop(watcher);
+    assert!(
+        frozen.is_controller(),
+        "with only unresponsive clients left, the oldest holds control"
+    );
+    newcomer.set_responsive(true);
+    newcomer.set_visible(false);
+    drop(frozen);
+    assert!(newcomer.is_controller());
+
+    runtime.mark_seen();
+    let shown = runtime.attach();
+    shown.set_visible(true);
+    shown.set_responsive(false);
+    shown.write(b"while frozen\r".to_vec()).await.unwrap();
+    wait_for_unread(&runtime, true).await;
+    shown.set_responsive(true);
+    assert!(
+        !runtime.unread(),
+        "output is seen once the view answers again"
+    );
+    assert_eq!(runtime.diagnostics().transport.unresponsive_clients, 0);
+    drop(shown);
+    drop(newcomer);
+    runtime.terminate(Duration::from_secs(2)).await;
+    harness.next_exit().await;
+}

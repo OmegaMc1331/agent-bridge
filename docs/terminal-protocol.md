@@ -27,7 +27,7 @@ The server answers with `Sec-WebSocket-Protocol: agent-bridge.v1` only; the toke
 
 | `type` | Fields | When |
 |---|---|---|
-| `attached` | `client_id`, `controller`, `status`, `pid`, `cols`, `rows` | First message after the handshake. |
+| `attached` | `client_id`, `controller`, `status`, `pid`, `cols`, `rows`, `heartbeat_ms` | First message after the handshake. `heartbeat_ms` (running sessions only) is how often the client must speak; see [liveness](#liveness). |
 | `resize` | `cols`, `rows` | The terminal was resized. It is sent after all output produced at the old size, so the client can apply it in order. |
 | `control` | `controller` | This client gained or lost control, for example because another client took it or because this client became visible while the controller was hidden. |
 | `status` | `status: "stopping"` | A stop was requested. |
@@ -35,7 +35,7 @@ The server answers with `Sec-WebSocket-Protocol: agent-bridge.v1` only; the toke
 | `error` | `code`, `message` | A request was refused, for example `not_controller` when a view-only client types or resizes, or `invalid_message`. |
 | `pong` | | Reply to `ping`. |
 
-When Agent Bridge shuts down, the socket is closed with code 1001.
+When Agent Bridge shuts down, the socket is closed with code 1001. A client that stopped responding is disconnected with code 4001 (see [liveness](#liveness)).
 
 ### Client to server
 
@@ -45,7 +45,7 @@ When Agent Bridge shuts down, the socket is closed with code 1001.
   - `{"type": "take_control"}`: become the controller.
   - `{"type": "visibility", "visible": true|false}`: whether this client's view is on screen. See [visibility and control](#visibility-and-control).
   - `{"type": "resync"}`: ask for a fresh snapshot.
-  - `{"type": "ping"}`.
+  - `{"type": "ping"}`: answered with `pong`; also how a client that has nothing else to say shows it is alive.
 
 Client messages are limited to 1 MiB.
 
@@ -65,7 +65,26 @@ Each client reports whether its view is on screen with `visibility`. A client co
 - **Control follows the screen.** A client that becomes visible takes control if the current controller is hidden, and a controller that becomes hidden hands control to a visible client if there is one. A visible controller keeps control until another client sends `take_control`.
 - **Unread output.** Output produced while at least one client of the session is on screen counts as seen. Output produced while none is sets the session's `unread` flag, which is announced on the event stream and cleared when a client becomes visible or the session is marked seen (`POST /api/v1/sessions/{id}/seen`).
 
+A client that stops responding counts as hidden as well; see [liveness](#liveness).
+
 The web interface sends `visibility: true` as soon as a view is shown and `visibility: false` only after the view has stayed hidden for 300 ms, so a view that is unmounted and mounted again while the layout changes never looks hidden and never loses control. It sends `resize` only from the controlling view, only while that view is on screen, only when the size differs from the session's current size, and not while a divider is being dragged.
+
+### Liveness
+
+An open socket does not prove that the page behind it still works: a page whose script is frozen, or a computer whose browser is stuck, can keep its connection open for hours, and the browser answers WebSocket pings on its own. So the daemon judges a client by what the client itself sends:
+
+- A client must send a message at least every `heartbeat_ms` (10 seconds). Any message counts; a client with nothing else to say sends `ping`. The web interface sends it from the same thread that draws the terminal, so a frozen page stops sending it.
+- A client that has sent nothing for **30 seconds** is **unresponsive**. It counts as hidden: if it is the controller and another client is on screen, control passes to that client; a client that attaches, or that becomes visible, takes control from it; and output produced while only unresponsive clients are on screen is unread. An unresponsive client that is the only one keeps control, so a page that was only slow for a while carries on as before.
+- A client that has sent nothing for **120 seconds** is disconnected with close code **4001** (`client stopped responding`). Its place is freed even if it stopped reading the socket.
+- A client that speaks again before then is responsive again but does **not** get control back by itself, even if it was the controller. It takes control explicitly with `take_control` (the **Take control** button), or by the usual rules: when it becomes visible again after being hidden, or when the controller leaves. Keystrokes it sends meanwhile are refused with `not_controller` and never reach the program.
+- A disconnected page reconnects like any other (see [reconnecting](#reconnecting)) and attaches as a new client: it is the controller only if nobody else on screen is.
+- Losing a client never stops, restarts or signals the session's program.
+
+The thresholds are measured on the daemon's monotonic clock. When the daemon itself was not running for a while, for example because the computer slept, every client's silence is counted again from the moment it resumed, so waking a computer does not disconnect its pages.
+
+Browsers slow down the timers of hidden tabs (Chromium runs them at most once a minute after five minutes in the background), so a hidden tab may be marked unresponsive between two heartbeats. That changes nothing for a hidden tab, which does not have control while a visible client exists, and its heartbeats still arrive well within 120 seconds. A tab that the browser freezes or discards stops sending entirely; it is disconnected after 120 seconds and reconnects, with the screen restored, when it is shown again.
+
+The counts of unresponsive clients and of disconnected ones are in the session's [diagnostics](runtime-qualification.md#diagnostics) (`transport.unresponsive_clients`, `transport.unresponsive_detaches`). Nothing about the client's input is recorded.
 
 ### Flow control and bounded memory
 

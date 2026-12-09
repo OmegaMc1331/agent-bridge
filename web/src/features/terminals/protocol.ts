@@ -42,6 +42,7 @@ export type ServerMessage =
       pid: number | null;
       cols: number;
       rows: number;
+      heartbeat_ms?: number;
     }
   | { type: "control"; controller: boolean }
   | { type: "resize"; cols: number; rows: number }

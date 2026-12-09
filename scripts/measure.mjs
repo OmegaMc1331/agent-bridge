@@ -71,6 +71,10 @@ class TerminalClient {
     });
     let snapshotReceived;
     this.snapshot = new Promise((done) => (snapshotReceived = done));
+    // Like the web interface, a client speaks at least every 10 s so the daemon keeps it attached.
+    this.heartbeat = setInterval(() => {
+      if (this.socket.readyState === WebSocket.OPEN) this.socket.send('{"type":"ping"}');
+    }, 10_000);
     this.socket.onmessage = (event) => {
       if (typeof event.data === "string") return;
       const frame = new Uint8Array(event.data);
@@ -133,6 +137,7 @@ class TerminalClient {
   }
 
   close() {
+    clearInterval(this.heartbeat);
     this.socket.close();
   }
 }

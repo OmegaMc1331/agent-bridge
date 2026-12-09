@@ -65,6 +65,7 @@ export const HIDE_REPORT_DELAY = 300;
 export const OPEN_TIMEOUT = 5000;
 export const ATTACH_TIMEOUT = 5000;
 export const SYNC_TIMEOUT = 10_000;
+export const HEARTBEAT_INTERVAL = 10_000;
 const encoder = new TextEncoder();
 
 export class TerminalConnection {
@@ -77,6 +78,7 @@ export class TerminalConnection {
   private socket: WebSocket | null = null;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private deadline: ReturnType<typeof setTimeout> | null = null;
+  private heartbeat: ReturnType<typeof setInterval> | null = null;
   private stage: AttemptStage | null = null;
   private attempt = 0;
   private disposed = false;
@@ -288,8 +290,27 @@ export class TerminalConnection {
     this.timer = null;
   }
 
+  /** The daemon counts a client that stops speaking as unresponsive, so a live page says something at
+   * least this often, from the same thread that handles the terminal. */
+  private startHeartbeat(interval: number | undefined): void {
+    this.stopHeartbeat();
+    const socket = this.socket;
+    this.heartbeat = setInterval(
+      () => {
+        if (this.socket === socket) this.sendText({ type: "ping" });
+      },
+      interval && interval > 0 ? interval : HEARTBEAT_INTERVAL,
+    );
+  }
+
+  private stopHeartbeat(): void {
+    if (this.heartbeat) clearInterval(this.heartbeat);
+    this.heartbeat = null;
+  }
+
   private abandon(): void {
     this.clearDeadline();
+    this.stopHeartbeat();
     this.stage = null;
     const socket = this.socket;
     this.socket = null;
@@ -316,6 +337,7 @@ export class TerminalConnection {
     switch (message.type) {
       case "attached":
         this.enter("synchronizing", SYNC_TIMEOUT);
+        this.startHeartbeat(message.heartbeat_ms);
         this.reportedVisible = null;
         if (!this.hideTimer) this.reportVisibility(true);
         this.update({

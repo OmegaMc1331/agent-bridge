@@ -4,6 +4,7 @@ import { setAuthToken } from "../../api/client";
 import {
   ATTACH_TIMEOUT,
   type ConnectionState,
+  HEARTBEAT_INTERVAL,
   HIDE_REPORT_DELAY,
   OPEN_TIMEOUT,
   SYNC_TIMEOUT,
@@ -324,6 +325,39 @@ describe("TerminalConnection", () => {
     connection.setVisible(true);
     vi.advanceTimersByTime(HIDE_REPORT_DELAY);
     expect(socket.texts()).toEqual([{ type: "visibility", visible: true }]);
+  });
+
+  it("speaks at the interval the daemon asks for, only on its current socket", () => {
+    vi.useFakeTimers();
+    const { socket, connection } = setup();
+    socket.message({
+      type: "attached",
+      client_id: 1,
+      controller: true,
+      status: "running",
+      pid: 42,
+      cols: 100,
+      rows: 30,
+      heartbeat_ms: 4000,
+    });
+    socket.frame(frame(2, 5, "screen", 100, 30));
+    vi.advanceTimersByTime(3999);
+    expect(socket.texts()).toEqual([]);
+    vi.advanceTimersByTime(1);
+    expect(socket.texts()).toEqual([{ type: "ping" }]);
+    vi.advanceTimersByTime(8000);
+    expect(socket.texts()).toHaveLength(3);
+    socket.close();
+    vi.advanceTimersByTime(250);
+    const second = FakeSocket.created[1];
+    second?.open();
+    if (second) attach(second, false);
+    vi.advanceTimersByTime(HEARTBEAT_INTERVAL);
+    expect(socket.texts()).toHaveLength(3);
+    expect(second?.texts()).toEqual([{ type: "ping" }]);
+    connection.dispose();
+    vi.advanceTimersByTime(HEARTBEAT_INTERVAL * 3);
+    expect(second?.texts()).toEqual([{ type: "ping" }]);
   });
 
   it("closes its socket when disposed", () => {
