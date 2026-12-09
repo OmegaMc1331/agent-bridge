@@ -371,7 +371,7 @@ fn ticker(args: &[String]) -> io::Result<()> {
         }
         bursts += 1;
         thread::sleep(Duration::from_millis(every));
-        if quiet_every > 0 && bursts % quiet_every == 0 {
+        if quiet_every > 0 && bursts.is_multiple_of(quiet_every) {
             thread::sleep(Duration::from_millis(quiet));
         }
     }
