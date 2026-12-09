@@ -43,6 +43,7 @@ fn main() -> ExitCode {
         "alt-screen" => alt_screen(),
         "size" => size(),
         "flood" => flood(rest),
+        "ticker" => ticker(rest),
         "tree" => tree(rest),
         "ignore-hangup" => ignore_hangup(),
         "sleep" => sleep(rest),
@@ -347,6 +348,33 @@ fn flood(args: &[String]) -> io::Result<()> {
     drop(out);
     say("\r\nFLOOD DONE")?;
     hold()
+}
+
+/// `ticker <lines> <every-ms> <quiet-every> <quiet-ms>`: prints `lines` numbered lines every
+/// `every-ms`, and after every `quiet-every` bursts stays silent for `quiet-ms`, until killed.
+fn ticker(args: &[String]) -> io::Result<()> {
+    let lines: u64 = parse(args.first(), 20)?;
+    let every: u64 = parse(args.get(1), 500)?;
+    let quiet_every: u64 = parse(args.get(2), 0)?;
+    let quiet: u64 = parse(args.get(3), 0)?;
+    say("TICKER READY")?;
+    let mut bursts: u64 = 0;
+    let mut number: u64 = 0;
+    loop {
+        {
+            let mut out = io::stdout().lock();
+            for _ in 0..lines {
+                number += 1;
+                write!(out, "tick {number} {LONG_TAIL}\r\n")?;
+            }
+            out.flush()?;
+        }
+        bursts += 1;
+        thread::sleep(Duration::from_millis(every));
+        if quiet_every > 0 && bursts % quiet_every == 0 {
+            thread::sleep(Duration::from_millis(quiet));
+        }
+    }
 }
 
 fn tree(args: &[String]) -> io::Result<()> {

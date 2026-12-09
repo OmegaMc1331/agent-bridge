@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-// S-14, prolonged runtime and integration recovery: ten sessions echoing
+// S-14, prolonged runtime and integration recovery (and S-15, the same with more projects, sessions
+// that print on their own, and terminal viewers that reconnect, read slowly or freeze): ten sessions echoing
 // what browser clients type, several working trees, event sockets, a hundred
 // event subscriptions, twenty integration clients that saturate the API in
 // waves, Git reads, adapter events, token and run lifecycles, session
@@ -11,12 +12,15 @@
 // told within the bound, a run is relaunched by itself, an ended run's
 // credential still works, or resources are still held once the load stops.
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, readlinkSync, statSync, writeFileSync } from "node:fs";
+import net from "node:net";
+import os from "node:os";
 import { basename, dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { parseArgs } from "node:util";
 
 import { alive, createHarness, distribution, machine, mib, now, processSampleAsync, round, sleep } from "./harness.mjs";
+import { TokenLedger } from "./token-ledger.mjs";
 
 const { values: options } = parseArgs({
   options: {
@@ -29,8 +33,20 @@ const { values: options } = parseArgs({
     "sample-seconds": { type: "string", default: "10" },
     "idle-seconds": { type: "string", default: "60" },
     out: { type: "string" },
+    scenario: { type: "string", default: "S-14" },
+    projects: { type: "string", default: "1" },
+    tickers: { type: "string", default: "0" },
+    viewers: { type: "string", default: "0" },
+    "session-cycle-minutes": { type: "string", default: "0" },
   },
 });
+const SCENARIO = options.scenario;
+const PROJECTS = Number(options.projects);
+const TICKERS = Number(options.tickers);
+const VIEWERS = Number(options.viewers);
+const SESSION_CYCLE_MS = Number(options["session-cycle-minutes"]) * 60_000;
+// A viewer that stops speaking is released within the daemon's detach delay (docs/terminal-protocol.md#liveness).
+const FROZEN_RELEASE_BOUND_MS = 120_000 + 15_000;
 const DURATION_MS = Number(options.minutes) * 60_000;
 const SESSIONS = Number(options.sessions);
 const WORKTREES = Number(options.worktrees);
@@ -60,13 +76,15 @@ const { fixture, home, cli, daemonInfo, api, browserToken, gitRepository, cleanu
 
 const results = {
   machine: machine(),
-  options: { minutes: Number(options.minutes), sessions: SESSIONS, worktrees: WORKTREES, readers: READERS, subscriptions: SUBSCRIPTIONS, restarts: RESTARTS },
+  scenario: SCENARIO,
+  options: { minutes: Number(options.minutes), sessions: SESSIONS, worktrees: WORKTREES, readers: READERS, subscriptions: SUBSCRIPTIONS, restarts: RESTARTS, projects: PROJECTS, tickers: TICKERS, viewers: VIEWERS, sessionCycleMinutes: Number(options["session-cycle-minutes"]) },
   samples: [],
   restarts: [],
   errors: [],
   counts: {},
-  latency: { echo: [], revocation: [], expiry: [] },
+  latency: { echo: [], revocation: [], expiry: [], frozenRelease: [], viewerAttach: [] },
   harnessStalls: { longestMs: 0, overOneSecond: [] },
+  overBound: [],
   tolerated: [],
 };
 const count = (name, by = 1) => (results.counts[name] = (results.counts[name] ?? 0) + by);
@@ -78,13 +96,52 @@ const elapsed = () => Math.round((now() - startedAt) / 1000);
 
 // The harness's own stalls: every latency it measures across one includes it.
 const STALL_TICK_MS = 100;
+const stalls = []; // { at, ms }: the test process ran nothing for ms, until at
 let lastTick = now();
 setInterval(() => {
   const late = now() - lastTick - STALL_TICK_MS;
   lastTick = now();
   results.harnessStalls.longestMs = Math.max(results.harnessStalls.longestMs, round(late));
   if (late > 1000) results.harnessStalls.overOneSecond.push({ at: elapsed(), ms: round(late) });
+  if (late > 200) {
+    stalls.push({ at: lastTick, ms: late });
+    if (stalls.length > 5000) stalls.shift();
+  }
 }, STALL_TICK_MS).unref();
+
+// How busy the whole machine is, each second, from the processor times of every core.
+const loads = []; // { at, busy } with busy from 0 to 1
+const cpuTimes = () =>
+  os.cpus().reduce(
+    (sum, cpu) => {
+      const total = Object.values(cpu.times).reduce((a, b) => a + b, 0);
+      return { idle: sum.idle + cpu.times.idle, total: sum.total + total };
+    },
+    { idle: 0, total: 0 },
+  );
+let lastCpu = cpuTimes();
+setInterval(() => {
+  const times = cpuTimes();
+  const total = times.total - lastCpu.total;
+  loads.push({ at: now(), busy: total > 0 ? 1 - (times.idle - lastCpu.idle) / total : 0 });
+  lastCpu = times;
+  if (loads.length > 30_000) loads.shift();
+}, 1000).unref();
+const busyBetween = (from, to) => {
+  const seen = loads.filter((load) => load.at >= from && load.at <= to + 1000);
+  return seen.length ? seen.reduce((sum, load) => sum + load.busy, 0) / seen.length : null;
+};
+
+// Why a latency went over its bound. It stays a failure whatever the cause; the cause tells a slow
+// daemon from a test process that was not running (L-17) or a machine with no processor time left.
+function overBound(kind, from, to, bound) {
+  const late = to - from;
+  const stalled = stalls.filter((stall) => stall.at >= from && stall.at - stall.ms <= to).reduce((sum, stall) => sum + stall.ms, 0);
+  const busy = busyBetween(from, to);
+  const cause = stalled >= late - bound ? "test process stalled" : busy !== null && busy >= 0.95 ? "machine saturated" : "product";
+  results.overBound.push({ at: elapsed(), kind, ms: round(late), stalledMs: round(stalled), machineBusy: busy === null ? null : round(busy * 100), cause });
+  failure(kind, `${round(late)} ms (${cause})`);
+}
 
 function failure(what, detail) {
   if (restarting || stopping) {
@@ -133,27 +190,25 @@ async function call(token, method, path, { body, version = "1.1", signal } = {})
   return { status: response.status, body: json, retryAfter: Number(response.headers.get("retry-after") ?? 1) };
 }
 
-// Tokens the test made to delete and has had no answer deleting: a restart can
-// cut the deletion, a step before it, or the creation itself, whose token is
-// then known by its name only. They are deleted once the run is over.
-const undeleted = new Set();
-const unanswered = new Set();
+// Tokens the test made to delete, until each deletion is answered; see token-ledger.mjs, whose
+// recovery after a cut is tested by token-ledger.test.mjs (RC-35).
+const ledger = new TokenLedger();
 let named = 0;
 
 async function createToken(owner, scopes, { resources, deleted = false } = {}) {
   const body = { name: `endurance ${++named}`, scopes };
   if (resources) body.resources = resources;
-  if (deleted) unanswered.add(body.name);
+  if (deleted) ledger.creating(body.name);
   const created = await call(owner, "POST", "/api/v1/integration-tokens", { body });
   if (created.status !== 201) throw new Error(`token: ${created.status} ${JSON.stringify(created.body)}`);
-  unanswered.delete(body.name);
-  if (deleted) undeleted.add(created.body.token.id);
+  if (deleted) ledger.created(body.name, created.body.token.id);
   return { id: created.body.token.id, secret: created.body.secret };
 }
 
 async function deleteToken(id) {
   const answer = await call(current(), "DELETE", `/api/v1/integration-tokens/${id}`);
-  if (answer.status === 204 || answer.status === 404) undeleted.delete(id);
+  if (answer.status === 204 || answer.status === 404) ledger.gone(id);
+  return answer.status;
 }
 
 // The program a process id belongs to now, by its file name.
@@ -306,7 +361,12 @@ class Typist {
       ]);
       socket.binaryType = "arraybuffer";
       const decoder = new TextDecoder();
-      socket.onopen = () => done(true);
+      // The typist is the person at the keyboard: with viewers around (S-15), one may have attached first
+      // and hold control, so it takes control as the Take control button would.
+      socket.onopen = () => {
+        socket.send('{"type":"take_control"}');
+        done(true);
+      };
       socket.onerror = () => done(false);
       const heartbeat = setInterval(() => {
         if (socket.readyState === WebSocket.OPEN) socket.send('{"type":"ping"}');
@@ -369,6 +429,118 @@ class Typist {
   }
 }
 
+// A terminal viewer of a session, beside its typist or alone: it reconnects again and again, or reads
+// slowly (a raw socket that stops reading for a while, so the daemon's sends back up), or freezes
+// (attaches, then never speaks), which the daemon must release with close code 4001.
+class Viewer {
+  constructor(session, kind) {
+    this.session = session;
+    this.kind = kind;
+  }
+
+  async run(until) {
+    while (now() < until && !stopping) {
+      if (restarting) {
+        await sleep(500);
+        continue;
+      }
+      const generation = restarts;
+      const cycle = this.session.cycles ?? 0;
+      try {
+        if (this.kind === "slow") await this.slowVisit(until);
+        else await this.visit(until, generation);
+      } catch (error) {
+        if (restarts === generation && !restarting && (this.session.cycles ?? 0) === cycle) failure(`${this.kind} viewer`, error);
+      }
+      await sleep(1000 + Math.random() * 4000);
+    }
+  }
+
+  visit(until, generation) {
+    return new Promise((done) => {
+      const opened = now();
+      const cycle = this.session.cycles ?? 0;
+      const socket = new WebSocket(`ws://127.0.0.1:${port()}/ws/v1/sessions/${this.session.id}`, ["agent-bridge.v1", `auth.${current()}`]);
+      socket.binaryType = "arraybuffer";
+      let attached = false;
+      let heartbeat = null;
+      const stay = this.kind === "frozen" ? FROZEN_RELEASE_BOUND_MS + 5000 : 10_000 + Math.random() * 30_000;
+      const leave = setTimeout(() => socket.close(), stay);
+      const watch = setInterval(() => {
+        if (stopping || now() >= until) socket.close();
+      }, 1000);
+      socket.onmessage = (event) => {
+        if (attached || typeof event.data !== "string") return;
+        if (JSON.parse(event.data).type !== "attached") return;
+        attached = true;
+        results.latency.viewerAttach.push(now() - opened);
+        count(`${this.kind}_viewer_attached`);
+        if (this.kind !== "frozen") {
+          heartbeat = setInterval(() => socket.readyState === WebSocket.OPEN && socket.send('{"type":"ping"}'), 10_000);
+        }
+      };
+      socket.onclose = (event) => {
+        clearTimeout(leave);
+        clearInterval(watch);
+        clearInterval(heartbeat);
+        // A daemon restart, the end of the run, or the session being stopped closes the socket first.
+        const cut = restarts !== generation || restarting || stopping || now() >= until || (this.session.cycles ?? 0) !== cycle;
+        if (!attached && !cut) failure(`${this.kind} viewer`, `closed before attaching (${event.code})`);
+        if (this.kind === "frozen" && attached && !cut) {
+          if (event.code === 4001) {
+            results.latency.frozenRelease.push(now() - opened);
+            count("frozen_viewers_released");
+          } else {
+            failure("frozen viewer", `not released: closed with ${event.code} after ${round(now() - opened)} ms`);
+          }
+        }
+        done();
+      };
+    });
+  }
+
+  slowVisit(until) {
+    return new Promise((done) => {
+      const socket = net.connect(port(), "127.0.0.1");
+      const key = Buffer.from(String(Math.random())).toString("base64");
+      socket.write(
+        `GET /ws/v1/sessions/${this.session.id} HTTP/1.1\r\nHost: 127.0.0.1:${port()}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n` +
+          `Sec-WebSocket-Key: ${key}\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Protocol: agent-bridge.v1, auth.${current()}\r\n\r\n`,
+      );
+      const ping = () => {
+        const payload = Buffer.from('{"type":"ping"}');
+        const mask = Buffer.from([1, 2, 3, 4]);
+        const masked = Buffer.from(payload.map((byte, index) => byte ^ mask[index % 4]));
+        if (!socket.destroyed) socket.write(Buffer.concat([Buffer.from([0x81, 0x80 | payload.length]), mask, masked]));
+      };
+      const heartbeat = setInterval(ping, 10_000);
+      let upgraded = false;
+      socket.on("data", (chunk) => {
+        if (!upgraded) {
+          upgraded = chunk.toString("latin1").startsWith("HTTP/1.1 101");
+          if (!upgraded) socket.destroy(new Error(`upgrade refused: ${chunk.toString("latin1").split("\r\n")[0]}`));
+          else count("slow_viewer_attached");
+        }
+        count("slow_viewer_bytes", chunk.length);
+      });
+      // Read for 10 s, stop reading for 30 s, read for 10 s more, leave.
+      const pause = setTimeout(() => socket.pause(), 10_000);
+      const resume = setTimeout(() => socket.resume(), 40_000);
+      const leave = setTimeout(() => socket.end(), 50_000);
+      const watch = setInterval(() => {
+        if (stopping || now() >= until) socket.destroy();
+      }, 1000);
+      socket.on("error", () => {});
+      socket.on("close", () => {
+        for (const timer of [pause, resume, leave]) clearTimeout(timer);
+        clearInterval(heartbeat);
+        clearInterval(watch);
+        done();
+      });
+    });
+  }
+}
+
 const ownerToken = { value: null };
 const current = () => ownerToken.value;
 
@@ -406,6 +578,31 @@ async function main() {
   }
   // The adapter run writes its credential into its working tree.
   const observed = await api("POST", "/api/v1/sessions", { project_id: project.id, profile_id: "observed", cols: 80, rows: 24 });
+
+  // S-15: more projects, sessions that print on their own (bursts every half second, silent for 15 s
+  // after every twentieth), and viewers.
+  const projects = [project];
+  for (let index = 1; index < PROJECTS; index++) {
+    const path = join(home, `repo-${index}`);
+    mkdirSync(path);
+    const git = (...args) => execFileSync("git", ["-c", "user.name=Endurance", "-c", "user.email=endurance@agent-bridge.invalid", "-c", "commit.gpgsign=false", "-C", path, ...args], { stdio: "pipe" });
+    git("init", "--quiet");
+    writeFileSync(join(path, "README.md"), `project ${index}\n`);
+    git("add", ".");
+    git("commit", "--quiet", "-m", "init");
+    projects.push(await api("POST", "/api/v1/projects", { path }));
+  }
+  if (TICKERS > 0) await profile("ticker", ["ticker", "20", "500", "20", "15000"]);
+  const tickers = [];
+  for (let index = 0; index < TICKERS; index++) {
+    const target = projects[index % projects.length];
+    const session = await api("POST", "/api/v1/sessions", { project_id: target.id, profile_id: "ticker", cols: 100, rows: 30 });
+    tickers.push({ id: session.id, label: `t${index}` });
+  }
+  const viewed = [...sessions, ...tickers];
+  const viewers = Array.from({ length: VIEWERS }, (_, index) =>
+    new Viewer(viewed[index % viewed.length], ["reconnecting", "reconnecting", "slow", "frozen"][index % 4]),
+  );
   const envFile = join(repo, "adapter-env.json");
 
   const fixedTokens = [];
@@ -558,7 +755,7 @@ async function main() {
           if (told?.kind === "token_revoked") {
             const late = told.at - asked;
             results.latency.revocation.push(late);
-            if (late > REVOCATION_BOUND_MS) failure("revocation", `${round(late)} ms`);
+            if (late > REVOCATION_BOUND_MS) overBound("revocation", asked, told.at, REVOCATION_BOUND_MS);
           } else if (restarting || restarts !== generation) count("revocations_cut_by_restart");
           else failure("revocation", `told ${told?.kind ?? "nothing"}`);
           live.close();
@@ -677,7 +874,7 @@ async function main() {
       const late = Date.now() - token.expiresAt;
       results.latency.expiry.push(late);
       count("tokens_expired");
-      if (late > EXPIRY_BOUND_MS) failure("expiry", `${late} ms late`);
+      if (late > EXPIRY_BOUND_MS) overBound("expiry", now() - late, now(), EXPIRY_BOUND_MS);
     } else if (!stopping) {
       failure("expiry", `told ${told?.kind ?? "nothing"}`);
     }
@@ -694,7 +891,7 @@ async function main() {
         await restart(index);
       } catch (error) {
         restarting = false;
-        failure("restart", `${error?.stack ?? error} ${error?.cause ?? ""}`);
+        failure("restart", `recovery failure: ${error?.stack ?? error} ${error?.cause ?? ""}`);
       }
     }
   })();
@@ -736,7 +933,7 @@ async function main() {
         if (session.status === "running" || runs.body.length !== runsBefore.get(session.id)) relaunched.push(session.id);
       }
       for (const typist of typists) typist.token = freshOwner;
-      for (const session of [...sessions, observed]) {
+      for (const session of [...sessions, ...tickers, observed]) {
         await call(freshOwner, "POST", `/api/v1/sessions/${session.id}/restart`);
       }
       results.restarts.push({
@@ -756,7 +953,35 @@ async function main() {
     }
   }
 
-  await Promise.all([...typing, eventSocketLoop, ...reading, gitReading, lifecycle, ingesting, cycling, sampling, restarting_]);
+  const viewing = viewers.map((viewer) => viewer.run(until));
+  // S-15: one session printing on its own stopped and started again every few minutes.
+  const sessionCycles = (async () => {
+    if (!SESSION_CYCLE_MS || tickers.length === 0) return;
+    for (let round = 0; now() < until && !stopping; round++) {
+      await sleep(SESSION_CYCLE_MS);
+      if (restarting || stopping || now() >= until) continue;
+      const generation = restarts;
+      const target = tickers[round % tickers.length];
+      target.cycles = (target.cycles ?? 0) + 1;
+      try {
+        const stopped = await call(current(), "POST", `/api/v1/sessions/${target.id}/stop`);
+        if (stopped.status !== 200 && stopped.status !== 202) throw new Error(`stop ${stopped.status} ${JSON.stringify(stopped.body)}`);
+        for (let waited = 0; ; waited++) {
+          const state = await call(current(), "GET", `/api/v1/sessions/${target.id}`);
+          if (!["running", "starting", "stopping"].includes(state.body?.status)) break;
+          if (waited > 100) throw new Error(`still ${state.body?.status} 10 s after the stop`);
+          await sleep(100);
+        }
+        const restarted = await call(current(), "POST", `/api/v1/sessions/${target.id}/restart`);
+        if (restarted.status !== 200 && restarted.status !== 201) throw new Error(`restart ${restarted.status} ${JSON.stringify(restarted.body)}`);
+        count("sessions_stopped_and_restarted");
+      } catch (error) {
+        if (restarts === generation && !restarting) failure("session stop and restart", error);
+      }
+    }
+  })();
+
+  await Promise.all([...typing, eventSocketLoop, ...reading, gitReading, lifecycle, ingesting, cycling, sampling, restarting_, ...viewing, sessionCycles]);
   await Promise.all(expiring);
   stopping = true;
   for (const typist of typists) typist.close();
@@ -792,12 +1017,11 @@ async function main() {
   await call(allToken.secret, "GET", `${API}/info`);
   const idle = await sample("idle");
   const listed = await call(current(), "GET", "/api/v1/integration-tokens");
-  results.tokensDeletedAfterTheRun = [];
-  for (const token of listed.body) {
-    if (!undeleted.has(token.id) && !unanswered.has(token.name)) continue;
-    await deleteToken(token.id);
-    results.tokensDeletedAfterTheRun.push({ id: token.id, name: token.name, state: token.state, created_at: token.created_at, revoked_at: token.revoked_at });
-  }
+  const settled = await ledger.settle(listed.body, deleteToken);
+  results.tokensDeletedAfterTheRun = settled.deletedAfterTheRun;
+  results.tokensNeverCreated = settled.neverCreated;
+  results.tokensBack = settled.cameBack;
+  results.tokensNotDeleted = settled.failed;
   const tokens = await call(current(), "GET", "/api/v1/integration-tokens");
   results.tokensLeft = tokens.body.length;
   results.fixedTokens = fixedTokens.length;
@@ -852,14 +1076,14 @@ async function main() {
     nothingRelaunched: results.restarts.every((restart) => restart.relaunchedByItself === 0),
     resourcesReleased:
       held.subscriptions === 0 && held.requestsRunning === 0 && held.rateBuckets <= 1 && held.gitProcesses === 0 && held.adapterCredentials <= 1,
-    tokensBounded: results.tokensLeft === fixedTokens.length,
+    tokensBounded: results.tokensLeft === fixedTokens.length && settled.cameBack.length === 0 && settled.failed.length === 0,
     memoryBounded: lives.length > 0 && lives.every(levelsOff),
     handlesBounded: baseline.handles === null || idle.handles <= baseline.handles + 200,
   };
   results.checks = checks;
 
   const sessionPids = [];
-  for (const session of [...sessions, observed]) {
+  for (const session of [...sessions, ...tickers, observed]) {
     const runs = await call(current(), "GET", `/api/v1/supervision/sessions/${session.id}/executions`);
     for (const run of runs.body ?? []) if (run.process_id) sessionPids.push(run.process_id);
   }
@@ -898,6 +1122,18 @@ async function sample(phase) {
     gitProcesses: status.git.processes,
     adapterCredentials: status.integrations.adapter_credentials.active,
     databaseBytes: size(database) + size(`${database}-wal`),
+    sockets: process.platform === "linux" ? readdirSync(`/proc/${pid}/fd`).filter((fd) => {
+      try {
+        return readlinkSync(`/proc/${pid}/fd/${fd}`).startsWith("socket:");
+      } catch {
+        return false;
+      }
+    }).length : null,
+    threads: process.platform === "linux" ? Number(/Threads:\s+(\d+)/.exec(readFileSync(`/proc/${pid}/status`, "utf8"))?.[1] ?? NaN) : null,
+    machineBusy: (() => {
+      const busy = busyBetween(now() - SAMPLE_MS, now());
+      return busy === null ? null : round(busy * 100);
+    })(),
     status,
   };
   results.samples.push({ ...entry, status: undefined });
@@ -916,7 +1152,7 @@ try {
   }
 }
 
-for (const name of ["echo", "revocation", "expiry"]) {
+for (const name of ["echo", "revocation", "expiry", "frozenRelease", "viewerAttach"]) {
   const values = results.latency[name];
   results.latency[name] = values.length ? Object.fromEntries(Object.entries(distribution(values)).map(([key, value]) => [key, round(value)])) : null;
 }
@@ -927,13 +1163,14 @@ if (options.out) {
   writeFileSync(options.out, `${JSON.stringify(results, null, 2)}\n`);
 }
 const cpuSeconds = results.samples.length > 1 ? round((results.samples.at(-1).cpuMs - results.samples[0].cpuMs) / 1000) : null;
-console.log(`S-14 ${results.passed ? "PASS" : "FAIL"} minutes=${options.minutes} platform=${results.machine.platform}-${results.machine.arch}`);
+console.log(`${SCENARIO} ${results.passed ? "PASS" : "FAIL"} minutes=${options.minutes} platform=${results.machine.platform}-${results.machine.arch}`);
 console.log(`checks ${JSON.stringify(results.checks ?? {})}`);
 console.log(`counts ${JSON.stringify(results.counts)}`);
 console.log(`latency ${JSON.stringify(results.latency)}`);
 console.log(`memory ${JSON.stringify(results.memory ?? {})} cpu_seconds=${cpuSeconds}`);
 console.log(`held after idle ${JSON.stringify(results.heldAfterIdle ?? {})} tokens_left=${results.tokensLeft} of ${results.fixedTokens} left_over ${JSON.stringify(results.tokensLeftOver ?? [])}`);
 console.log(`tolerated during restarts ${JSON.stringify(results.tolerated)} tokens deleted after the run ${JSON.stringify(results.tokensDeletedAfterTheRun ?? [])}`);
+console.log(`over bound ${JSON.stringify(results.overBound)} tokens never created ${JSON.stringify(results.tokensNeverCreated ?? [])} tokens back ${JSON.stringify(results.tokensBack ?? [])} not deleted ${JSON.stringify(results.tokensNotDeleted ?? [])}`);
 console.log(`lost ${JSON.stringify(results.lost ?? [])} restarts ${JSON.stringify(results.restarts)} leftovers ${JSON.stringify(results.leftovers ?? {})} daemon_warnings ${results.daemonWarnings?.count ?? 0} harness_stalls ${JSON.stringify(results.harnessStalls)}`);
 if (results.errors.length) console.log(`first errors ${JSON.stringify(results.errors.slice(0, 10))}`);
 if (results.crashed) console.log(`crashed ${results.crashed}`);
