@@ -1322,6 +1322,96 @@ async fn rc38_databases_written_by_versions_0_5_0_and_0_5_1_open_unchanged() {
     }
 }
 
+/// RC-F08: what a token limited to some projects or one session sees is read without the rest,
+/// and is the same as reading everything and keeping its part.
+#[tokio::test]
+async fn sessions_and_runs_within_a_limit_are_those_of_everything_kept_to_it() {
+    use bridge_core::supervision::{Execution, ExecutionState};
+    use bridge_storage::SessionsWithin;
+    let (database, _dir) = open().await;
+    let mut first = project("/work/first");
+    database.insert_project(&mut first).await.unwrap();
+    let mut second = project("/work/second");
+    database.insert_project(&mut second).await.unwrap();
+    let profile = profile("within");
+    database.insert_profile(&profile).await.unwrap();
+    let mut all = Vec::new();
+    for (index, owner) in [&first, &second, &first, &second, &second]
+        .into_iter()
+        .enumerate()
+    {
+        let mut item = session(owner, &profile, SessionStatus::Exited);
+        item.position = i64::try_from(index).unwrap();
+        database.save_session(&item).await.unwrap();
+        for number in 1..=i64::try_from(index % 3 + 1).unwrap() {
+            database
+                .insert_execution(&Execution {
+                    id: Uuid::new_v4(),
+                    session_id: item.id,
+                    number,
+                    session_name: item.name.clone(),
+                    project_id: Some(owner.id),
+                    repository_id: None,
+                    worktree_id: None,
+                    worktree_path: None,
+                    branch: None,
+                    profile_id: Some(profile.id.clone()),
+                    profile_name: profile.name.clone(),
+                    program: "within".into(),
+                    process_id: None,
+                    state: ExecutionState::Exited,
+                    stop_reason: None,
+                    exit_code: Some(number),
+                    exit_signal: None,
+                    error: None,
+                    started_at: 100 + number,
+                    ended_at: Some(200 + number),
+                })
+                .await
+                .unwrap();
+        }
+        all.push(item);
+    }
+    let everything = database.list_sessions().await.unwrap();
+    let ids = |sessions: &[Session]| sessions.iter().map(|item| item.id).collect::<Vec<_>>();
+    for projects in [
+        vec![first.id],
+        vec![second.id],
+        vec![first.id, second.id],
+        vec![],
+    ] {
+        let within = database
+            .list_sessions_within(SessionsWithin::Projects(&projects))
+            .await
+            .unwrap();
+        let kept: Vec<Session> = everything
+            .iter()
+            .filter(|item| projects.contains(&item.project_id))
+            .cloned()
+            .collect();
+        assert_eq!(ids(&within), ids(&kept), "{projects:?}");
+    }
+    let one = database
+        .list_sessions_within(SessionsWithin::Session(all[3].id))
+        .await
+        .unwrap();
+    assert_eq!(ids(&one), vec![all[3].id]);
+
+    let latest = database.latest_executions().await.unwrap();
+    let wanted = [all[1].id, all[2].id, all[4].id];
+    let mut of = database.latest_executions_of(&wanted).await.unwrap();
+    let mut expected: Vec<Execution> = latest
+        .into_iter()
+        .filter(|run| wanted.contains(&run.session_id))
+        .collect();
+    of.sort_by_key(|run| run.id);
+    expected.sort_by_key(|run| run.id);
+    assert_eq!(of, expected);
+    assert_eq!(of.len(), 3);
+    assert!(of.iter().all(|run| run.number == run.exit_code.unwrap()));
+    assert!(database.latest_executions_of(&[]).await.unwrap().is_empty());
+}
+
 #[tokio::test]
 async fn sup17_retention_removes_the_oldest_records_and_nothing_else() {
     use bridge_core::supervision::{

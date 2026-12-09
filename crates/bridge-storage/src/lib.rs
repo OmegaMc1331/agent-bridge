@@ -79,6 +79,14 @@ impl From<serde_json::Error> for StorageError {
     }
 }
 
+/// The sessions [`Database::list_sessions_within`] reads.
+#[derive(Debug, Clone, Copy)]
+pub enum SessionsWithin<'a> {
+    Projects(&'a [ProjectId]),
+    Worktree(WorktreeId),
+    Session(SessionId),
+}
+
 #[derive(Debug, Clone)]
 pub struct Database {
     pool: SqlitePool,
@@ -363,6 +371,42 @@ impl Database {
 
     pub async fn list_sessions(&self) -> Result<Vec<Session>, StorageError> {
         sqlx::query("SELECT * FROM sessions ORDER BY position, created_at")
+            .fetch_all(&self.pool)
+            .await?
+            .iter()
+            .map(session_from_row)
+            .collect()
+    }
+
+    /// The sessions of some projects, of one working tree or one session, read without the others:
+    /// what a token limited to them may see takes the same time however busy the rest is.
+    pub async fn list_sessions_within(
+        &self,
+        within: SessionsWithin<'_>,
+    ) -> Result<Vec<Session>, StorageError> {
+        let mut builder = sqlx::QueryBuilder::<Sqlite>::new("SELECT * FROM sessions WHERE ");
+        match within {
+            SessionsWithin::Projects(ids) => {
+                if ids.is_empty() {
+                    return Ok(Vec::new());
+                }
+                builder.push("project_id IN (");
+                let mut separated = builder.separated(", ");
+                for id in ids {
+                    separated.push_bind(id.to_string());
+                }
+                separated.push_unseparated(")");
+            }
+            SessionsWithin::Worktree(id) => {
+                builder.push("worktree_id = ").push_bind(id.to_string());
+            }
+            SessionsWithin::Session(id) => {
+                builder.push("id = ").push_bind(id.to_string());
+            }
+        }
+        builder.push(" ORDER BY position, created_at");
+        builder
+            .build()
             .fetch_all(&self.pool)
             .await?
             .iter()

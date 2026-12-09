@@ -19,7 +19,7 @@ use bridge_core::supervision::{
     AgentEventType, AgentState, Category, EventKind, EventPayload, Execution, ExecutionId,
     Notification, Severity,
 };
-use bridge_storage::NotificationQuery;
+use bridge_storage::{NotificationQuery, SessionsWithin};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -590,23 +590,57 @@ async fn moved_on(app: &App, access: &Access, session: SessionId) -> Result<bool
     Ok(latest.first().is_none_or(|latest| latest.id != *id))
 }
 
-async fn session_views(app: &Arc<App>, caller: &Caller) -> Result<Vec<SessionView>, ApiError> {
+/// The sessions the caller may see, or the one session `only` when it may see
+/// it. Only those sessions and their runs are read, so how long this takes
+/// does not tell how busy the projects outside the token's reach are.
+async fn session_views(
+    app: &Arc<App>,
+    caller: &Caller,
+    only: Option<SessionId>,
+) -> Result<Vec<SessionView>, ApiError> {
     let access = caller.access();
     access.require(Scope::SessionsRead)?;
-    let mut sessions: HashMap<SessionId, Session> = app
-        .database
-        .list_sessions()
-        .await?
+    let database = &app.database;
+    let read = match (only, access.resources()) {
+        (Some(id), _) => database.get_session(id).await?.into_iter().collect(),
+        (None, Resources::All {}) => database.list_sessions().await?,
+        (None, Resources::Projects { ids }) => {
+            database
+                .list_sessions_within(SessionsWithin::Projects(ids))
+                .await?
+        }
+        (None, Resources::Worktree { id }) => {
+            database
+                .list_sessions_within(SessionsWithin::Worktree(*id))
+                .await?
+        }
+        (None, Resources::Session { id } | Resources::Execution { session_id: id, .. }) => {
+            database
+                .list_sessions_within(SessionsWithin::Session(*id))
+                .await?
+        }
+    };
+    let mut sessions: Vec<Session> = read
         .into_iter()
         .filter(|session| access.session(session))
-        .map(|session| (session.id, session))
         .collect();
     if let Resources::Execution { session_id, .. } = access.resources()
         && moved_on(app, &access, *session_id).await?
     {
         sessions.clear();
     }
-    let (rows, _) = supervision::rows(app).await?;
+    let latest = if only.is_none() && matches!(access.resources(), Resources::All {}) {
+        database.latest_executions().await?
+    } else {
+        let ids: Vec<SessionId> = sessions.iter().map(|session| session.id).collect();
+        database.latest_executions_of(&ids).await?
+    };
+    let sessions_by_id: HashMap<SessionId, Session> = sessions
+        .iter()
+        .map(|session| (session.id, session.clone()))
+        .collect();
+    let (rows, _) = supervision::rows_of(app, sessions, latest);
+    let sessions = sessions_by_id;
     Ok(rows
         .into_iter()
         .filter_map(|row| {
@@ -653,7 +687,7 @@ pub async fn sessions(
     Extension(caller): Extension<Caller>,
     ApiQuery(query): ApiQuery<SessionsQuery>,
 ) -> ApiResult<List<SessionView>> {
-    let items = session_views(&app, &caller)
+    let items = session_views(&app, &caller, None)
         .await?
         .into_iter()
         .filter(|session| query.project_id.is_none_or(|id| session.project_id == id))
@@ -678,7 +712,7 @@ pub async fn session(
     UrlPath(id): UrlPath<String>,
 ) -> ApiResult<SessionView> {
     let id: SessionId = parse(&id, "session")?;
-    session_views(&app, &caller)
+    session_views(&app, &caller, Some(id))
         .await?
         .into_iter()
         .find(|session| session.id == id)

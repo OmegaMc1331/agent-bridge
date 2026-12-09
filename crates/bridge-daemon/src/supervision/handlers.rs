@@ -8,7 +8,7 @@ use axum::extract::{Path as UrlPath, Query, State};
 use axum::http::header::{CACHE_CONTROL, CONTENT_DISPOSITION, CONTENT_TYPE};
 use axum::http::{HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
-use bridge_core::model::{SessionId, SessionStatus, now_ms};
+use bridge_core::model::{Session, SessionId, SessionStatus, now_ms};
 use bridge_core::supervision::{
     AgentState, Category, EventKind, EventPayload, Execution, Notification, NotificationRule,
     RuleScope, RuleTrigger, Severity, SupervisionEvent,
@@ -163,17 +163,25 @@ pub async fn overview(State(app): State<Arc<App>>) -> ApiResult<Overview> {
     }))
 }
 
-/// One row per session, as both the supervision view and the integration
-/// API show it.
+/// One row per session, as the supervision view shows it.
 pub async fn rows(app: &Arc<App>) -> Result<(Vec<SupervisionRow>, Counts), ApiError> {
+    let sessions = app.database.list_sessions().await?;
+    let latest = app.database.latest_executions().await?;
+    Ok(rows_of(app, sessions, latest))
+}
+
+/// The rows of `sessions`, given the latest run of each. The integration API
+/// reads only the sessions a token may see and their runs, so the time it
+/// takes does not depend on the others.
+pub fn rows_of(
+    app: &Arc<App>,
+    sessions: Vec<Session>,
+    latest: Vec<Execution>,
+) -> (Vec<SupervisionRow>, Counts) {
     let supervision = &app.supervision;
     let preferences = supervision.preferences();
     let silence = Duration::from_secs(u64::from(preferences.silence_seconds));
-    let sessions = app.database.list_sessions().await?;
-    let latest: HashMap<SessionId, Execution> = app
-        .database
-        .latest_executions()
-        .await?
+    let latest: HashMap<SessionId, Execution> = latest
         .into_iter()
         .map(|execution| (execution.session_id, execution))
         .collect();
@@ -255,7 +263,7 @@ pub async fn rows(app: &Arc<App>) -> Result<(Vec<SupervisionRow>, Counts), ApiEr
             agent,
         });
     }
-    Ok((rows, counts))
+    (rows, counts)
 }
 
 #[derive(Deserialize)]

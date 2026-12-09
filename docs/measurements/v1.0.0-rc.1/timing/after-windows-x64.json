@@ -1,0 +1,176 @@
+{
+  "rounds": 400,
+  "platform": "win32-x64",
+  "pairs": [
+    {
+      "label": "project of B / project that does not exist",
+      "first": {
+        "n": 400,
+        "median_us": 740.8,
+        "p90_us": 1038.3
+      },
+      "second": {
+        "n": 400,
+        "median_us": 725,
+        "p90_us": 972.3
+      },
+      "difference_us": 15.8,
+      "p": 0.104,
+      "same_answer": true,
+      "answers": [
+        [
+          "404:{\"error\":{\"code\":\"not_found\",\"message\":\"project not found\"}}"
+        ],
+        [
+          "404:{\"error\":{\"code\":\"not_found\",\"message\":\"project not found\"}}"
+        ]
+      ]
+    },
+    {
+      "label": "session of B / session that does not exist",
+      "first": {
+        "n": 400,
+        "median_us": 748.6,
+        "p90_us": 989.4
+      },
+      "second": {
+        "n": 400,
+        "median_us": 724,
+        "p90_us": 972.5
+      },
+      "difference_us": 24.6,
+      "p": 0.00793,
+      "same_answer": true,
+      "answers": [
+        [
+          "404:{\"error\":{\"code\":\"not_found\",\"message\":\"session not found\"}}"
+        ],
+        [
+          "404:{\"error\":{\"code\":\"not_found\",\"message\":\"session not found\"}}"
+        ]
+      ]
+    },
+    {
+      "label": "token that exists, wrong secret / token that does not exist",
+      "first": {
+        "n": 400,
+        "median_us": 549.2,
+        "p90_us": 710.4
+      },
+      "second": {
+        "n": 400,
+        "median_us": 549.7,
+        "p90_us": 685.9
+      },
+      "difference_us": -0.5,
+      "p": 0.871,
+      "same_answer": true,
+      "answers": [
+        [
+          "401:{\"error\":{\"code\":\"invalid_token\",\"message\":\"the token is not valid\"}}"
+        ],
+        [
+          "401:{\"error\":{\"code\":\"invalid_token\",\"message\":\"the token is not valid\"}}"
+        ]
+      ]
+    }
+  ],
+  "volume": [
+    {
+      "request": "info",
+      "status": [
+        200,
+        200
+      ],
+      "b_quiet": {
+        "n": 400,
+        "median_us": 551.6,
+        "p90_us": 711.5
+      },
+      "b_after_600_runs": {
+        "n": 400,
+        "median_us": 565.1,
+        "p90_us": 748.1
+      },
+      "ratio": 1.02,
+      "p": 0.0311
+    },
+    {
+      "request": "events",
+      "status": [
+        200,
+        200
+      ],
+      "b_quiet": {
+        "n": 400,
+        "median_us": 848.4,
+        "p90_us": 1091.1
+      },
+      "b_after_600_runs": {
+        "n": 400,
+        "median_us": 834.9,
+        "p90_us": 1027.6
+      },
+      "ratio": 0.98,
+      "p": 0.0796
+    },
+    {
+      "request": "notifications",
+      "status": [
+        200,
+        200
+      ],
+      "b_quiet": {
+        "n": 400,
+        "median_us": 819.6,
+        "p90_us": 1036
+      },
+      "b_after_600_runs": {
+        "n": 400,
+        "median_us": 855.4,
+        "p90_us": 1100.5
+      },
+      "ratio": 1.04,
+      "p": 0.0000684
+    },
+    {
+      "request": "sessions",
+      "status": [
+        200,
+        200
+      ],
+      "b_quiet": {
+        "n": 400,
+        "median_us": 860.5,
+        "p90_us": 1157.8
+      },
+      "b_after_600_runs": {
+        "n": 400,
+        "median_us": 849.8,
+        "p90_us": 1086.4
+      },
+      "ratio": 0.99,
+      "p": 0.23
+    },
+    {
+      "request": "own_session",
+      "status": [
+        200,
+        200
+      ],
+      "b_quiet": {
+        "n": 400,
+        "median_us": 833.5,
+        "p90_us": 1041.3
+      },
+      "b_after_600_runs": {
+        "n": 400,
+        "median_us": 865.7,
+        "p90_us": 1116.1
+      },
+      "ratio": 1.04,
+      "p": 0.00321
+    }
+  ],
+  "limited_token_sees_only_a": true
+}

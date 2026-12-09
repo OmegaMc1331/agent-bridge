@@ -176,6 +176,29 @@ impl Database {
             .collect()
     }
 
+    /// The latest run of each of `sessions`, read without the others.
+    pub async fn latest_executions_of(
+        &self,
+        sessions: &[SessionId],
+    ) -> Result<Vec<Execution>, StorageError> {
+        if sessions.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut builder = QueryBuilder::<Sqlite>::new(
+            "SELECT e.* FROM session_executions e
+              WHERE e.number = (SELECT MAX(number) FROM session_executions WHERE session_id = e.session_id)",
+        );
+        let ids: Vec<String> = sessions.iter().map(ToString::to_string).collect();
+        push_in(&mut builder, "e.session_id", ids.iter().map(String::as_str));
+        builder
+            .build()
+            .fetch_all(&self.pool)
+            .await?
+            .iter()
+            .map(execution_from_row)
+            .collect()
+    }
+
     // Executions still marked running belong to a daemon that stopped without
     // recording their end. Their exit was never observed, so no exit code is
     // set; the end is the last moment their terminal was saved, when known.
