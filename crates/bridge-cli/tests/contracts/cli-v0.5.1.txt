@@ -1,0 +1,134 @@
+agent-bridge
+agent-bridge --foreground
+agent-bridge --help
+agent-bridge --no-browser
+agent-bridge --port
+agent-bridge --version
+agent-bridge events
+agent-bridge events --help
+agent-bridge events list
+agent-bridge events list --after
+agent-bridge events list --before
+agent-bridge events list --category
+agent-bridge events list --help
+agent-bridge events list --json
+agent-bridge events list --kind
+agent-bridge events list --limit
+agent-bridge events list --project
+agent-bridge events list --session
+agent-bridge events list --severity
+agent-bridge events list --worktree
+agent-bridge events watch
+agent-bridge events watch --after
+agent-bridge events watch --category
+agent-bridge events watch --help
+agent-bridge events watch --json
+agent-bridge events watch --kind
+agent-bridge events watch --project
+agent-bridge events watch --session
+agent-bridge events watch --severity
+agent-bridge events watch --worktree
+agent-bridge integrations
+agent-bridge integrations --help
+agent-bridge integrations add
+agent-bridge integrations add --help
+agent-bridge integrations add --json
+agent-bridge integrations disable
+agent-bridge integrations disable --help
+agent-bridge integrations disable --json
+agent-bridge integrations enable
+agent-bridge integrations enable --help
+agent-bridge integrations enable --json
+agent-bridge integrations enable --yes
+agent-bridge integrations inspect
+agent-bridge integrations inspect --help
+agent-bridge integrations inspect --json
+agent-bridge integrations list
+agent-bridge integrations list --help
+agent-bridge integrations list --json
+agent-bridge integrations remove
+agent-bridge integrations remove --help
+agent-bridge integrations remove --json
+agent-bridge integrations remove --yes
+agent-bridge notifications
+agent-bridge notifications --help
+agent-bridge notifications list
+agent-bridge notifications list --help
+agent-bridge notifications list --json
+agent-bridge notifications list --limit
+agent-bridge notifications list --unread
+agent-bridge open
+agent-bridge open --help
+agent-bridge profiles
+agent-bridge profiles --help
+agent-bridge profiles export
+agent-bridge profiles export --arg
+agent-bridge profiles export --custom
+agent-bridge profiles export --help
+agent-bridge profiles export --omit
+agent-bridge profiles export --output
+agent-bridge profiles export --program-path
+agent-bridge profiles export --value
+agent-bridge profiles export --without-adapter
+agent-bridge profiles export --yes
+agent-bridge profiles import
+agent-bridge profiles import --help
+agent-bridge profiles import --json
+agent-bridge profiles import --yes
+agent-bridge projects
+agent-bridge projects --help
+agent-bridge projects list
+agent-bridge projects list --help
+agent-bridge projects list --json
+agent-bridge sessions
+agent-bridge sessions --help
+agent-bridge sessions list
+agent-bridge sessions list --help
+agent-bridge sessions list --json
+agent-bridge sessions list --project
+agent-bridge sessions list --status
+agent-bridge sessions list --worktree
+agent-bridge sessions show
+agent-bridge sessions show --help
+agent-bridge sessions show --json
+agent-bridge start
+agent-bridge start --foreground
+agent-bridge start --help
+agent-bridge start --port
+agent-bridge status
+agent-bridge status --help
+agent-bridge status --json
+agent-bridge stop
+agent-bridge stop --help
+agent-bridge stop --yes
+agent-bridge token
+agent-bridge token --help
+agent-bridge token create
+agent-bridge token create --expires-in-days
+agent-bridge token create --help
+agent-bridge token create --json
+agent-bridge token create --name
+agent-bridge token create --no-expiry
+agent-bridge token create --project
+agent-bridge token create --scope
+agent-bridge token create --session
+agent-bridge token create --worktree
+agent-bridge token list
+agent-bridge token list --help
+agent-bridge token list --json
+agent-bridge token revoke
+agent-bridge token revoke --help
+agent-bridge token revoke --json
+agent-bridge token revoke --yes
+agent-bridge token scopes
+agent-bridge token scopes --help
+agent-bridge token scopes --json
+agent-bridge worktrees
+agent-bridge worktrees --help
+agent-bridge worktrees list
+agent-bridge worktrees list --help
+agent-bridge worktrees list --json
+agent-bridge worktrees list --project
+agent-bridge worktrees status
+agent-bridge worktrees status --help
+agent-bridge worktrees status --json

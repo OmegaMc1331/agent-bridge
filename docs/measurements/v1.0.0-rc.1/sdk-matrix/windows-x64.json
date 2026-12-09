@@ -1,0 +1,41 @@
+{
+  "platform": "win32-x64",
+  "results": [
+    {
+      "sdk": "0.5.0",
+      "daemon": "1.0.0-rc.1",
+      "scoped": "pass",
+      "limited_to_a_project": "pass (api_version_required)"
+    },
+    {
+      "sdk": "0.5.1",
+      "daemon": "1.0.0-rc.1",
+      "scoped": "pass",
+      "limited_to_a_project": "pass (ok)"
+    },
+    {
+      "sdk": "1.0.0-rc.1",
+      "daemon": "1.0.0-rc.1",
+      "scoped": "pass",
+      "limited_to_a_project": "pass (ok)"
+    },
+    {
+      "sdk": "0.5.0",
+      "daemon": "0.5.1",
+      "scoped": "pass",
+      "limited_to_a_project": "pass (api_version_required)"
+    },
+    {
+      "sdk": "0.5.1",
+      "daemon": "0.5.1",
+      "scoped": "pass",
+      "limited_to_a_project": "pass (ok)"
+    },
+    {
+      "sdk": "1.0.0-rc.1",
+      "daemon": "0.5.1",
+      "scoped": "pass",
+      "limited_to_a_project": "pass (ok)"
+    }
+  ]
+}

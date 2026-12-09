@@ -6,7 +6,9 @@
 //   node examples/sdk-consumers/check.mjs path/to/agent-bridge
 //
 // To check packages already made, such as the ones attached to a release,
-// name them in AGENT_BRIDGE_SDK_CRATE and AGENT_BRIDGE_SDK_TGZ.
+// name them in AGENT_BRIDGE_SDK_CRATE and AGENT_BRIDGE_SDK_TGZ. When the SDKs
+// and Agent Bridge are of different versions (scripts/sdk-matrix.mjs),
+// AGENT_BRIDGE_EXPECT_PRODUCT is the version Agent Bridge reports.
 
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -71,11 +73,15 @@ fs.writeFileSync(
   fs.readFileSync(manifest, "utf8").replace('path = "../../../crates/bridge-sdk"', `path = "${unpacked}"`),
 );
 fs.copyFileSync(path.join(root, "Cargo.lock"), path.join(rustProject, "Cargo.lock"));
+// AGENT_BRIDGE_SDK_CONSUMER_TARGET keeps the consumer's build between runs.
+const rustTarget = process.env.AGENT_BRIDGE_SDK_CONSUMER_TARGET
+  ? path.resolve(process.env.AGENT_BRIDGE_SDK_CONSUMER_TARGET)
+  : path.join(work, "rust-target");
 run("cargo", ["build", "--quiet"], {
   cwd: rustProject,
-  env: { ...process.env, CARGO_TARGET_DIR: path.join(work, "rust-target") },
+  env: { ...process.env, CARGO_TARGET_DIR: rustTarget },
 });
-const rustConsumer = path.join(work, "rust-target", "debug", `agent-bridge-sdk-consumer${windows ? ".exe" : ""}`);
+const rustConsumer = path.join(rustTarget, "debug", `agent-bridge-sdk-consumer${windows ? ".exe" : ""}`);
 
 // The TypeScript SDK as `npm pack` makes it, installed from the tarball.
 const sdk = path.join(root, "sdk", "typescript");
@@ -134,7 +140,7 @@ try {
     const summary = JSON.parse(run(command, args, { cwd, env: consumerEnv }));
     assert.equal(summary.sdk, name);
     assert.equal(summary.api_version, "1.1");
-    assert.equal(summary.product_version, version);
+    assert.equal(summary.product_version, process.env.AGENT_BRIDGE_EXPECT_PRODUCT || version);
     assert.deepEqual(summary.sessions, []);
     assert.equal(typeof summary.events, "number");
     assert.equal(summary.ready, true, `${name}: the stream starts with ready`);

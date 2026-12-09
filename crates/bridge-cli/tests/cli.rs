@@ -7,6 +7,8 @@ use serde_json::{Value, json};
 
 const WAIT: Duration = Duration::from_secs(20);
 
+#[path = "cli/contracts.rs"]
+mod contracts;
 #[path = "cli/data.rs"]
 mod data;
 
