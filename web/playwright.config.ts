@@ -4,6 +4,9 @@ const channel = process.env.PLAYWRIGHT_CHANNEL || undefined;
 
 export default defineConfig({
   testDir: "e2e",
+  // The liveness scenarios wait out the daemon's real thresholds for several minutes; the
+  // qualification workflow runs them with AGENT_BRIDGE_E2E_LIVENESS=1.
+  testIgnore: process.env.AGENT_BRIDGE_E2E_LIVENESS ? [] : ["**/liveness.spec.ts"],
   timeout: 90_000,
   expect: { timeout: 15_000 },
   fullyParallel: false,

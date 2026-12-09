@@ -145,6 +145,7 @@ class RawSocket {
     this.socket.on("error", (error) => this.refuse(error));
     this.socket.on("close", () => {
       this.closed = true;
+      clearInterval(this.heartbeat);
       this.refuse(new Error("the socket closed before the upgrade"));
     });
   }
@@ -162,6 +163,8 @@ class RawSocket {
         return;
       }
       this.upgraded = true;
+      // Like the web interface, a client speaks at least every 10 s so the daemon keeps it attached.
+      this.heartbeat = setInterval(() => this.send(1, '{"type":"ping"}'), 10_000);
       this.accept();
     }
     while (this.buffer.length >= 2) {
