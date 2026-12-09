@@ -216,7 +216,7 @@ The uninstaller:
 - **keeps your data**: projects, sessions, saved screens, the workspace, layouts, preferences, logs and backups stay in the data directory, and installing again picks them up;
 - can be run again: once Agent Bridge is removed, it reports that nothing is installed and succeeds.
 
-To delete your data as well, stop Agent Bridge, uninstall it, and delete the data directory listed under [Directories](#directories) yourself. The Git repositories of your projects are never inside it and are never touched.
+To delete your data as well, stop Agent Bridge, uninstall it, and delete the data directory listed under [Directories](#directories) yourself. The Git repositories of your projects are never inside it and are never touched. [Data management](data-management.md) lists what the data directory holds, what else Agent Bridge leaves on your computer, and how to remove deleted data without removing everything.
 
 ## Manual installation
 

@@ -19,6 +19,7 @@ use sqlx::{Row, Sqlite, Transaction};
 use uuid::Uuid;
 
 mod integrations;
+pub mod maintenance;
 mod supervision;
 
 pub use integrations::{GeneratedFile, IntegrationRecord, TokenRecord};

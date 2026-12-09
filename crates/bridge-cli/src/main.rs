@@ -1,5 +1,6 @@
 mod adapter;
 mod client;
+mod data;
 mod integrations;
 mod launcher;
 
@@ -81,6 +82,11 @@ enum Command {
     Integrations(integrations::IntegrationsCommand),
     #[command(subcommand, about = "Export and import agent profiles")]
     Profiles(integrations::ProfilesCommand),
+    #[command(
+        subcommand,
+        about = "Show what the data folder holds, compact the database, remove old backups"
+    )]
+    Data(data::DataCommand),
     #[command(subcommand, hide = true)]
     Adapter(AdapterCommand),
 }
@@ -163,6 +169,7 @@ fn main() -> ExitCode {
         Some(Command::Profiles(command)) => {
             return integrations::exit(integrations::profiles(command));
         }
+        Some(Command::Data(command)) => data::run(command),
         // An agent waits for these: they always succeed and print nothing.
         Some(Command::Adapter(AdapterCommand::Hook { adapter })) => {
             adapter::hook(&adapter);

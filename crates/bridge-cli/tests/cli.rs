@@ -7,6 +7,9 @@ use serde_json::{Value, json};
 
 const WAIT: Duration = Duration::from_secs(20);
 
+#[path = "cli/data.rs"]
+mod data;
+
 struct Home {
     dir: tempfile::TempDir,
 }

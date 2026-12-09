@@ -5,6 +5,7 @@ pub mod discovery;
 mod error;
 mod http;
 mod integrations;
+pub mod maintenance;
 pub mod paths;
 mod repos;
 mod sessions;
