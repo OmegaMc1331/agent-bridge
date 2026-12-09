@@ -2,10 +2,16 @@
 # Install the published release with the documented command, use it, update
 # nothing, and uninstall it. Runs on a clean CI machine after publication.
 #
-#   sh tests/installers/public.sh <expected version>
+#   sh tests/installers/public.sh <expected version> [<latest stable version>]
+#
+# For a pre-release, the second version is the latest stable release: the
+# documented command must install it, the pre-release is installed over it only
+# when asked for by version, keeping the data, and going back to the stable
+# release takes --allow-downgrade and opens the same data.
 set -eu
 
 expected=$1
+stable=${2:-$1}
 base=https://raw.githubusercontent.com/OmegaMc1331/agent-bridge/main
 binary="$HOME/.local/bin/agent-bridge"
 port=47811
@@ -27,13 +33,29 @@ export PATH
 
 curl -fsSL "$base/install.sh" | sh
 [ -x "$binary" ] || fail "$binary was not installed"
+asked=""
+if [ "$expected" != "$stable" ]; then
+	[ "$("$binary" --version)" = "agent-bridge $stable" ] || fail "the documented command did not install the stable $stable"
+	"$binary" start --port "$port"
+	"$binary" stop --yes
+	[ -f "$data/agent-bridge.db" ] || fail "the stable release wrote no database"
+	# The output is read once the installer is done: grep -q would close the pipe
+	# on its first match, while the installer still writes.
+	said=$(curl -fsSL "$base/install.sh" | sh -s -- --version "$expected")
+	printf '%s\n' "$said" | grep -q "is a pre-release" || fail "the installer did not say $expected is a pre-release"
+	said=$(curl -fsSL "$base/install.sh" | sh)
+	printf '%s\n' "$said" | grep -q "newer than the latest stable release ($stable)" ||
+		fail "the documented command did not leave $expected alone"
+	asked="--version $expected"
+fi
 [ "$("$binary" --version)" = "agent-bridge $expected" ] || fail "the installed version is not $expected"
 found=$("${SHELL:-/bin/sh}" -ic 'command -v agent-bridge' 2>/dev/null || true)
 [ "$found" = "$binary" ] || fail "a new $SHELL does not find agent-bridge on PATH (found '$found')"
 
 "$binary" start --port "$port"
 "$binary" status --json | grep -q '"running":true' || fail "agent-bridge did not start"
-curl -fsSL "$base/install.sh" | sh | grep -q "Agent Bridge $expected is already installed" ||
+# shellcheck disable=SC2086 # $asked is empty or two words
+curl -fsSL "$base/install.sh" | sh -s -- $asked | grep -q "Agent Bridge $expected is already installed" ||
 	fail "running the installer again did not report the installed version"
 if curl -fsSL "$base/uninstall.sh" | sh; then
 	fail "the uninstaller removed a running Agent Bridge"
@@ -41,10 +63,18 @@ fi
 "$binary" status --json | grep -q '"running":true' || fail "the installers stopped agent-bridge"
 "$binary" stop --yes
 
+if [ "$expected" != "$stable" ]; then
+	curl -fsSL "$base/install.sh" | sh -s -- --version "$stable" --allow-downgrade
+	[ "$("$binary" --version)" = "agent-bridge $stable" ] || fail "going back did not install $stable"
+	"$binary" start --port "$port"
+	"$binary" status --json | grep -q '"running":true' || fail "$stable did not start on the data $expected used"
+	"$binary" stop --yes
+fi
+
 curl -fsSL "$base/uninstall.sh" | sh
 [ ! -e "$binary" ] || fail "the uninstaller left $binary"
 [ -f "$data/agent-bridge.db" ] || fail "the uninstaller did not keep $data/agent-bridge.db"
 if grep -rqs "Added by the Agent Bridge installer" "$HOME/.profile" "$HOME/.bashrc" "$HOME/.bash_profile" "$HOME/.zshrc"; then
 	fail "the uninstaller left a PATH setting in a startup file"
 fi
-echo "The published installer and uninstaller work for Agent Bridge $expected."
+echo "The published installer and uninstaller work for Agent Bridge $expected${asked:+, installed by version over $stable and back}."

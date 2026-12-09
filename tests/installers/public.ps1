@@ -1,13 +1,19 @@
 # Install the published release with the documented command, use it, and
 # uninstall it. Runs on a clean CI machine after publication.
 #
-#   ./tests/installers/public.ps1 -Expected <version>
+#   ./tests/installers/public.ps1 -Expected <version> [-Stable <latest stable version>]
+#
+# For a pre-release, -Stable is the latest stable release: the documented
+# command must install it, the pre-release is installed over it only when asked
+# for by version, keeping the data, and going back to the stable release takes
+# -AllowDowngrade and opens the same data.
 
 [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingInvokeExpression', '', Justification = 'Runs the documented one-line commands exactly as people do.')]
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)]
-    [string]$Expected
+    [string]$Expected,
+    [string]$Stable = ''
 )
 
 Set-StrictMode -Version 3.0
@@ -29,23 +35,53 @@ function Test-UserPath {
     @($entries | Where-Object { $_.TrimEnd('\') -eq $dir }).Count
 }
 
+if (-not $Stable) { $Stable = $Expected }
+$candidate = $Expected -ne $Stable
+
+function Install-Version([string]$Version, [switch]$AllowDowngrade) {
+    $arguments = @{ Version = $Version }
+    if ($AllowDowngrade) { $arguments.AllowDowngrade = $true }
+    & ([scriptblock]::Create((Invoke-RestMethod "$base/install.ps1"))) @arguments 6>&1 | Out-String
+}
+
 Invoke-RestMethod "$base/install.ps1" | Invoke-Expression
 Assert-That ($LASTEXITCODE -eq 0) "the installer failed with code $LASTEXITCODE"
 Assert-That (Test-Path -LiteralPath $binary) "$binary was not installed"
 Assert-That ((Get-Command agent-bridge).Source -eq $binary) 'this session does not find agent-bridge on PATH'
+if ($candidate) {
+    Assert-That ((& agent-bridge --version) -eq "agent-bridge $Stable") "the documented command did not install the stable $Stable"
+    & agent-bridge start --port 47811
+    & agent-bridge stop --yes
+    Assert-That (Test-Path -LiteralPath (Join-Path $data 'agent-bridge.db')) 'the stable release wrote no database'
+    Assert-That ((Install-Version $Expected) -match 'is a pre-release') "the installer did not say $Expected is a pre-release"
+    $default = Invoke-RestMethod "$base/install.ps1" | Invoke-Expression 6>&1 | Out-String
+    Assert-That ($default -match "newer than the latest stable release \($([regex]::Escape($Stable))\)") "the documented command did not leave $Expected alone"
+}
 Assert-That ((& agent-bridge --version) -eq "agent-bridge $Expected") "the installed version is not $Expected"
 Assert-That ((Test-UserPath) -eq 1) 'the user PATH does not hold the install directory exactly once'
 
 & agent-bridge start --port 47811
 Assert-That ($LASTEXITCODE -eq 0) 'agent-bridge did not start'
 Assert-That ((& agent-bridge status --json) -match '"running":true') 'agent-bridge is not running'
-$again = Invoke-RestMethod "$base/install.ps1" | Invoke-Expression 6>&1 | Out-String
+if ($candidate) {
+    $again = Install-Version $Expected
+} else {
+    $again = Invoke-RestMethod "$base/install.ps1" | Invoke-Expression 6>&1 | Out-String
+}
 Assert-That ($again -match "Agent Bridge $([regex]::Escape($Expected)) is already installed") 'running the installer again did not report the installed version'
 Assert-That ((Test-UserPath) -eq 1) 'running the installer again changed the user PATH'
 Invoke-RestMethod "$base/uninstall.ps1" | Invoke-Expression
 Assert-That ($LASTEXITCODE -eq 1) 'the uninstaller removed a running Agent Bridge'
 Assert-That ((& agent-bridge status --json) -match '"running":true') 'the installers stopped agent-bridge'
 & agent-bridge stop --yes
+
+if ($candidate) {
+    Install-Version $Stable -AllowDowngrade | Out-Null
+    Assert-That ((& agent-bridge --version) -eq "agent-bridge $Stable") "going back did not install $Stable"
+    & agent-bridge start --port 47811
+    Assert-That ((& agent-bridge status --json) -match '"running":true') "$Stable did not start on the data $Expected used"
+    & agent-bridge stop --yes
+}
 
 Invoke-RestMethod "$base/uninstall.ps1" | Invoke-Expression
 Assert-That ($LASTEXITCODE -eq 0) "the uninstaller failed with code $LASTEXITCODE"

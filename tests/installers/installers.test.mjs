@@ -111,6 +111,29 @@ test("skips drafts and pre-releases unless a pre-release is asked for", async (t
   assert.match(update.output, /updated from 0\.3\.0-rc\.1 to 0\.3\.0/);
 });
 
+test("RC-39 to RC-41: a release candidate only when asked for, and back to the stable release", async (t) => {
+  const box = prepare(t);
+  publishStub("v0.5.1");
+  publishStub("v1.0.0-rc.1", { prerelease: true });
+  ok(await installWith(box));
+  assert.equal(versionOf(box.binary()), "agent-bridge 0.5.1", "the default is the latest stable release");
+  const candidate = await installWith(box, { version: "1.0.0-rc.1" });
+  ok(candidate);
+  assert.match(candidate.output, /v1\.0\.0-rc\.1 is a pre-release/);
+  assert.match(candidate.output, /updated from 0\.5\.1 to 1\.0\.0-rc\.1/);
+  assert.equal(versionOf(box.binary()), "agent-bridge 1.0.0-rc.1");
+  const again = await installWith(box);
+  ok(again);
+  assert.match(again.output, /newer than the latest stable release \(0\.5\.1\)[\s\S]*Nothing was changed/);
+  assert.equal(versionOf(box.binary()), "agent-bridge 1.0.0-rc.1");
+  failed(await installWith(box, { version: "0.5.1", nonInteractive: true }), /refusing to replace 1\.0\.0-rc\.1 with the older 0\.5\.1/);
+  assert.equal(versionOf(box.binary()), "agent-bridge 1.0.0-rc.1");
+  const back = await installWith(box, { version: "0.5.1", allowDowngrade: true });
+  ok(back);
+  assert.match(back.output, /Agent Bridge 0\.5\.1 installed in place of 1\.0\.0-rc\.1/);
+  assert.equal(versionOf(box.binary()), "agent-bridge 0.5.1");
+});
+
 test("does not reinstall the version that is already installed", async (t) => {
   const box = prepare(t);
   publishStub("v0.2.1");

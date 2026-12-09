@@ -329,11 +329,36 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TITLE: ${{ steps.tag.outputs.title }}
         run: |
+          set -euo pipefail
+          # A version with a pre-release part (1.0.0-rc.1) is published as a pre-release and never
+          # becomes the latest release, which the installers' default and GitHub's latest link keep
+          # pointing to the latest stable one.
+          if [[ "${GITHUB_REF_NAME#v}" == *-* ]]; then
+            kind=(--prerelease --latest=false)
+          else
+            kind=(--latest)
+          fi
           gh release create "${GITHUB_REF_NAME}" \
             --verify-tag \
+            "${kind[@]}" \
             --title "${TITLE}" \
             --notes-file notes.md \
             dist/agent-bridge-* dist/SHA256SUMS
+      - name: Check how the release was published
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          published="$(gh release view "${GITHUB_REF_NAME}" --repo "${GITHUB_REPOSITORY}" --json isDraft,isPrerelease --jq '"\(.isDraft) \(.isPrerelease)"')"
+          latest="$(gh api "repos/${GITHUB_REPOSITORY}/releases/latest" --jq .tag_name)"
+          echo "draft and pre-release: ${published}; latest release: ${latest}"
+          if [[ "${GITHUB_REF_NAME#v}" == *-* ]]; then
+            test "${published}" = "false true"
+            test "${latest}" != "${GITHUB_REF_NAME}"
+          else
+            test "${published}" = "false false"
+            test "${latest}" = "${GITHUB_REF_NAME}"
+          fi
 
   provenance:
     name: Verify the published archives and their provenance
@@ -450,15 +475,21 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v5
+      - name: The latest stable release
+        id: stable
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: echo "version=$(gh api "repos/${GITHUB_REPOSITORY}/releases/latest" --jq .tag_name | sed 's/^v//')" >> "$GITHUB_OUTPUT"
       - name: The public one-line installer
         if: runner.os != 'Windows'
         shell: bash
-        run: bash tests/installers/public.sh "${GITHUB_REF_NAME#v}"
+        run: bash tests/installers/public.sh "${GITHUB_REF_NAME#v}" "${{ steps.stable.outputs.version }}"
       - name: The public one-line installer on Windows PowerShell 5.1
         if: runner.os == 'Windows'
         shell: powershell
-        run: ./tests/installers/public.ps1 -Expected ($env:GITHUB_REF_NAME.TrimStart('v'))
+        run: ./tests/installers/public.ps1 -Expected ($env:GITHUB_REF_NAME.TrimStart('v')) -Stable '${{ steps.stable.outputs.version }}'
       - name: The public one-line installer on PowerShell 7
         if: runner.os == 'Windows'
         shell: pwsh
-        run: ./tests/installers/public.ps1 -Expected ($env:GITHUB_REF_NAME.TrimStart('v'))
+        run: ./tests/installers/public.ps1 -Expected ($env:GITHUB_REF_NAME.TrimStart('v')) -Stable '${{ steps.stable.outputs.version }}' 
