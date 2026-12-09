@@ -21,11 +21,14 @@ on:
       endurance_minutes:
         description: Minutes of the S-14 run on Windows, Linux x64 and macOS Apple silicon (30 on the others)
         default: "120"
+      extended_minutes:
+        description: Minutes of the S-15 run on Windows, Linux x64 and macOS Apple silicon (half on the others)
+        default: "240"
       stub_runs:
         description: SIGINT trials per shell for the installer test stub
         default: "200"
       jobs:
-        description: Jobs to run, all or a comma-separated list of activity, scenarios, git, restoration, stub, performance, integrations and endurance
+        description: Jobs to run, all or a comma-separated list of activity, scenarios, git, restoration, stub, performance, integrations, endurance, liveness and extended-endurance
         default: all
 
 permissions:
@@ -633,5 +636,141 @@ jobs:
         if: ${{ !cancelled() }}
         with:
           name: endurance-${{ matrix.os }}
+          path: endurance
+          retention-days: 30
+
+  liveness:
+    name: Terminal liveness and the suite in browsers (${{ matrix.os }}, ${{ matrix.channel || matrix.browser }})
+    if: ${{ !inputs.jobs || inputs.jobs == 'all' || contains(format(',{0},', inputs.jobs), ',liveness,') }}
+    needs: web
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, browser: chromium }
+          - { os: windows-latest, browser: chromium, channel: msedge }
+          - { os: windows-latest, browser: firefox }
+          - { os: ubuntu-latest, browser: chromium }
+          - { os: ubuntu-latest, browser: firefox }
+          - { os: ubuntu-24.04-arm, browser: chromium }
+          - { os: ubuntu-24.04-arm, browser: firefox }
+          - { os: macos-latest, browser: chromium }
+          - { os: macos-latest, browser: firefox }
+          - { os: macos-latest, browser: webkit }
+          - { os: macos-15-intel, browser: chromium }
+          - { os: macos-15-intel, browser: firefox }
+          - { os: macos-15-intel, browser: webkit }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash
+    env:
+      BROWSER: ${{ matrix.browser }}
+      PLAYWRIGHT_CHANNEL: ${{ matrix.channel }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-dist
+          path: web/dist
+      - name: Build
+        run: cargo build -p agent-bridge -p bridge-fixture --locked
+      - name: Install dependencies
+        working-directory: web
+        run: |
+          npm ci
+          if [ -z "$PLAYWRIGHT_CHANNEL" ]; then npx playwright install --with-deps "$BROWSER"; fi
+          if [ "$RUNNER_OS" = Linux ] && ! command -v xvfb-run > /dev/null; then sudo apt-get install -y xvfb; fi
+      - name: Liveness scenarios, with a visible window
+        working-directory: web
+        env:
+          AGENT_BRIDGE_E2E_LIVENESS: "1"
+          LIVENESS_HEADED: "1"
+        run: |
+          set -o pipefail
+          mkdir -p ../failures
+          display=""
+          if [ "$RUNNER_OS" = Linux ]; then display="xvfb-run -a"; fi
+          if ! $display npx playwright test e2e/liveness.spec.ts --project="$BROWSER" --reporter=list 2>&1 | tee liveness.log; then
+            cp liveness.log ../failures/
+            [ -d test-results ] && cp -r test-results ../failures/liveness
+            exit 1
+          fi
+      - name: The whole suite
+        if: ${{ !cancelled() }}
+        working-directory: web
+        run: |
+          set -o pipefail
+          if ! npx playwright test --project="$BROWSER" --reporter=list 2>&1 | tee suite.log; then
+            cp suite.log ../failures/
+            [ -d test-results ] && cp -r test-results ../failures/suite
+            exit 1
+          fi
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: liveness-${{ matrix.os }}-${{ matrix.channel || matrix.browser }}
+          path: failures
+          retention-days: 14
+
+  extended-endurance:
+    name: S-15 extended endurance (${{ matrix.os }}, ${{ matrix.share == 'half' && 'half' || 'full' }})
+    if: ${{ !inputs.jobs || inputs.jobs == 'all' || contains(format(',{0},', inputs.jobs), ',extended-endurance,') }}
+    needs: web
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest }
+          - { os: ubuntu-latest }
+          - { os: macos-latest }
+          - { os: ubuntu-24.04-arm, share: half }
+          - { os: macos-15-intel, share: half }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 345
+    defaults:
+      run:
+        shell: bash
+    env:
+      FULL_MINUTES: ${{ inputs.extended_minutes || '240' }}
+      SHARE: ${{ matrix.share || 'full' }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-dist
+          path: web/dist
+      - name: Build
+        run: cargo build --release --locked -p agent-bridge -p bridge-fixture
+      - name: RC-35 recovery after interrupted token management
+        run: |
+          set -o pipefail
+          mkdir -p endurance
+          node --test --test-reporter=spec scripts/token-ledger.test.mjs 2>&1 | tee "endurance/rc35-${{ matrix.os }}.log"
+      - name: One continuous run
+        run: |
+          set -euo pipefail
+          minutes="$FULL_MINUTES"
+          if [ "$SHARE" = half ]; then minutes=$(( FULL_MINUTES / 2 )); fi
+          node scripts/endurance.mjs --scenario S-15 --minutes "$minutes" --sessions 12 --worktrees 4 --projects 3 \
+            --tickers 6 --viewers 12 --readers 20 --subscriptions 90 --restarts 4 --session-cycle-minutes 7 \
+            --out "endurance/s15-${{ matrix.os }}.json" | tee "endurance/s15-${{ matrix.os }}.log"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: extended-endurance-${{ matrix.os }}
           path: endurance
           retention-days: 30
