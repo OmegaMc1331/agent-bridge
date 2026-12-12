@@ -738,8 +738,34 @@ jobs:
         working-directory: web
         run: |
           set -o pipefail
-          if ! npx playwright test --project="$BROWSER" --reporter=list 2>&1 | tee suite.log; then
+          # The runner's memory every 30 seconds while the suite runs, with the processes holding the most,
+          # to tell a slow or failing browser from a machine short of memory.
+          sampler=""
+          if [ "$RUNNER_OS" != Windows ]; then
+            (
+              while true; do
+                if [ "$RUNNER_OS" = macOS ]; then
+                  memory="$(memory_pressure -Q | tail -1), swapouts $(vm_stat | awk '/Swapouts/ {print $2}')" || true
+                else
+                  memory=$(free -m | awk '/Mem:/ {printf "used %s MiB, available %s MiB", $3, $7} /Swap:/ {printf ", swap used %s MiB", $3}') || true
+                fi
+                top=$(ps -axo rss=,comm= | sort -rn | head -4 | awk '{n = split($2, p, "/"); printf "%s %d MiB; ", p[n], $1 / 1024}') || true
+                echo "$(date -u +%T) $memory; $top"
+                sleep 30
+              done
+            ) > memory.log 2>&1 &
+            sampler=$!
+          fi
+          status=0
+          npx playwright test --project="$BROWSER" --reporter=list 2>&1 | tee suite.log || status=$?
+          if [ -n "$sampler" ]; then
+            kill "$sampler"
+            echo "The runner's memory while the suite ran:"
+            cat memory.log
+          fi
+          if [ "$status" -ne 0 ]; then
             cp suite.log ../failures/
+            [ -f memory.log ] && cp memory.log ../failures/
             [ -d test-results ] && cp -r test-results ../failures/suite
             exit 1
           fi
