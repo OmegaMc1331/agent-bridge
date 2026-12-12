@@ -2,6 +2,8 @@
 
 **One workspace. Independent agents.**
 
+> **v1.0.0-rc.1 is a release candidate.** It is what 1.0.0 is meant to be, published so that people who use Agent Bridge on their own projects can try it and report problems before 1.0.0 is final. It is a GitHub pre-release: the installers take it only when you name it ([how](#trying-the-release-candidate)), and v0.5.1 stays the latest stable release. It adds no feature to v0.5.1: it fixes, hardens and qualifies it. Its [known limitations](#current-limitations) apply, and a contract can still change before 1.0.0 if the candidate shows a problem with it ([compatibility policy](docs/compatibility-policy.md)). What changed is in the [changelog](CHANGELOG.md); how it was examined and tested is in its [audit](docs/v1.0.0-rc.1-audit.md) and [qualification](docs/v1.0.0-rc.1-qualification.md).
+
 Agent Bridge runs your command-line coding agents (Codex, Claude Code, OpenCode, Gemini CLI or any other terminal program) in real terminals on your computer, and lets you work with all of them side by side from one local web page.
 
 ![Agent Bridge with two groups of tabs: a PowerShell session and a build in one, two more sessions in the other, and a dot on a tab that has new output](docs/images/workspace.png)
@@ -44,6 +46,20 @@ The installer downloads the latest release for your system from [GitHub Releases
 Supported: Windows 10 1809+ and 11 on x64, Linux x64 and ARM64 with glibc 2.35+, macOS 11+ on Apple silicon and Intel. A specific version, another directory, leaving `PATH` alone, uninstalling, and how far to trust a script piped into a shell are covered in [installation](docs/installation.md). To read the script before running it, download it first and open it.
 
 You also need [Git](https://git-scm.com/) for projects, and the agents you want to use, each installed with its own installer.
+
+### Trying the release candidate
+
+The commands above install the latest stable release. To install v1.0.0-rc.1, stop Agent Bridge (`agent-bridge stop`) and name the version:
+
+```powershell
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/OmegaMc1331/agent-bridge/main/install.ps1))) -Version v1.0.0-rc.1   # Windows
+```
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/OmegaMc1331/agent-bridge/main/install.sh | sh -s -- --version v1.0.0-rc.1   # Linux and macOS
+```
+
+It replaces v0.5.1 and keeps your data as it is: the candidate uses the same database schema, so going back to v0.5.1 (`-Version v0.5.1 -AllowDowngrade`, or `--version v0.5.1 --allow-downgrade`) needs no restore. See [pre-releases](docs/installation.md#pre-releases).
 
 ## Quick start
 
@@ -99,6 +115,10 @@ irm https://raw.githubusercontent.com/OmegaMc1331/agent-bridge/main/uninstall.ps
 curl -fsSL https://raw.githubusercontent.com/OmegaMc1331/agent-bridge/main/uninstall.sh | sh   # Linux and macOS
 ```
 
+### Upgrading from v0.5.1 to the release candidate
+
+Stop Agent Bridge and install v1.0.0-rc.1 by name ([above](#trying-the-release-candidate)). The database stays at schema 5 and is not copied or changed; tokens, profiles, adapters and the workspace stay as they were, and programs keep speaking integration API 1.1. What a user notices: a terminal page that stops responding for 30 seconds gives control to a window that is on screen, and after two minutes it is disconnected ([liveness](docs/terminal-protocol.md#liveness)); an OpenCode session that becomes idle shows its state as unknown rather than a completed turn; a token limited to some projects reads only their sessions. `agent-bridge data` is new ([data management](docs/data-management.md)).
+
 ### Upgrading from v0.5.0
 
 Stop Agent Bridge and run the installation command again. v0.5.1 keeps the database at schema 5: nothing is copied or changed, and tokens, profiles and adapters stay as they were. A program that reads events or notifications with a token limited to some projects, a working tree, a session or a run must now ask for version 1.1 of the integration API (`Agent-Bridge-API-Version: 1.1`, which the v0.5.1 SDKs send); with a token for all projects nothing changes ([version 1.1](docs/integration-api.md#version-11)). To go back, install v0.5.0 with `--version v0.5.0 --allow-downgrade` (`-Version v0.5.0 -AllowDowngrade` on Windows); it reads the same data.
@@ -121,15 +141,17 @@ Install v0.2.0 or later with the installer, or replace the binary yourself, and 
 
 ## Manual installation
 
-Download the archive for your platform and `SHA256SUMS` from the [latest release](https://github.com/OmegaMc1331/agent-bridge/releases/latest), check the archive, extract it and put `agent-bridge` (or `agent-bridge.exe`) somewhere on your `PATH`.
+Download the archive for your platform and `SHA256SUMS` from the [latest release](https://github.com/OmegaMc1331/agent-bridge/releases/latest) (or from the [release candidate](https://github.com/OmegaMc1331/agent-bridge/releases/tag/v1.0.0-rc.1)), check the archive, extract it and put `agent-bridge` (or `agent-bridge.exe`) somewhere on your `PATH`.
+
+`<version>` is the tag, such as `v0.5.1` or `v1.0.0-rc.1`.
 
 | Platform | Archive |
 |---|---|
-| Windows x64 | `agent-bridge-v0.3.0-x86_64-pc-windows-msvc.zip` |
-| Linux x64 | `agent-bridge-v0.3.0-x86_64-unknown-linux-gnu.tar.gz` |
-| Linux arm64 | `agent-bridge-v0.3.0-aarch64-unknown-linux-gnu.tar.gz` |
-| macOS Apple silicon | `agent-bridge-v0.3.0-aarch64-apple-darwin.tar.gz` |
-| macOS Intel | `agent-bridge-v0.3.0-x86_64-apple-darwin.tar.gz` |
+| Windows x64 | `agent-bridge-<version>-x86_64-pc-windows-msvc.zip` |
+| Linux x64 | `agent-bridge-<version>-x86_64-unknown-linux-gnu.tar.gz` |
+| Linux arm64 | `agent-bridge-<version>-aarch64-unknown-linux-gnu.tar.gz` |
+| macOS Apple silicon | `agent-bridge-<version>-aarch64-apple-darwin.tar.gz` |
+| macOS Intel | `agent-bridge-<version>-x86_64-apple-darwin.tar.gz` |
 
 ```sh
 sha256sum -c SHA256SUMS --ignore-missing          # Linux
@@ -137,7 +159,7 @@ shasum -a 256 -c SHA256SUMS --ignore-missing      # macOS
 ```
 
 ```powershell
-Get-FileHash agent-bridge-v0.3.0-x86_64-pc-windows-msvc.zip -Algorithm SHA256   # Windows
+Get-FileHash agent-bridge-v1.0.0-rc.1-x86_64-pc-windows-msvc.zip -Algorithm SHA256   # Windows
 ```
 
 The binaries are not code-signed or notarized: Windows SmartScreen may warn on first run of a browser download, and macOS quarantines downloaded files (`xattr -d com.apple.quarantine agent-bridge` after checking the checksum). From v0.2.2 each archive also has a build provenance attestation; with the GitHub CLI, `gh attestation verify <archive> --repo OmegaMc1331/agent-bridge` checks that this repository's release workflow built it.
@@ -149,7 +171,7 @@ Four agents are configured out of the box. Agent Bridge runs them with no extra 
 | Agent | Command | Checked with a real installation | Adapter (agent state) |
 |---|---|---|---|
 | [Codex](https://github.com/openai/codex) | `codex` | Yes (Windows) | Experimental |
-| [Claude Code](https://github.com/anthropics/claude-code) | `claude` | Yes (Windows) | Supported, qualified with 2.1.337 on Windows |
+| [Claude Code](https://github.com/anthropics/claude-code) | `claude` | Yes (Windows) | Supported, qualified with 2.1.337, 2.1.339 and 2.1.340 on Windows |
 | [OpenCode](https://github.com/sst/opencode) | `opencode` | Yes (Windows) | Experimental |
 | [Gemini CLI](https://github.com/google-gemini/gemini-cli) | `gemini` | No, it was not installed on the test machine | None |
 
@@ -215,6 +237,10 @@ needs Rust 1.94+, Node.js 24+ and a C compiler. [CONTRIBUTING.md](CONTRIBUTING.m
 - [Terminal recovery: reconnection, deadlines, what is kept](docs/terminal-recovery.md)
 - [Portable profiles](docs/profile-format.md)
 - [Rust SDK](docs/sdk-rust.md) and [TypeScript SDK](docs/sdk-typescript.md)
+- [Data management: what is kept, compacting, backups](docs/data-management.md)
+- [Public contracts](docs/public-contracts.md) and [compatibility policy](docs/compatibility-policy.md)
+- [Release process](docs/release-process.md)
+- [Troubleshooting](docs/troubleshooting.md)
 - [Migrating from v0.4.0](docs/migration-v0.5.0.md)
 - [Migrating from v0.3.0](docs/migration-v0.4.0.md)
 - [Migrating from v0.2.x](docs/migration-v0.3.0.md)
@@ -227,11 +253,13 @@ needs Rust 1.94+, Node.js 24+ and a C compiler. [CONTRIBUTING.md](CONTRIBUTING.m
 - [Platform support](docs/platform-support.md)
 - [Testing and performance](docs/testing.md)
 - [Runtime qualification: scenarios, guarantees and diagnostics](docs/runtime-qualification.md)
+- [v1.0.0-rc.1 audit](docs/v1.0.0-rc.1-audit.md) and [qualification](docs/v1.0.0-rc.1-qualification.md)
 - [v0.5.1 audit](docs/v0.5.1-audit.md) and [qualification](docs/v0.5.1-qualification.md)
 
 ## Current limitations
 
-- Real agents were only run on Windows. Linux and macOS are covered by automated tests and the runtime qualification in CI, not by daily use.
+- Real agents were only run on Windows, and in this candidate only Claude Code ran real turns. Linux and macOS are covered by automated tests and the runtime qualification in CI, not by daily use.
+- A terminal page that sends nothing for 30 seconds (its script stuck, its computer overloaded, its browser suspended) counts as unresponsive: if another window shows the session, control passes to it, and after two minutes the page is disconnected and attaches again when it recovers. A page busy for less than 20 seconds keeps control, and a tab left in the background stays connected ([liveness](docs/terminal-protocol.md#liveness)).
 - Gemini CLI has not been run with a real installation.
 - On Windows, ConPTY adds up to one frame (about 16 ms) to keystroke echo and caps output at roughly 14 MiB/s.
 - On Windows, resizing a terminal while a program prints at full speed can drop a few lines from the scrollback, because ConPTY repaints over them; the screen is right ([details](docs/platform-support.md#windows)).
@@ -249,7 +277,7 @@ needs Rust 1.94+, Node.js 24+ and a C compiler. [CONTRIBUTING.md](CONTRIBUTING.m
 - On Windows, Git reads made without pause slow a terminal that prints heavily: 2.4 to 3.4 times as long in the qualification, against 4.9 to 9.2 times with v0.3.0 ([audit L-06](docs/v0.4.0-audit.md#known-limitations)). The cost follows the launch of Git processes on Windows, not processor time ([v0.5.1 audit F-11](docs/v0.5.1-audit.md#summary-of-findings)).
 - A bare repository cannot be a project. SHA-256 repositories, cone-mode sparse checkouts, `extensions.worktreeConfig`, partial clones and Git LFS are qualified; Git filters other than LFS, non-cone sparse checkouts and repositories in WSL opened from Windows are not tested ([Git configurations](docs/git-integration.md#git-configurations)).
 - An agent's own state is known only through an adapter you turned on, and only as reliably as the agent reports it: Claude Code is qualified, Codex and OpenCode are experimental, Gemini CLI has none. Without one it is *unknown*, and *no output* only means the terminal printed nothing, not that the agent is stuck or waiting ([details](docs/agent-integrations.md)).
-- Deleting a session removes its rows, but SQLite can keep their bytes in unused space of the database file, its log and its backups until the space is reused; delete the data folder to remove everything ([security](docs/security.md#hardening-v051)).
+- Deleting a session removes its rows, but SQLite can keep their bytes in unused space of the database file and in its backups until the space is reused. `agent-bridge data compact`, with Agent Bridge stopped, rewrites the database without them, and `agent-bridge data remove-backup` removes a backup ([data management](docs/data-management.md)).
 - Integration tokens limit what a program can do through the API; they do not protect you from programs running under your own account, which can read Agent Bridge's data folder ([integration security](docs/integration-security.md#what-is-not-protected)). The SDKs are release files, not packages on crates.io or npm.
 - Resource figures cover the processes a session started on this computer; a helper that leaves the session's job (Windows), session (Linux) or process group (macOS) is not counted, and memory shared between processes is counted in each ([details](docs/resource-monitoring.md)).
 - Desktop notifications need the browser's permission and an open Agent Bridge page; without one, notifications wait in the notification center.
