@@ -126,16 +126,25 @@ async function open(name: Name) {
   await expect(tab(name)).toHaveAttribute("aria-selected", "true");
 }
 
-/** Starts noting each size the terminal's view takes, to tell a mismatch after a move what the view went through. */
+/** Starts noting each size the terminal's view takes, to tell a mismatch after a move what the view went
+ * through. The view may not exist yet: a tab never shown has none. */
 async function noteSizes(name: Name) {
-  await terminalOf(name).evaluate((host) => {
-    const seen = [host.getAttribute("data-size") ?? "none"];
+  await page.evaluate((id) => {
+    const seen: string[] = [];
     (window as unknown as { sizesSeen: string[] }).sizesSeen = seen;
-    new MutationObserver(() => seen.push(host.getAttribute("data-size") ?? "none")).observe(host, {
+    const selector = `[data-testid="terminal"][data-session="${id}"]`;
+    const note = () => {
+      const size = document.querySelector(selector)?.getAttribute("data-size") ?? "none";
+      if (seen.at(-1) !== size) seen.push(size);
+    };
+    note();
+    new MutationObserver(note).observe(document.body, {
+      subtree: true,
+      childList: true,
       attributes: true,
       attributeFilter: ["data-size"],
     });
-  });
+  }, sessions[name]);
 }
 
 async function sizesSeen(): Promise<string> {
