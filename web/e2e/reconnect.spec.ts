@@ -6,7 +6,7 @@ import { type BrowserContext, type Page, expect, test } from "@playwright/test";
 import { api, git, processAlive, signInLink, state } from "./env";
 import { type Sample, caughtUp, followOutput, sample } from "./progress";
 import { browserToken, screenText, waitForScreen } from "./terminal";
-import { consoleReport, errorReport } from "./report";
+import { consoleReport, errorReport, isWebglLostReport } from "./report";
 
 test.describe.configure({ mode: "serial" });
 
@@ -31,6 +31,11 @@ const NETWORK_REPORTS = [
   /The connection to ws:\/\/.* was interrupted/i,
   /can.t establish a connection to the server/i,
 ];
+// WebKit's report of a request to the daemon that a reload cut short. Playwright turns WebKit's script
+// errors in the console into page errors, keeping the console's text as the first line of the stack; the
+// interface's request function catches the failure itself.
+const CUT_REQUEST =
+  /^Fetch API cannot load http:\/\/localhost:\d+\/api\/v1\/\S+ due to access control checks\.$/;
 
 let context: BrowserContext;
 let page: Page;
@@ -91,11 +96,14 @@ async function expectSearch(
 test.beforeAll(async ({ browser, browserName }) => {
   context = await browser.newContext({ viewport: { width: 1400, height: 900 } });
   page = await context.newPage();
-  page.on("pageerror", (error) => pageErrors.push(errorReport(error)));
+  page.on("pageerror", (error) => {
+    if (CUT_REQUEST.test(error.stack?.split("\n")[0] ?? "")) return;
+    pageErrors.push(errorReport(error));
+  });
   page.on("console", (message) => {
     if (message.type() !== "error") return;
     if (NETWORK_REPORTS.some((report) => report.test(message.text()))) return;
-    pageErrors.push(consoleReport(message));
+    if (!isWebglLostReport(message)) pageErrors.push(consoleReport(message));
   });
   await page.goto(signInLink());
   await expect(page.getByTestId("welcome")).toBeVisible();

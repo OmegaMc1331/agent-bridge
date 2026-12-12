@@ -5,7 +5,7 @@ import { type Browser, type BrowserContext, type Page, expect, test } from "@pla
 
 import { api, git, root, signInLink, state } from "./env";
 import { type Observer, browserToken, observe, typeInto } from "./terminal";
-import { consoleReport, errorReport } from "./report";
+import { consoleReport, errorReport, isWebglLostReport } from "./report";
 
 test.describe.configure({ mode: "serial" });
 
@@ -44,7 +44,7 @@ function watch(target: Page): Page {
   target.on("console", (message) => {
     if (message.type() !== "error") return;
     if (NETWORK_REPORTS.some((report) => report.test(message.text()))) return;
-    pageErrors.push(consoleReport(message));
+    if (!isWebglLostReport(message)) pageErrors.push(consoleReport(message));
   });
   return target;
 }

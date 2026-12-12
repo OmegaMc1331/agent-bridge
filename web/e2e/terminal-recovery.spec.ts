@@ -6,7 +6,7 @@ import { type BrowserContext, type Page, type WebSocketRoute, expect, test } fro
 
 import { api, cli, git, processAlive, signInLink, state } from "./env";
 import { browserToken, waitForScreen } from "./terminal";
-import { consoleReport, errorReport } from "./report";
+import { consoleReport, errorReport, isWebglLostReport } from "./report";
 
 // HARD-01 to HARD-07 in real browsers: the terminal socket goes through a
 // route the test controls, so it can be dropped, refused, or kept from
@@ -116,7 +116,7 @@ test.beforeAll(async ({ browser, browserName }) => {
     if (message.type() !== "error") return;
     if (NETWORK_REPORTS.some((report) => report.test(message.text()))) return;
     if (RELAY_REPORT.test(message.text()) && !message.location().url) return;
-    pageErrors.push(consoleReport(message));
+    if (!isWebglLostReport(message)) pageErrors.push(consoleReport(message));
   });
   await page.routeWebSocket(/\/ws\/v1\/sessions\//, (socket) => {
     const step = next;

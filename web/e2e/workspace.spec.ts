@@ -6,7 +6,7 @@ import { type BrowserContext, type Page, expect, test } from "@playwright/test";
 
 import { cli, signInLink, state } from "./env";
 import { browserToken, screenText, waitForScreen } from "./terminal";
-import { consoleReport, errorReport } from "./report";
+import { consoleReport, errorReport, isWebglLostReport } from "./report";
 
 test.describe.configure({ mode: "serial" });
 
@@ -15,6 +15,7 @@ let page: Page;
 let token: string;
 let sessionId: string;
 const consoleErrors: { test: string; message: string }[] = [];
+let webglLost = false;
 let currentTest = "";
 
 const CRASH_TEST = "a crashed daemon leaves interrupted sessions that are never relaunched";
@@ -43,8 +44,9 @@ test.beforeAll(async ({ browser }) => {
   context = await browser.newContext();
   page = await context.newPage();
   page.on("console", (message) => {
-    if (message.type() === "error")
-      consoleErrors.push({ test: currentTest, message: consoleReport(message) });
+    if (message.type() !== "error") return;
+    if (isWebglLostReport(message)) webglLost = true;
+    else consoleErrors.push({ test: currentTest, message: consoleReport(message) });
   });
   page.on("pageerror", (error) => consoleErrors.push({ test: currentTest, message: errorReport(error) }));
 });
@@ -150,6 +152,8 @@ test("a session runs the agent in a real terminal that takes keyboard input", as
   const terminal = page.getByTestId("terminal").first();
   await expect(terminal).toHaveAttribute("data-phase", "live");
   await expect(terminal).toHaveAttribute("data-controller", "true");
+  // A browser that gives the page a WebGL context lost from the start gets terminals drawn without it.
+  if (webglLost) await expect(terminal).toHaveAttribute("data-renderer", "dom");
   sessionId = (await terminal.getAttribute("data-session")) ?? "";
   expect(sessionId).not.toBe("");
   await waitForScreen(token, sessionId, (text) => text.includes("READY"));

@@ -6,7 +6,7 @@ import { type Browser, type BrowserContext, type Page, expect, test } from "@pla
 
 import { api, git, signInLink, state } from "./env";
 import { browserToken, waitForScreen } from "./terminal";
-import { consoleReport, errorReport } from "./report";
+import { consoleReport, errorReport, isWebglLostReport } from "./report";
 
 // These scenarios wait out the daemon's real liveness thresholds (30 s and 120 s), so they run in the
 // qualification workflow rather than with every push. See docs/terminal-protocol.md#liveness.
@@ -115,7 +115,7 @@ async function openWindow(browser: Browser): Promise<Page> {
     if (NETWORK_REPORTS.some((report) => report.test(message.text()))) return;
     // Two windows save the same workspace; the one that saves second is refused and loads the newer copy.
     if (message.text().includes("409") && message.location().url.endsWith("/api/v1/workspace")) return;
-    pageErrors.push(consoleReport(message));
+    if (!isWebglLostReport(message)) pageErrors.push(consoleReport(message));
   });
   await page.goto(signInLink());
   await showSession(page);

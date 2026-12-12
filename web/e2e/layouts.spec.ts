@@ -5,7 +5,7 @@ import { type BrowserContext, type Page, expect, test } from "@playwright/test";
 
 import { api, git, processAlive, signInLink, state } from "./env";
 import { browserToken } from "./terminal";
-import { consoleReport, errorReport } from "./report";
+import { consoleReport, errorReport, isWebglLostReport } from "./report";
 
 test.describe.configure({ mode: "serial" });
 
@@ -44,7 +44,7 @@ test.beforeAll(async ({ browser, browserName }) => {
   page = await context.newPage();
   page.on("pageerror", (error) => pageErrors.push(errorReport(error)));
   page.on("console", (message) => {
-    if (message.type() === "error") pageErrors.push(consoleReport(message));
+    if (message.type() === "error" && !isWebglLostReport(message)) pageErrors.push(consoleReport(message));
   });
   await page.goto(signInLink());
   await expect(page.getByTestId("welcome")).toBeVisible();

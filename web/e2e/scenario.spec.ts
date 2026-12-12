@@ -7,7 +7,7 @@ import { type BrowserContext, type Page, expect, test } from "@playwright/test";
 
 import { api, git, processAlive, root, signInLink, state } from "./env";
 import { browserToken, screenText, typeInto, waitForOutput, waitForScreen } from "./terminal";
-import { consoleReport, errorReport } from "./report";
+import { consoleReport, errorReport, isWebglLostReport } from "./report";
 
 test.describe.configure({ mode: "serial" });
 
@@ -61,7 +61,7 @@ function watch(target: Page): Page {
   target.on("console", (message) => {
     if (message.type() !== "error") return;
     if (NETWORK_REPORTS.some((report) => report.test(message.text()))) return;
-    pageErrors.push(consoleReport(message));
+    if (!isWebglLostReport(message)) pageErrors.push(consoleReport(message));
   });
   return target;
 }

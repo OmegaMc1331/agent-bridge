@@ -14,3 +14,13 @@ export function errorReport(error: Error): string {
     .find((line) => line !== "" && line !== error.message && !line.startsWith(`${error.name}:`));
   return frame ? `${error.name}: ${error.message} (${frame})` : `${error.name}: ${error.message}`;
 }
+
+/**
+ * WebKit writes "WebGL: context lost." to the console itself when it hands the page a WebGL context that is
+ * lost from the start, as it does on the hosted macOS runners, whose graphics processor it cannot use. The
+ * interface makes one context to find out whether WebGL works and then draws terminals without it, which
+ * `workspace.spec.ts` checks; a context lost later would come with xterm.js's own reports.
+ */
+export function isWebglLostReport(message: ConsoleMessage): boolean {
+  return message.text() === "WebGL: context lost.";
+}

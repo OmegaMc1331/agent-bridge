@@ -50,11 +50,22 @@ function key(name: "Tab" | "Shift+Tab"): string {
 // Presses Tab until the element has the focus, as someone using the keyboard
 // would; fails if it is not in the tab order within the limit.
 async function tabTo(target: Locator, limit = 80) {
+  const visited: string[] = [];
   for (let presses = 0; presses <= limit; presses++) {
     if (await target.evaluate((element) => element === document.activeElement)) return;
+    visited.push(
+      await page.evaluate(() => {
+        const element = document.activeElement;
+        if (!element) return "nothing";
+        const name = element.getAttribute("aria-label") ?? element.textContent?.trim().slice(0, 30) ?? "";
+        const where = element.closest("dialog")?.querySelector("h2")?.textContent ?? "page";
+        return `${element.tagName.toLowerCase()} "${name}" in ${where}`;
+      }),
+    );
     if (presses < limit) await page.keyboard.press(key("Tab"));
   }
-  throw new Error(`Tab never reached ${target.toString()}`);
+  const path = [...new Set(visited)].join(" > ");
+  throw new Error(`Tab never reached ${target.toString()}; the focus went through ${path}`);
 }
 
 async function integrationApi(secret: string, path: string): Promise<number> {
