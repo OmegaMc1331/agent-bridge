@@ -352,8 +352,10 @@ test("RC-05 a page whose process is suspended is disconnected and attaches again
   const counted = await settledTransport(2);
   await expectOnScreen(suspended, answering);
 
-  const startedAt = Date.now();
+  // On Windows the suspension goes through PowerShell, which takes a few seconds to start: the page
+  // stops speaking when the last process is stopped, not when the test asks for it.
   for (const pid of candidates) suspendProcess(pid, true);
+  const suspendedAt = Date.now();
   try {
     await expect(terminalOf(answering)).toHaveAttribute("data-controller", "true", {
       timeout: UNRESPONSIVE_AFTER + 15_000,
@@ -365,7 +367,7 @@ test("RC-05 a page whose process is suspended is disconnected and attaches again
       })
       .toBe(counted.unresponsive_detaches + 1);
     const silentFrom = lastSent(suspended);
-    expect(silentFrom).toBeLessThanOrEqual(startedAt + REPORT_SLACK);
+    expect(silentFrom).toBeLessThanOrEqual(suspendedAt + REPORT_SLACK);
     expect(Date.now() - silentFrom).toBeGreaterThanOrEqual(DETACH_AFTER - REPORT_SLACK);
   } finally {
     for (const pid of candidates) suspendProcess(pid, false);
