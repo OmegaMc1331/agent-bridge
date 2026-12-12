@@ -536,7 +536,7 @@ pub const BUILT_IN: &[BuiltIn] = &[
         programs: &["claude"],
         description: "Reports turns, input requests and approval requests of Claude Code through its hooks.",
         stability: Stability::Stable,
-        tested_versions: "2.1.337, 2.1.339",
+        tested_versions: "2.1.337, 2.1.339, 2.1.340",
         tested_platforms: "Windows 11",
         mechanism: "Sessions launched by Agent Bridge get --settings with a file of hooks that Agent Bridge writes in its own data folder. Claude Code adds these hooks to yours for that session only; your settings files are not changed.",
         capabilities: CLAUDE_CAPABILITIES,
