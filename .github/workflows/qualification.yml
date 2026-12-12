@@ -36,6 +36,12 @@ on:
       stub_runs:
         description: SIGINT trials per shell for the installer test stub
         default: "200"
+      release:
+        description: A published release (tag) whose binary is tested instead of a build of the checked-out code
+        default: ""
+      baseline:
+        description: The published release the performance jobs compare with
+        default: v0.5.1
       jobs:
         description: Jobs to run, all or a comma-separated list of activity, scenarios, git, restoration, stub, performance, integrations, sdk-matrix, endurance, liveness and extended-endurance
         default: all
@@ -177,6 +183,16 @@ jobs:
           path: web/dist
       - name: Build
         run: cargo build --release --locked -p agent-bridge -p bridge-fixture
+      - name: The published binary under test
+        if: ${{ inputs.release != '' }}
+        env:
+          RELEASE: ${{ inputs.release }}
+        run: |
+          set -euo pipefail
+          binary=$(bash scripts/use-published-binary.sh "$RELEASE" "$RUNNER_TEMP/published" 2> published-binary.txt)
+          cat published-binary.txt
+          echo "AGENT_BRIDGE_BIN=$binary" >> "$GITHUB_ENV"
+          echo "AFTER_BIN=$binary" >> "$GITHUB_ENV"
       - name: Install the terminal emulator used to check screens
         working-directory: web
         run: npm ci
@@ -264,6 +280,16 @@ jobs:
       - name: Build
         if: ${{ !cancelled() }}
         run: cargo build --release --locked -p agent-bridge -p bridge-fixture
+      - name: The published binary under test
+        if: ${{ inputs.release != '' }}
+        env:
+          RELEASE: ${{ inputs.release }}
+        run: |
+          set -euo pipefail
+          binary=$(bash scripts/use-published-binary.sh "$RELEASE" "$RUNNER_TEMP/published" 2> published-binary.txt)
+          cat published-binary.txt
+          echo "AGENT_BRIDGE_BIN=$binary" >> "$GITHUB_ENV"
+          echo "AFTER_BIN=$binary" >> "$GITHUB_ENV"
       - name: Paths, links, letter case and a large repository
         if: ${{ !cancelled() }}
         run: node scripts/git-qualification.mjs --files 50000 --commits 10000 --out "git-qualification-${{ matrix.os }}.json"
@@ -324,6 +350,16 @@ jobs:
           path: web/dist
       - name: Build
         run: cargo build -p agent-bridge -p bridge-fixture --locked
+      - name: The published binary under test
+        if: ${{ inputs.release != '' }}
+        env:
+          RELEASE: ${{ inputs.release }}
+        run: |
+          set -euo pipefail
+          binary=$(bash scripts/use-published-binary.sh "$RELEASE" "$RUNNER_TEMP/published" 2> published-binary.txt)
+          cat published-binary.txt
+          echo "AGENT_BRIDGE_BIN=$binary" >> "$GITHUB_ENV"
+          echo "AFTER_BIN=$binary" >> "$GITHUB_ENV"
       - name: Install dependencies
         working-directory: web
         run: |
@@ -435,7 +471,7 @@ jobs:
         shell: bash
     env:
       PAIRS: ${{ inputs.measurement_pairs || '5' }}
-      BASELINE: v0.5.1
+      BASELINE: ${{ inputs.baseline || 'v0.5.1' }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -467,6 +503,16 @@ jobs:
           echo "FIXTURE_BIN=$PWD/target/release/bridge-fixture$suffix" >> "$GITHUB_ENV"
           echo "EXE_SUFFIX=$suffix" >> "$GITHUB_ENV"
           "$PWD/baseline/agent-bridge-$BASELINE-$target/agent-bridge$suffix" --version
+      - name: The published binary under test
+        if: ${{ inputs.release != '' }}
+        env:
+          RELEASE: ${{ inputs.release }}
+        run: |
+          set -euo pipefail
+          binary=$(bash scripts/use-published-binary.sh "$RELEASE" "$RUNNER_TEMP/published" 2> published-binary.txt)
+          cat published-binary.txt
+          echo "AGENT_BRIDGE_BIN=$binary" >> "$GITHUB_ENV"
+          echo "AFTER_BIN=$binary" >> "$GITHUB_ENV"
       - name: Interleaved measurements
         run: |
           set -euo pipefail
@@ -595,7 +641,7 @@ jobs:
         shell: bash
     env:
       PAIRS: ${{ inputs.measurement_pairs || '5' }}
-      BASELINE: v0.5.1
+      BASELINE: ${{ inputs.baseline || 'v0.5.1' }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -624,6 +670,16 @@ jobs:
           if [ "${{ runner.os }}" = "Windows" ]; then suffix=".exe"; fi
           echo "BEFORE_BIN=$PWD/baseline/agent-bridge-$BASELINE-$target/agent-bridge$suffix" >> "$GITHUB_ENV"
           echo "AFTER_BIN=$PWD/target/release/agent-bridge$suffix" >> "$GITHUB_ENV"
+      - name: The published binary under test
+        if: ${{ inputs.release != '' }}
+        env:
+          RELEASE: ${{ inputs.release }}
+        run: |
+          set -euo pipefail
+          binary=$(bash scripts/use-published-binary.sh "$RELEASE" "$RUNNER_TEMP/published" 2> published-binary.txt)
+          cat published-binary.txt
+          echo "AGENT_BRIDGE_BIN=$binary" >> "$GITHUB_ENV"
+          echo "AFTER_BIN=$binary" >> "$GITHUB_ENV"
       - name: Integration API and internal reads, interleaved
         run: |
           set -euo pipefail
@@ -644,7 +700,7 @@ jobs:
           retention-days: 30
 
   sdk-matrix:
-    name: Published SDKs against both releases (${{ matrix.os }})
+    name: Published SDKs against the releases (${{ matrix.os }})
     if: ${{ !inputs.jobs || inputs.jobs == 'all' || contains(format(',{0},', inputs.jobs), ',sdk-matrix,') }}
     needs: web
     strategy:
@@ -658,6 +714,7 @@ jobs:
         shell: bash
     env:
       BASELINE: v0.5.1
+      RELEASE: ${{ inputs.release }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -688,12 +745,19 @@ jobs:
           if [ "${{ runner.os }}" = "Windows" ]; then suffix=".exe"; fi
           echo "BEFORE_BIN=$PWD/baseline/agent-bridge-$BASELINE-$target/agent-bridge$suffix" >> "$GITHUB_ENV"
           echo "AFTER_BIN=$PWD/target/debug/agent-bridge$suffix" >> "$GITHUB_ENV"
-      - name: Download the SDK packages of v0.5.0 and v0.5.1
+      - name: The published binaries of v1.0.0-rc.1 and of the release under test
+        run: |
+          set -euo pipefail
+          echo "RC1_BIN=$(bash scripts/use-published-binary.sh v1.0.0-rc.1 "$RUNNER_TEMP/rc1")" >> "$GITHUB_ENV"
+          if [ -n "$RELEASE" ]; then
+            echo "AFTER_BIN=$(bash scripts/use-published-binary.sh "$RELEASE" "$RUNNER_TEMP/published")" >> "$GITHUB_ENV"
+          fi
+      - name: Download the SDK packages of v0.5.0, v0.5.1, v1.0.0-rc.1 and the release under test
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          for tag in v0.5.0 v0.5.1; do
+          for tag in v0.5.0 v0.5.1 v1.0.0-rc.1 $RELEASE; do
             version="${tag#v}"
             gh release download "$tag" --repo "$GITHUB_REPOSITORY" --dir "sdk-$version" \
               --pattern SHA256SUMS --pattern "agent-bridge-sdk-$version.crate" --pattern "agent-bridge-sdk-$version.tgz"
@@ -712,6 +776,7 @@ jobs:
             rm "sdk-$version/SHA256SUMS"
           done
       - name: Package the candidate's SDKs
+        if: ${{ inputs.release == '' }}
         run: |
           set -euo pipefail
           version="$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)"
@@ -724,8 +789,10 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p measurements
-          node scripts/sdk-matrix.mjs --daemon "$AFTER_BIN" --daemon "$BEFORE_BIN" \
-            --sdk sdk-0.5.0 --sdk sdk-0.5.1 --sdk sdk-candidate > "measurements/sdk-matrix-${{ matrix.os }}.json"
+          candidate=sdk-candidate
+          if [ -n "$RELEASE" ]; then candidate="sdk-${RELEASE#v}"; fi
+          node scripts/sdk-matrix.mjs --daemon "$AFTER_BIN" --daemon "$RC1_BIN" --daemon "$BEFORE_BIN" \
+            --sdk sdk-0.5.0 --sdk sdk-0.5.1 --sdk sdk-1.0.0-rc.1 --sdk "$candidate" > "measurements/sdk-matrix-${{ matrix.os }}.json"
           cat "measurements/sdk-matrix-${{ matrix.os }}.json"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: ${{ !cancelled() }}
@@ -769,6 +836,16 @@ jobs:
           path: web/dist
       - name: Build
         run: cargo build --release --locked -p agent-bridge -p bridge-fixture
+      - name: The published binary under test
+        if: ${{ inputs.release != '' }}
+        env:
+          RELEASE: ${{ inputs.release }}
+        run: |
+          set -euo pipefail
+          binary=$(bash scripts/use-published-binary.sh "$RELEASE" "$RUNNER_TEMP/published" 2> published-binary.txt)
+          cat published-binary.txt
+          echo "AGENT_BRIDGE_BIN=$binary" >> "$GITHUB_ENV"
+          echo "AFTER_BIN=$binary" >> "$GITHUB_ENV"
       - name: One continuous run
         run: |
           set -euo pipefail
@@ -827,6 +904,16 @@ jobs:
           path: web/dist
       - name: Build
         run: cargo build -p agent-bridge -p bridge-fixture --locked
+      - name: The published binary under test
+        if: ${{ inputs.release != '' }}
+        env:
+          RELEASE: ${{ inputs.release }}
+        run: |
+          set -euo pipefail
+          binary=$(bash scripts/use-published-binary.sh "$RELEASE" "$RUNNER_TEMP/published" 2> published-binary.txt)
+          cat published-binary.txt
+          echo "AGENT_BRIDGE_BIN=$binary" >> "$GITHUB_ENV"
+          echo "AFTER_BIN=$binary" >> "$GITHUB_ENV"
       - name: Install dependencies
         working-directory: web
         run: |
@@ -945,6 +1032,16 @@ jobs:
       - name: Build
         if: steps.wanted.outputs.run == 'true'
         run: cargo build --release --locked -p agent-bridge -p bridge-fixture
+      - name: The published binary under test
+        if: ${{ inputs.release != '' && steps.wanted.outputs.run == 'true' }}
+        env:
+          RELEASE: ${{ inputs.release }}
+        run: |
+          set -euo pipefail
+          binary=$(bash scripts/use-published-binary.sh "$RELEASE" "$RUNNER_TEMP/published" 2> published-binary.txt)
+          cat published-binary.txt
+          echo "AGENT_BRIDGE_BIN=$binary" >> "$GITHUB_ENV"
+          echo "AFTER_BIN=$binary" >> "$GITHUB_ENV"
       - name: RC-35 recovery after interrupted token management
         if: steps.wanted.outputs.run == 'true'
         run: |
