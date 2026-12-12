@@ -56,6 +56,15 @@ let project: Project;
 const sessions = {} as Record<Name, Session>;
 const pageErrors: string[] = [];
 
+/** The bytes the keys program says it read, in order, whatever reads they arrived in. */
+function bytesReceived(screen: string): string {
+  return screen
+    .split("\n")
+    .filter((line) => line.startsWith("IN "))
+    .map((line) => line.slice(3).trim())
+    .join(" ");
+}
+
 function watch(target: Page): Page {
   target.on("pageerror", (error) => pageErrors.push(errorReport(error)));
   target.on("console", (message) => {
@@ -464,9 +473,8 @@ test("steps 1-23: tabs, groups, unread output, search, export, preferences, save
     await page.keyboard.press("Control+C");
     await page.keyboard.press("Control+R");
     await page.keyboard.press("Alt+B");
-    await waitForScreen(token, keys.id, (text) =>
-      ["IN 03", "IN 12", "IN 1b 62"].every((line) => text.includes(line)),
-    );
+    // The program prints the bytes of each read; keys typed quickly can arrive in one read.
+    await waitForScreen(token, keys.id, (text) => bytesReceived(text) === "03 12 1b 62");
 
     await page.keyboard.press("ControlOrMeta+Shift+P");
     const palette = page.getByTestId("command-palette");
@@ -480,9 +488,8 @@ test("steps 1-23: tabs, groups, unread output, search, export, preferences, save
 
     await view.click();
     await page.keyboard.press("x");
-    const screen = await waitForScreen(token, keys.id, (text) => text.includes("IN 78"));
-    const received = screen.split("\n").filter((line) => line.startsWith("IN "));
-    expect(received).toEqual(["IN 03", "IN 12", "IN 1b 62", "IN 78"]);
+    const screen = await waitForScreen(token, keys.id, (text) => bytesReceived(text).endsWith(" 78"));
+    expect(bytesReceived(screen)).toBe("03 12 1b 62 78");
     expect((await api<Session>(token, "GET", `/api/v1/sessions/${keys.id}`)).status).toBe("running");
     await expectProcessesUnchanged();
   });
