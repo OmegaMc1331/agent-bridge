@@ -4,6 +4,50 @@ All notable changes to Agent Bridge are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [1.0.0-rc.1] - 2026-12-12
+
+The first release candidate of 1.0.0, published as a pre-release: installers keep installing v0.5.1 unless you name the candidate. It adds no feature beyond what stabilizing the existing ones needed. The integration API stays at version 1.1, the adapter protocol at 1.0 and the database at schema 5, so v0.5.1 opens the candidate's data as it is. What was tested, and how, is in the [qualification](docs/v1.0.0-rc.1-qualification.md); what was found, in the [audit](docs/v1.0.0-rc.1-audit.md).
+
+### Security
+
+- **Integration API**: a token limited to some projects, a worktree or a session reads only those sessions. It used to read every session and then keep its own, so the time it took grew with activity it cannot see (RC-F08). The differences that remain are measured in the audit.
+- **Release workflow**: every action is pinned to a commit, checkouts keep no credentials, and Dependabot proposes action updates (RC-F07).
+
+### Added
+
+- **Terminal liveness**: a page speaks at least every 10 seconds. One that has said nothing for 30 seconds is unresponsive and gives control to a window that is on screen; after 120 seconds it is disconnected (close code `4001`) and its place freed. A page that answers again does not take control back by itself. A frozen page no longer keeps control for as long as its connection stays open (L-09). See [terminal protocol](docs/terminal-protocol.md#liveness).
+- **`agent-bridge data info`, `data compact` and `data remove-backup`**: see where the data is and what it holds (it only reads), rewrite the database so that deleted text leaves the file, and remove one migration backup by name. Compacting runs only while Agent Bridge is stopped; compacting and removing a backup ask for confirmation. See [data management](docs/data-management.md).
+- **Settings → Integrations** says, for each adapter, its status, the versions and systems it was tested with, which events were seen from the real agent and which are only declared, and its limitations (RC-F13, L-06).
+
+### Fixed
+
+- **Terminals in a browser without a usable graphics processor**: when the browser hands the page a WebGL context that is lost from the start, as WebKit does in a virtual machine, terminals are drawn without WebGL at once. They used to try WebGL, log shader errors and wait three seconds for the context to come back before falling back.
+- **Keyboard focus after creating a token**: the dialog that shows the new token now puts the focus on it. The focus used to be left on the page behind, where Tab in Safari and WebKit never brought it back into the dialog.
+- **Database connections**: the daemon keeps its database connections open for as long as it runs. It replaced each one after thirty minutes of use or ten idle, and opening the new one waits for the other connections: on a disk slowed for a few seconds, as by an antivirus scan, that wait outlasted the five seconds allowed and requests failed with an internal error. Seen once, three failed reads in the two-hour S-14 run on Windows of the candidate's qualification; present since the first release.
+- **OpenCode**: OpenCode's `session.idle` follows a finished turn and an interrupted one alike, so it no longer counts as a completed turn; the state returns to unknown (RC-F03, L-03).
+
+### Changed
+
+- Version 1.0.0-rc.1 for the product and both SDKs. A version with a pre-release part is published as a GitHub pre-release and never becomes the latest release; the public installers install it only with `--version v1.0.0-rc.1` (`-Version` in PowerShell), and go back to v0.5.1 with `--allow-downgrade` ([installation](docs/installation.md#pre-releases)).
+- Claude Code 2.1.340 was qualified with the adapter, as were 2.1.337 and 2.1.339.
+- serde 1.0.230: 1.0.229 was yanked for a resolver problem, not a security one.
+- The public contracts and what may change are written down ([public contracts](docs/public-contracts.md), [compatibility policy](docs/compatibility-policy.md)); tests check the SDKs of v0.5.0, v0.5.1 and the candidate against v0.5.1 and the candidate, the command line against v0.5.1's, and databases written by v0.5.0 and v0.5.1.
+- The Runtime qualification workflow compares performance with v0.5.1, runs the liveness scenarios and the end-to-end suite in Chromium, Firefox, Edge on Windows and WebKit on macOS, and S-15, extended endurance.
+
+### Known limitations
+
+- This is a release candidate: a contract can still change before 1.0.0 if the candidate shows a problem with it, and the change will be named here.
+- Only Claude Code ran real turns for this candidate, on Windows only; the Claude Code adapter is untested with a real agent on Linux and macOS.
+- Codex CLI and OpenCode adapters stay experimental: no real Codex turn has been reported, and no OpenCode turn ran for this candidate. OpenCode 1.19.4 gives plugins no event at exit, and the 62 MB of packages it installs in the adapter's folder stay after the adapter is turned off.
+- A page whose script is busy for 20 to 30 seconds may lose control to another window on screen, depending on when its last heartbeat went out; busy for longer, it loses control, and after 120 seconds of silence it is disconnected. Slowed six or twenty times by DevTools on the hosted Windows runner, Chromium and Edge pages went up to 38 seconds without sending anything and gave control to the other window; none was disconnected, and each took control back with **Take control** ([audit](docs/v1.0.0-rc.1-audit.md), N-04).
+- Each attached terminal view is checked every second for silence: with 20 idle views the daemon used up to half a percent of one core more than v0.5.1, and keystroke echo at the 99th percentile was a tenth of a millisecond slower on Linux x64 ([audit](docs/v1.0.0-rc.1-audit.md#summary-of-findings), N-15).
+- On Windows, terminal output slows while Git is read without pause: about three times on the hosted runner (2.7 to 3.7 times in the qualification, as with v0.5.1), against 1.3 to 1.7 times on Linux and macOS. Typing is not slowed ([platform support](docs/platform-support.md#windows)).
+- On Linux, under sustained load, the daemon's memory rises for two to three hours before it levels off, at about 170 MiB in the qualification's heaviest scenario: glibc keeps memory freed by the daemon's threads. Starting Agent Bridge with `MALLOC_ARENA_MAX=2` held it at about 120 MiB, at the cost of more processor time ([platform support](docs/platform-support.md#linux)).
+- WebKit was tested as Playwright's build on macOS, not Safari itself, and only on the hosted runners: there a moved tmux view sometimes showed an earlier screen, for a cause not found, and WebKit at times ran out of memory for WebGL ([platform support](docs/platform-support.md#browsers)).
+- A token limited to some projects still takes about 4% longer to read its notifications after many notifications elsewhere; the index that would avoid it waits for the next schema change ([audit](docs/v1.0.0-rc.1-audit.md#rc-f08-response-times)).
+- The continuous 24-hour endurance run was not completed: two attempts on a development machine were stopped for lack of memory, with no result. S-15 passed for four hours on Windows, Linux x64 and macOS Apple silicon and for two hours on Linux ARM64 and macOS Intel; the 24-hour run remains to be done before 1.0.0 ([qualification](docs/v1.0.0-rc.1-qualification.md#s-15)).
+- The limitations of v0.5.1 not changed here remain ([audit](docs/v1.0.0-rc.1-audit.md#limitations-of-v051)).
+
 ## [0.5.1] - 2026-12-08
 
 Integration and security hardening. A corrective release: event streams follow their token at every step, tokens limited to some resources learn nothing of the rest, profile export no longer guesses what is secret, and a terminal view never waits for ever on a connection. Findings and their evidence are in the [v0.5.1 audit](docs/v0.5.1-audit.md), the tests in the [qualification](docs/v0.5.1-qualification.md).
@@ -306,7 +350,8 @@ First release.
 - Documentation: architecture, agent profiles, session lifecycle, terminal protocol and REST API, security, platform support, testing and performance.
 - Test suites: Rust unit and integration tests, web unit tests, Playwright end-to-end tests in Chromium and Firefox, terminal fidelity checks against recordings of real programs, a real-agent check and performance measurements.
 
-[Unreleased]: https://github.com/OmegaMc1331/agent-bridge/compare/v0.5.1...HEAD
+[Unreleased]: https://github.com/OmegaMc1331/agent-bridge/compare/v1.0.0-rc.1...HEAD
+[1.0.0-rc.1]: https://github.com/OmegaMc1331/agent-bridge/releases/tag/v1.0.0-rc.1
 [0.5.1]: https://github.com/OmegaMc1331/agent-bridge/releases/tag/v0.5.1
 [0.5.0]: https://github.com/OmegaMc1331/agent-bridge/releases/tag/v0.5.0
 [0.4.0]: https://github.com/OmegaMc1331/agent-bridge/releases/tag/v0.4.0
