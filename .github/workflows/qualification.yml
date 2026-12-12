@@ -251,6 +251,14 @@ jobs:
         run: |
           cargo test --locked -p bridge-daemon --test daemon integrations
           cargo test --locked -p bridge-daemon --lib integrations
+      # The Antigravity profile, with the fixture standing in for `agy`, and the
+      # built-in profiles an upgrade adds: CI runs these on three targets.
+      - name: AGY scenarios against the daemon, built-in profiles in storage
+        if: ${{ !cancelled() }}
+        run: |
+          cargo test --locked -p bridge-daemon --test daemon antigravity
+          cargo test --locked -p bridge-storage --test storage -- agy builtin rc38
+          cargo test --locked -p bridge-core --lib -- presets launch
       - name: Build
         if: ${{ !cancelled() }}
         run: cargo build --release --locked -p agent-bridge -p bridge-fixture
