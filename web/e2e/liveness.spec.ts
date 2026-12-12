@@ -6,6 +6,7 @@ import { type Browser, type BrowserContext, type Page, expect, test } from "@pla
 
 import { api, git, signInLink, state } from "./env";
 import { browserToken, waitForScreen } from "./terminal";
+import { consoleReport, errorReport } from "./report";
 
 // These scenarios wait out the daemon's real liveness thresholds (30 s and 120 s), so they run in the
 // qualification workflow rather than with every push. See docs/terminal-protocol.md#liveness.
@@ -15,18 +16,20 @@ test.use({
   // A headless browser shows every page, minimized or not, so the background tab scenario needs a window.
   headless: HEADED ? false : undefined,
   // Playwright turns off the throttling of background tabs by default; the background tab scenario needs
-  // the browser to behave as it does for people.
+  // the browser to behave as it does for people. A window covered by another stays on screen for the page,
+  // as Playwright sets it: the scenarios with two windows need both of them shown.
   launchOptions: {
-    ignoreDefaultArgs: [
-      "--disable-background-timer-throttling",
-      "--disable-backgrounding-occluded-windows",
-      "--disable-renderer-backgrounding",
-    ],
+    ignoreDefaultArgs: ["--disable-background-timer-throttling", "--disable-renderer-backgrounding"],
   },
 });
 
 const UNRESPONSIVE_AFTER = 30_000;
 const DETACH_AFTER = 120_000;
+const HEARTBEAT = 10_000;
+// A page silent since just after a heartbeat stays responsive for this long, whatever it was doing.
+const LONGEST_SAFE_STALL = UNRESPONSIVE_AFTER - HEARTBEAT;
+// How late the test may learn that a page sent a frame.
+const REPORT_SLACK = 1500;
 const HIDDEN_FOR = Number(process.env.LIVENESS_HIDDEN_MS ?? 7 * 60_000);
 const NETWORK_REPORTS = [
   /WebSocket connection to .* failed/i,
@@ -51,6 +54,25 @@ let projectId = "";
 let session: Session;
 const contexts: BrowserContext[] = [];
 const pageErrors: string[] = [];
+// When each page sent something on a terminal socket, as the test saw it.
+const framesSent = new Map<Page, number[]>();
+
+function sentBy(page: Page): number[] {
+  return framesSent.get(page) ?? [];
+}
+
+/** When the page last sent anything up to `at`. */
+function lastSent(page: Page, at = Date.now()): number {
+  const before = sentBy(page).filter((sent) => sent <= at);
+  expect(before.length, "the page sent frames on its terminal socket").toBeGreaterThan(0);
+  return Math.max(...before);
+}
+
+/** The longest time between two frames sent by the page from `from` to `to`. */
+function longestSilence(page: Page, from: number, to: number): number {
+  const times = [lastSent(page, from), ...sentBy(page).filter((sent) => sent > from && sent <= to), to];
+  return Math.max(...times.slice(1).map((time, index) => time - (times[index] ?? time)));
+}
 
 function terminalOf(target: Page) {
   return target.locator(`[data-testid="terminal"][data-session="${session.id}"]`);
@@ -82,13 +104,18 @@ async function openWindow(browser: Browser): Promise<Page> {
   const context = await browser.newContext({ viewport: { width: 1200, height: 800 } });
   contexts.push(context);
   const page = await context.newPage();
-  page.on("pageerror", (error) => pageErrors.push(error.message));
+  const sent: number[] = [];
+  framesSent.set(page, sent);
+  page.on("websocket", (socket) => {
+    if (socket.url().includes("/ws/v1/sessions/")) socket.on("framesent", () => sent.push(Date.now()));
+  });
+  page.on("pageerror", (error) => pageErrors.push(errorReport(error)));
   page.on("console", (message) => {
     if (message.type() !== "error") return;
     if (NETWORK_REPORTS.some((report) => report.test(message.text()))) return;
     // Two windows save the same workspace; the one that saves second is refused and loads the newer copy.
     if (message.text().includes("409") && message.location().url.endsWith("/api/v1/workspace")) return;
-    pageErrors.push(message.text());
+    pageErrors.push(consoleReport(message));
   });
   await page.goto(signInLink());
   await showSession(page);
@@ -102,6 +129,16 @@ async function showSession(page: Page) {
     .filter({ hasText: "liveness echo" })
     .click();
   await expect(terminalOf(page)).toHaveAttribute("data-phase", "live");
+}
+
+/** The scenarios with two windows need both on screen: a window that the system hides gives control
+ * away, as the protocol intends. */
+async function expectOnScreen(...pages: Page[]) {
+  for (const page of pages) {
+    await expect
+      .poll(() => page.evaluate(() => document.visibilityState), { message: "the window is on screen" })
+      .toBe("visible");
+  }
 }
 
 async function closeWindow(page: Page) {
@@ -216,14 +253,19 @@ test("RC-05 a page whose script is stuck hands control over and is disconnected"
   const answering = await openWindow(browser);
   await expect(terminalOf(answering)).toHaveAttribute("data-controller", "false");
   const before = await settledTransport(2);
+  await expectOnScreen(frozen, answering);
 
   const startedAt = Date.now();
   const stuck = block(frozen, DETACH_AFTER + 20_000);
   await expect(terminalOf(answering)).toHaveAttribute("data-controller", "true", {
     timeout: UNRESPONSIVE_AFTER + 15_000,
   });
-  const handedOver = Date.now() - startedAt;
-  expect(handedOver).toBeGreaterThanOrEqual(UNRESPONSIVE_AFTER - 3000);
+  // The daemon counts the silence from the page's last message, which may be a heartbeat sent up to
+  // ten seconds before its script stopped.
+  const silentFrom = lastSent(frozen);
+  const handedOver = Date.now() - silentFrom;
+  expect(handedOver).toBeGreaterThanOrEqual(UNRESPONSIVE_AFTER - REPORT_SLACK);
+  expect(handedOver).toBeLessThanOrEqual(UNRESPONSIVE_AFTER + 10_000);
   await typeLine(answering, "typed in the window that answers");
   await waitForScreen(token, session.id, (text) => text.includes("LINE typed in the window that answers"));
 
@@ -233,8 +275,8 @@ test("RC-05 a page whose script is stuck hands control over and is disconnected"
       intervals: [1000],
     })
     .toBe(before.unresponsive_detaches + 1);
-  const detached = Date.now() - startedAt;
-  expect(detached).toBeGreaterThanOrEqual(DETACH_AFTER - 3000);
+  const detached = Date.now() - silentFrom;
+  expect(detached).toBeGreaterThanOrEqual(DETACH_AFTER - REPORT_SLACK);
   expect((await transport()).clients).toBe(1);
   await stuck;
 
@@ -252,7 +294,7 @@ test("RC-05 a page whose script is stuck hands control over and is disconnected"
   expect(screen).not.toContain("typed in the page that came back");
   test.info().annotations.push({
     type: "timing",
-    description: `control moved after ${handedOver} ms; disconnected after ${detached} ms`,
+    description: `after the page's last message (${String(startedAt - silentFrom)} ms before its script stopped), control moved after ${String(handedOver)} ms and it was disconnected after ${String(detached)} ms`,
   });
   await closeWindow(frozen);
 });
@@ -281,9 +323,8 @@ test("RC-05 a page whose process is suspended is disconnected and attaches again
   await suspended.getByRole("button", { name: "Take control" }).click();
   await expect(terminalOf(suspended)).toHaveAttribute("data-controller", "true");
   await expect(terminalOf(answering)).toHaveAttribute("data-controller", "false");
-  const sent: number[] = [];
-  suspended.on("websocket", (socket) => socket.on("framesent", () => sent.push(Date.now())));
   const counted = await settledTransport(2);
+  await expectOnScreen(suspended, answering);
 
   const startedAt = Date.now();
   for (const pid of candidates) suspendProcess(pid, true);
@@ -297,8 +338,9 @@ test("RC-05 a page whose process is suspended is disconnected and attaches again
         intervals: [1000],
       })
       .toBe(counted.unresponsive_detaches + 1);
-    expect(Date.now() - startedAt).toBeGreaterThanOrEqual(DETACH_AFTER - 3000);
-    expect(sent.filter((at) => at > startedAt + 1000)).toEqual([]);
+    const silentFrom = lastSent(suspended);
+    expect(silentFrom).toBeLessThanOrEqual(startedAt + REPORT_SLACK);
+    expect(Date.now() - silentFrom).toBeGreaterThanOrEqual(DETACH_AFTER - REPORT_SLACK);
   } finally {
     for (const pid of candidates) suspendProcess(pid, false);
   }
@@ -318,18 +360,28 @@ test("RC-06 a page that is busy or slowed down for a while keeps control", async
   await expect(terminalOf(controller)).toHaveAttribute("data-controller", "true");
   const viewer = await openWindow(browser);
   const before = await settledTransport(2);
-  const busy = await watchTransport(block(controller, 20_000));
+  await expectOnScreen(controller, viewer);
+  // Busy for as long as the protocol always tolerates, wherever the page was between two heartbeats.
+  const busy = await watchTransport(block(controller, LONGEST_SAFE_STALL - 2000));
   expect(Math.max(...busy.samples.map((sample) => sample.unresponsive_clients))).toBe(0);
   await expect(terminalOf(controller)).toHaveAttribute("data-controller", "true");
   await expect(terminalOf(viewer)).toHaveAttribute("data-controller", "false");
 
   if (browserName === "chromium") {
+    await expectOnScreen(controller, viewer);
     const devtools = await controller.context().newCDPSession(controller);
     await devtools.send("Emulation.setCPUThrottlingRate", { rate: 20 });
+    const from = Date.now();
     const slowed = await watchTransport(new Promise((resolve) => setTimeout(resolve, 70_000)));
     await devtools.send("Emulation.setCPUThrottlingRate", { rate: 1 });
-    expect(Math.max(...slowed.samples.map((sample) => sample.unresponsive_clients))).toBe(0);
-    await expect(terminalOf(controller)).toHaveAttribute("data-controller", "true");
+    const silence = longestSilence(controller, from, Date.now());
+    test.info().annotations.push({
+      type: "slowed",
+      description: `CPU slowed 20 times for 70 s: the page's longest silence was ${String(silence)} ms`,
+    });
+    const said = `the page's longest silence was ${String(silence)} ms`;
+    expect(Math.max(...slowed.samples.map((sample) => sample.unresponsive_clients)), said).toBe(0);
+    await expect(terminalOf(controller), said).toHaveAttribute("data-controller", "true");
   }
   const after = await transport();
   expect(after.unresponsive_detaches).toBe(before.unresponsive_detaches);
@@ -340,7 +392,7 @@ test("RC-06 a page that is busy or slowed down for a while keeps control", async
 });
 
 test("RC-06 a tab left in the background stays attached", async ({ browser, browserName }) => {
-  test.skip(browserName !== "chromium", "windows are minimized through Chromium's DevTools protocol");
+  test.skip(browserName !== "chromium", "another tab is brought to the front through Chromium's tab strip");
   test.skip(!HEADED, "a headless browser never hides a page; set LIVENESS_HEADED=1");
   test.setTimeout(HIDDEN_FOR + 4 * 60_000);
   const shown = await openWindow(browser);
@@ -352,15 +404,20 @@ test("RC-06 a tab left in the background stays attached", async ({ browser, brow
     (window as unknown as { livenessTicks: number[] }).livenessTicks = ticks;
     setInterval(() => ticks.push(Date.now()), 10_000);
   });
-  const devtools = await shown.context().newCDPSession(shown);
-  const { windowId } = (await devtools.send("Browser.getWindowForTarget")) as { windowId: number };
-  await devtools.send("Browser.setWindowBounds", { windowId, bounds: { windowState: "minimized" } });
-  await expect.poll(() => shown.evaluate(() => document.visibilityState)).toBe("hidden");
+  // Another tab of the same window comes to the front, as when a person switches tabs.
+  const front = await shown.context().newPage();
+  await front.bringToFront();
+  await expect
+    .poll(() => shown.evaluate(() => document.visibilityState), {
+      message: "the terminal's tab is in the background",
+    })
+    .toBe("hidden");
 
   const hidden = await watchTransport(new Promise((resolve) => setTimeout(resolve, HIDDEN_FOR)));
   expect(hidden.samples.every((sample) => sample.clients === 1)).toBe(true);
-  await devtools.send("Browser.setWindowBounds", { windowId, bounds: { windowState: "normal" } });
+  await shown.bringToFront();
   await expect.poll(() => shown.evaluate(() => document.visibilityState)).toBe("visible");
+  await front.close();
   const gaps = await shown.evaluate(() => {
     const ticks = (window as unknown as { livenessTicks: number[] }).livenessTicks;
     return ticks.slice(1).map((tick, index) => tick - (ticks[index] ?? tick));
@@ -386,6 +443,7 @@ test("RC-07 another window takes control explicitly while the controller is stuc
   await expect(terminalOf(stuckPage)).toHaveAttribute("data-controller", "true");
   const rescuer = await openWindow(browser);
   await settledTransport(2);
+  await expectOnScreen(stuckPage, rescuer);
   const stuck = block(stuckPage, 60_000);
   await new Promise((resolve) => setTimeout(resolve, 5000));
   const asked = Date.now();
@@ -414,6 +472,7 @@ test("RC-08 a page that answers again does not take control back by itself", asy
   const other = await openWindow(browser);
   const before = await settledTransport(2);
   const connected = await connects(returning);
+  await expectOnScreen(returning, other);
   const stuck = block(returning, UNRESPONSIVE_AFTER + 15_000);
   await expect(terminalOf(other)).toHaveAttribute("data-controller", "true", {
     timeout: UNRESPONSIVE_AFTER + 15_000,
