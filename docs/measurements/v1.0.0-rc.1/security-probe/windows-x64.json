@@ -1,0 +1,102 @@
+{
+  "version": "agent-bridge 1.0.0-rc.1",
+  "platform": "win32-x64",
+  "checks": [
+    {
+      "name": "the page carries a strict Content Security Policy",
+      "passed": true,
+      "actual": "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self' ws://127.0.0.1:56427 ws://localhost:56427; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+    },
+    {
+      "name": "the page sends x-content-type-options: nosniff",
+      "passed": true,
+      "actual": "nosniff"
+    },
+    {
+      "name": "the page sends x-frame-options: DENY",
+      "passed": true,
+      "actual": "DENY"
+    },
+    {
+      "name": "the page sends referrer-policy: no-referrer",
+      "passed": true,
+      "actual": "no-referrer"
+    },
+    {
+      "name": "the page sends cross-origin-opener-policy: same-origin",
+      "passed": true,
+      "actual": "same-origin"
+    },
+    {
+      "name": "a request addressed to another host name is refused (DNS rebinding)",
+      "passed": true,
+      "actual": 403
+    },
+    {
+      "name": "a request with no Host is refused",
+      "passed": true,
+      "actual": 403
+    },
+    {
+      "name": "a cross-origin request is refused even with the token",
+      "passed": true,
+      "actual": 403
+    },
+    {
+      "name": "a request from another local port is refused",
+      "passed": true,
+      "actual": 403
+    },
+    {
+      "name": "the interface API needs a token",
+      "passed": true,
+      "actual": 401
+    },
+    {
+      "name": "a wrong token is refused",
+      "passed": true,
+      "actual": 401
+    },
+    {
+      "name": "the token works",
+      "passed": true,
+      "actual": 200
+    },
+    {
+      "name": "the integration API needs a token",
+      "passed": true,
+      "actual": 401
+    },
+    {
+      "name": "the event stream of the integration API needs a token",
+      "passed": true,
+      "actual": 401
+    },
+    {
+      "name": "the event socket refuses a client with no token",
+      "passed": true,
+      "actual": 401
+    },
+    {
+      "name": "a terminal socket refuses a client with no token",
+      "passed": true,
+      "actual": 401
+    },
+    {
+      "name": "a socket from another origin is refused",
+      "passed": true,
+      "actual": 403
+    },
+    {
+      "name": "the health check answers without a token",
+      "passed": true,
+      "actual": 200
+    },
+    {
+      "name": "nothing listens on 192.168.1.x",
+      "passed": true,
+      "actual": "ECONNREFUSED"
+    }
+  ],
+  "passed": true
+}
