@@ -192,6 +192,13 @@ async function integrationData(box, seeded) {
   };
 }
 
+// The Antigravity profile, which 1.0.0-rc.2 adds once to the data of an earlier version.
+async function antigravity(box) {
+  return (await api(box, "GET", "/api/v1/agents")).body
+    .filter((profile) => profile.id === "antigravity")
+    .map((profile) => ({ command: profile.command, args: profile.args }));
+}
+
 async function view(box) {
   const projects = (await api(box, "GET", "/api/v1/projects")).body;
   const profiles = (await api(box, "GET", "/api/v1/agents")).body;
@@ -288,6 +295,11 @@ async function upgradeFrom(t, source) {
   assert.deepEqual(persistent(box), before, "the installer did not touch the data directory");
   await started(box, candidate.version);
   assert.deepEqual(await view(box), seeded, "projects, profiles, sessions, layouts and preferences are kept");
+  assert.deepEqual(
+    await antigravity(box),
+    [{ command: "agy", args: [] }],
+    "the Antigravity profile was added once",
+  );
   await linkedToWorktrees(box, seeded);
   if (integrations) {
     assert.deepEqual(
@@ -359,6 +371,11 @@ test(
       // Same schema: the release before reads the data as it left it.
       await started(box, previous.version);
       assert.deepEqual(await view(box), seeded, "the release before still reads the data");
+      assert.deepEqual(
+        await antigravity(box),
+        [{ command: "agy", args: [] }],
+        "the release before keeps the Antigravity profile",
+      );
       await stopped(box);
     }
 
