@@ -6,6 +6,7 @@ import { type BrowserContext, type Page, expect, test } from "@playwright/test";
 import { api, git, processAlive, signInLink, state } from "./env";
 import { type Sample, caughtUp, followOutput, sample } from "./progress";
 import { browserToken, screenText, waitForScreen } from "./terminal";
+import { consoleReport, errorReport } from "./report";
 
 test.describe.configure({ mode: "serial" });
 
@@ -90,11 +91,11 @@ async function expectSearch(
 test.beforeAll(async ({ browser, browserName }) => {
   context = await browser.newContext({ viewport: { width: 1400, height: 900 } });
   page = await context.newPage();
-  page.on("pageerror", (error) => pageErrors.push(error.message));
+  page.on("pageerror", (error) => pageErrors.push(errorReport(error)));
   page.on("console", (message) => {
     if (message.type() !== "error") return;
     if (NETWORK_REPORTS.some((report) => report.test(message.text()))) return;
-    pageErrors.push(message.text());
+    pageErrors.push(consoleReport(message));
   });
   await page.goto(signInLink());
   await expect(page.getByTestId("welcome")).toBeVisible();

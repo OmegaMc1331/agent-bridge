@@ -6,6 +6,7 @@ import { type BrowserContext, type Page, expect, test } from "@playwright/test";
 
 import { cli, signInLink, state } from "./env";
 import { browserToken, screenText, waitForScreen } from "./terminal";
+import { consoleReport, errorReport } from "./report";
 
 test.describe.configure({ mode: "serial" });
 
@@ -42,9 +43,10 @@ test.beforeAll(async ({ browser }) => {
   context = await browser.newContext();
   page = await context.newPage();
   page.on("console", (message) => {
-    if (message.type() === "error") consoleErrors.push({ test: currentTest, message: message.text() });
+    if (message.type() === "error")
+      consoleErrors.push({ test: currentTest, message: consoleReport(message) });
   });
-  page.on("pageerror", (error) => consoleErrors.push({ test: currentTest, message: error.message }));
+  page.on("pageerror", (error) => consoleErrors.push({ test: currentTest, message: errorReport(error) }));
 });
 
 test.beforeEach(() => {

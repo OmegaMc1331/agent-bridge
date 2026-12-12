@@ -5,6 +5,7 @@ import { type Browser, type BrowserContext, type Page, expect, test } from "@pla
 
 import { api, git, root, signInLink, state } from "./env";
 import { type Observer, browserToken, observe, typeInto } from "./terminal";
+import { consoleReport, errorReport } from "./report";
 
 test.describe.configure({ mode: "serial" });
 
@@ -39,11 +40,11 @@ const observers = {} as Record<Name, Observer>;
 const pageErrors: string[] = [];
 
 function watch(target: Page): Page {
-  target.on("pageerror", (error) => pageErrors.push(error.message));
+  target.on("pageerror", (error) => pageErrors.push(errorReport(error)));
   target.on("console", (message) => {
     if (message.type() !== "error") return;
     if (NETWORK_REPORTS.some((report) => report.test(message.text()))) return;
-    pageErrors.push(message.text());
+    pageErrors.push(consoleReport(message));
   });
   return target;
 }
@@ -174,6 +175,24 @@ test.beforeAll(async ({ playwright, browserName }) => {
         },
   );
   context = await browser.newContext({ viewport: { width: 1400, height: 900 } });
+  if (browserName === "webkit") {
+    // WebKit has no switch to turn WebGL off: without a context, the terminals draw with the DOM.
+    await context.addInitScript(() => {
+      const getContext = HTMLCanvasElement.prototype.getContext;
+      HTMLCanvasElement.prototype.getContext = function (
+        this: HTMLCanvasElement,
+        kind: string,
+        ...rest: unknown[]
+      ) {
+        if (kind === "webgl" || kind === "webgl2") return null;
+        return (getContext as (this: HTMLCanvasElement, ...args: unknown[]) => RenderingContext | null).call(
+          this,
+          kind,
+          ...rest,
+        );
+      } as typeof getContext;
+    });
+  }
   page = watch(await context.newPage());
   await page.goto(signInLink());
   await expect(page.getByTestId("welcome")).toBeVisible();

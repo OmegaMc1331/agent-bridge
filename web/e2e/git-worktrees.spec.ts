@@ -7,6 +7,7 @@ import { type BrowserContext, type Locator, type Page, expect, test } from "@pla
 
 import { api, git, processAlive, signInLink, state } from "./env";
 import { browserToken, screenText, waitForScreen } from "./terminal";
+import { errorReport } from "./report";
 
 test.describe.configure({ mode: "serial" });
 
@@ -80,7 +81,7 @@ const sessions = {} as Record<Name, Session>;
 const pageErrors: string[] = [];
 
 function watch(target: Page): Page {
-  target.on("pageerror", (error) => pageErrors.push(error.message));
+  target.on("pageerror", (error) => pageErrors.push(errorReport(error)));
   return target;
 }
 

@@ -5,6 +5,7 @@ import { type BrowserContext, type Page, expect, test } from "@playwright/test";
 
 import { api, git, processAlive, signInLink, state } from "./env";
 import { browserToken, screenText, typeInto, waitForScreen } from "./terminal";
+import { consoleReport, errorReport } from "./report";
 
 test.describe.configure({ mode: "serial" });
 
@@ -53,9 +54,9 @@ function repository(name: string): string {
 
 function watch(target: Page): Page {
   target.on("console", (message) => {
-    if (message.type() === "error") pageErrors.push(message.text());
+    if (message.type() === "error") pageErrors.push(consoleReport(message));
   });
-  target.on("pageerror", (error) => pageErrors.push(error.message));
+  target.on("pageerror", (error) => pageErrors.push(errorReport(error)));
   return target;
 }
 

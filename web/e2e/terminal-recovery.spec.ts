@@ -6,6 +6,7 @@ import { type BrowserContext, type Page, type WebSocketRoute, expect, test } fro
 
 import { api, cli, git, processAlive, signInLink, state } from "./env";
 import { browserToken, waitForScreen } from "./terminal";
+import { consoleReport, errorReport } from "./report";
 
 // HARD-01 to HARD-07 in real browsers: the terminal socket goes through a
 // route the test controls, so it can be dropped, refused, or kept from
@@ -110,12 +111,12 @@ function dropCurrent() {
 test.beforeAll(async ({ browser, browserName }) => {
   context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
   page = await context.newPage();
-  page.on("pageerror", (error) => pageErrors.push(error.message));
+  page.on("pageerror", (error) => pageErrors.push(errorReport(error)));
   page.on("console", (message) => {
     if (message.type() !== "error") return;
     if (NETWORK_REPORTS.some((report) => report.test(message.text()))) return;
     if (RELAY_REPORT.test(message.text()) && !message.location().url) return;
-    pageErrors.push(message.text());
+    pageErrors.push(consoleReport(message));
   });
   await page.routeWebSocket(/\/ws\/v1\/sessions\//, (socket) => {
     const step = next;

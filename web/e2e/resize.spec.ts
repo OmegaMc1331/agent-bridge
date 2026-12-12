@@ -5,6 +5,7 @@ import { type BrowserContext, type Page, expect, test } from "@playwright/test";
 
 import { api, git, signInLink, state } from "./env";
 import { browserToken } from "./terminal";
+import { consoleReport, errorReport } from "./report";
 
 test.describe.configure({ mode: "serial" });
 
@@ -50,9 +51,9 @@ async function settle() {
 test.beforeAll(async ({ browser, browserName }) => {
   context = await browser.newContext({ viewport: { width: 1400, height: 900 } });
   page = await context.newPage();
-  page.on("pageerror", (error) => pageErrors.push(error.message));
+  page.on("pageerror", (error) => pageErrors.push(errorReport(error)));
   page.on("console", (message) => {
-    if (message.type() === "error") pageErrors.push(message.text());
+    if (message.type() === "error") pageErrors.push(consoleReport(message));
   });
   page.on("websocket", (socket) => {
     const session = /\/ws\/v1\/sessions\/([0-9a-f-]+)/.exec(socket.url())?.[1];

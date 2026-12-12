@@ -7,6 +7,7 @@ import { type BrowserContext, type Page, expect, test } from "@playwright/test";
 
 import { api, git, processAlive, root, signInLink, state } from "./env";
 import { browserToken, screenText, typeInto, waitForOutput, waitForScreen } from "./terminal";
+import { consoleReport, errorReport } from "./report";
 
 test.describe.configure({ mode: "serial" });
 
@@ -56,11 +57,11 @@ const sessions = {} as Record<Name, Session>;
 const pageErrors: string[] = [];
 
 function watch(target: Page): Page {
-  target.on("pageerror", (error) => pageErrors.push(error.message));
+  target.on("pageerror", (error) => pageErrors.push(errorReport(error)));
   target.on("console", (message) => {
     if (message.type() !== "error") return;
     if (NETWORK_REPORTS.some((report) => report.test(message.text()))) return;
-    pageErrors.push(message.text());
+    pageErrors.push(consoleReport(message));
   });
   return target;
 }

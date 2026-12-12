@@ -5,6 +5,7 @@ import { type BrowserContext, type Page, expect, test } from "@playwright/test";
 
 import { api, git, processAlive, signInLink, state } from "./env";
 import { browserToken } from "./terminal";
+import { consoleReport, errorReport } from "./report";
 
 test.describe.configure({ mode: "serial" });
 
@@ -41,9 +42,9 @@ function sessionItem(name: string) {
 test.beforeAll(async ({ browser, browserName }) => {
   context = await browser.newContext();
   page = await context.newPage();
-  page.on("pageerror", (error) => pageErrors.push(error.message));
+  page.on("pageerror", (error) => pageErrors.push(errorReport(error)));
   page.on("console", (message) => {
-    if (message.type() === "error") pageErrors.push(message.text());
+    if (message.type() === "error") pageErrors.push(consoleReport(message));
   });
   await page.goto(signInLink());
   await expect(page.getByTestId("welcome")).toBeVisible();

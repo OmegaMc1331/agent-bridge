@@ -6,6 +6,7 @@ import { type BrowserContext, type Locator, type Page, expect, test } from "@pla
 
 import { api, git, root, signInLink, state } from "./env";
 import { browserToken } from "./terminal";
+import { errorReport } from "./report";
 
 test.describe.configure({ mode: "serial" });
 
@@ -39,12 +40,19 @@ async function openSettings(section: string) {
   return settings;
 }
 
+// Safari, and WebKit on macOS, move Tab only between text fields unless the person
+// asks for every control, which Option+Tab does without changing a setting.
+function key(name: "Tab" | "Shift+Tab"): string {
+  const webkit = page.context().browser()?.browserType().name() === "webkit";
+  return webkit && process.platform === "darwin" ? `Alt+${name}` : name;
+}
+
 // Presses Tab until the element has the focus, as someone using the keyboard
 // would; fails if it is not in the tab order within the limit.
 async function tabTo(target: Locator, limit = 80) {
   for (let presses = 0; presses <= limit; presses++) {
     if (await target.evaluate((element) => element === document.activeElement)) return;
-    if (presses < limit) await page.keyboard.press("Tab");
+    if (presses < limit) await page.keyboard.press(key("Tab"));
   }
   throw new Error(`Tab never reached ${target.toString()}`);
 }
@@ -59,7 +67,7 @@ async function integrationApi(secret: string, path: string): Promise<number> {
 test.beforeAll(async ({ browser, browserName }) => {
   context = await browser.newContext({ viewport: { width: 1440, height: 900 }, acceptDownloads: true });
   page = await context.newPage();
-  page.on("pageerror", (error) => pageErrors.push(error.message));
+  page.on("pageerror", (error) => pageErrors.push(errorReport(error)));
   await page.goto(signInLink());
   await expect(page.getByRole("complementary", { name: "Projects" })).toBeVisible();
   token = await browserToken(page);
@@ -316,8 +324,8 @@ test("integrations, tokens, reported agent state and portable profiles from the 
     await expect(importing).toBeVisible();
     // Nothing to fill in yet: it opens on its title, and Tab stays inside it.
     await expect(importing.getByRole("heading", { name: "Import an agent profile" })).toBeFocused();
-    for (const key of ["Shift+Tab", "Tab", "Tab", "Tab", "Tab", "Tab"]) {
-      await page.keyboard.press(key);
+    for (const name of ["Shift+Tab", "Tab", "Tab", "Tab", "Tab", "Tab"] as const) {
+      await page.keyboard.press(key(name));
       expect(await importing.evaluate((dialog) => dialog.contains(document.activeElement))).toBe(true);
     }
     await page.keyboard.press("Escape");
