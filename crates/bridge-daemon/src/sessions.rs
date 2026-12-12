@@ -189,7 +189,7 @@ impl Sessions {
         };
         let outcome = if cwd.is_dir() {
             launch::spawn_spec(&session.launch_configuration, &cwd, session.id, size)
-                .map_err(|error| error.to_string())
+                .map_err(|error| launch::describe_error(&session.launch_configuration, &error))
                 .map(|mut spec| {
                     if let Some(binding) = &binding {
                         binding.apply(&mut spec);

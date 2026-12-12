@@ -143,7 +143,7 @@ impl Availability {
                 },
                 path: None,
                 kind: None,
-                message: Some(error.to_string()),
+                message: Some(launch::describe_error(config, &error)),
             },
         }
     }

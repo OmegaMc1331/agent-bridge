@@ -27,6 +27,7 @@ export function NewSessionDialog({
   const worktreesSupported = useApp((state) => state.status?.git.worktrees ?? false);
   const projects = useApp((state) => state.projects);
   const profiles = useApp((state) => state.profiles);
+  const presets = useApp((state) => state.presets);
   const sortedProjects = useMemo(
     () => [...projects].sort((a, b) => a.name.localeCompare(b.name)),
     [projects],
@@ -45,6 +46,9 @@ export function NewSessionDialog({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const chosen = profiles.find((candidate) => candidate.id === profile);
+  const preset = presets.find(
+    (candidate) => candidate.id === chosen?.id && candidate.command === chosen.command,
+  );
   const chosenProject = projects.find((candidate) => candidate.id === project);
   const list = useWorktreeList(worktreesSupported && project ? project : null);
   const worktrees = list.data?.worktrees ?? [];
@@ -248,8 +252,25 @@ export function NewSessionDialog({
           </Callout>
         ) : chosen && chosen.availability.status !== "available" ? (
           <Callout tone="warn" title={`${chosen.name} cannot be started`}>
-            {chosen.availability.message ?? `${chosen.command} was not found.`} Install it, make sure it is on
-            your PATH, then restart Agent Bridge — or{" "}
+            {preset && chosen.availability.status === "not_found" ? (
+              <>
+                <Code>{preset.command}</Code> was not found in PATH.{" "}
+                <a
+                  href={preset.homepage}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="text-accent underline-offset-2 hover:underline"
+                >
+                  Install {preset.name}
+                </a>
+                , make sure it is on your PATH, then restart Agent Bridge — or{" "}
+              </>
+            ) : (
+              <>
+                {chosen.availability.message ?? `${chosen.command} was not found.`} Install it, make sure it
+                is on your PATH, then restart Agent Bridge — or{" "}
+              </>
+            )}
             <button
               type="button"
               className="text-accent underline-offset-2 hover:underline"

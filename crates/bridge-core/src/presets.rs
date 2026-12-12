@@ -37,7 +37,20 @@ pub const PRESETS: &[Preset] = &[
         command: "gemini",
         homepage: "https://github.com/google-gemini/gemini-cli",
     },
+    Preset {
+        id: "antigravity",
+        name: "Antigravity",
+        command: "agy",
+        homepage: "https://antigravity.google/product/antigravity-cli",
+    },
 ];
+
+/// The built-in profile a profile still is: same id, same program.
+pub fn preset_of(profile_id: &str, command: &str) -> Option<&'static Preset> {
+    PRESETS
+        .iter()
+        .find(|preset| preset.id == profile_id && preset.command == command)
+}
 
 pub fn builtin_profiles(now: i64) -> Vec<AgentProfile> {
     PRESETS
@@ -69,6 +82,41 @@ mod tests {
             assert!(validate::command(&profile.command).is_ok());
             assert!(profile.args.is_empty());
             assert!(profile.env.is_empty());
+            assert_eq!(profile.adapter, None);
         }
+    }
+
+    #[test]
+    fn antigravity_starts_its_interactive_cli_as_a_fifth_preset() {
+        let ids: Vec<_> = PRESETS.iter().map(|preset| preset.id).collect();
+        assert_eq!(
+            ids,
+            [
+                "codex",
+                "claude-code",
+                "opencode",
+                "gemini-cli",
+                "antigravity"
+            ]
+        );
+        let added: Vec<_> = PRESETS[4..]
+            .iter()
+            .map(|preset| (preset.id, preset.name, preset.command, preset.homepage))
+            .collect();
+        assert_eq!(
+            added,
+            [(
+                "antigravity",
+                "Antigravity",
+                "agy",
+                "https://antigravity.google/product/antigravity-cli"
+            )]
+        );
+        assert_eq!(
+            preset_of("antigravity", "agy").map(|p| p.name),
+            Some("Antigravity")
+        );
+        assert_eq!(preset_of("antigravity", "C:\\tools\\agy.exe"), None);
+        assert_eq!(preset_of("my-agy", "agy"), None);
     }
 }

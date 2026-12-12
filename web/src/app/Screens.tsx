@@ -104,7 +104,7 @@ export function StoppedOverlay() {
 export function Welcome({ gitAvailable }: { gitAvailable: boolean }) {
   const steps = [
     ["Add a project", "Import a Git repository from this computer, or clone one."],
-    ["Start an agent", "Codex, Claude Code, OpenCode, Gemini CLI or any terminal program."],
+    ["Start an agent", "Codex, Claude Code, OpenCode, Gemini CLI, Antigravity or any terminal program."],
     [
       "Work side by side",
       "Run several agents at once in split or quad layouts. They keep running in the background.",

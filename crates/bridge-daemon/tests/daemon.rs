@@ -553,7 +553,16 @@ fn projects_profiles_and_directory_browsing() {
         .iter()
         .map(|profile| profile["id"].as_str().unwrap())
         .collect();
-    assert_eq!(ids, ["codex", "claude-code", "opencode", "gemini-cli"]);
+    assert_eq!(
+        ids,
+        [
+            "codex",
+            "claude-code",
+            "opencode",
+            "gemini-cli",
+            "antigravity"
+        ]
+    );
     for profile in profiles.as_array().unwrap() {
         assert_eq!(profile["args"], json!([]));
     }

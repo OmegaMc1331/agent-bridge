@@ -4,6 +4,7 @@ use std::path::Path;
 use bridge_pty::{ResolveError, ResolvedProgram, SpawnSpec, resolve_program};
 
 use crate::model::{LaunchConfiguration, SessionId};
+use crate::presets::preset_of;
 use crate::terminal::TerminalSize;
 
 pub const TERMINAL_PROGRAM: &str = "AgentBridge";
@@ -41,6 +42,21 @@ pub fn resolve(config: &LaunchConfiguration, cwd: &Path) -> Result<ResolvedProgr
         .map(|(_, value)| OsString::from(value))
         .or_else(|| std::env::var_os("PATH"));
     resolve_program(&config.command, cwd, search_path.as_deref())
+}
+
+/// Why the configuration cannot start; for a built-in profile whose program is not installed,
+/// where to get it.
+pub fn describe_error(config: &LaunchConfiguration, error: &ResolveError) -> String {
+    let preset = config
+        .profile_id
+        .as_deref()
+        .and_then(|id| preset_of(id, &config.command));
+    match (error, preset) {
+        (ResolveError::NotFound(_), Some(preset)) => {
+            format!("{error}; install {} from {}", preset.name, preset.homepage)
+        }
+        _ => error.to_string(),
+    }
 }
 
 pub fn spawn_spec(
@@ -171,5 +187,25 @@ mod tests {
             resolve(&config, dir.path()),
             Err(ResolveError::NotFound(_))
         ));
+    }
+
+    #[test]
+    fn a_missing_built_in_agent_says_where_to_get_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut agy = config("agy", &[("PATH", dir.path().to_str().unwrap())]);
+        agy.profile_id = Some("antigravity".into());
+        let error = resolve(&agy, dir.path()).unwrap_err();
+        assert_eq!(
+            describe_error(&agy, &error),
+            "`agy` was not found in PATH; install Antigravity from https://antigravity.google/product/antigravity-cli"
+        );
+
+        agy.profile_id = Some("my-agent".into());
+        assert_eq!(describe_error(&agy, &error), "`agy` was not found in PATH");
+
+        let mut moved = config(dir.path().join("agy").to_str().unwrap(), &[]);
+        moved.profile_id = Some("antigravity".into());
+        let error = resolve(&moved, dir.path()).unwrap_err();
+        assert_eq!(describe_error(&moved, &error), error.to_string());
     }
 }
