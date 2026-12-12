@@ -114,6 +114,18 @@ export function Dialog({
     };
   }, [opener]);
 
+  // A dialog whose content is replaced, as a form by its result, takes the focus back when the element that
+  // had it went with the old content: otherwise it is left on the page behind, where Safari's Tab never
+  // brings it back into the dialog.
+  const firstTitle = useRef(title);
+  useEffect(() => {
+    const dialog = ref.current;
+    if (!dialog || title === firstTitle.current) return;
+    firstTitle.current = title;
+    const now = document.activeElement;
+    if (!now || now === document.body) initialFocus(dialog, null, destructiveRef.current)?.focus();
+  }, [title]);
+
   // Tab and Shift+Tab go round the dialog instead of leaving for the browser.
   const keepFocus = (event: KeyboardEvent<HTMLDialogElement>) => {
     // A dialog opened from this one is rendered outside it, but its keys

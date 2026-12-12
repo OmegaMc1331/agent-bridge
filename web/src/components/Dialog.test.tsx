@@ -70,6 +70,26 @@ describe("a dialog opened from the keyboard", () => {
     expect(screen.getByRole("heading", { name: "Copy your token now" })).toHaveFocus();
   });
 
+  it("takes the focus back when its content is replaced, as a form by its result", async () => {
+    function Steps() {
+      const [done, setDone] = useState(false);
+      return done ? (
+        <Dialog title="Copy your token now" onClose={() => undefined} footer={<Button>Done</Button>}>
+          <input readOnly aria-label="Token" value="abt_secret" />
+        </Dialog>
+      ) : (
+        <Dialog title="Create a token" onClose={() => undefined}>
+          <button type="button" onClick={() => setDone(true)}>
+            Create
+          </button>
+        </Dialog>
+      );
+    }
+    render(<Steps />);
+    await userEvent.click(screen.getByRole("button", { name: "Create" }));
+    expect(screen.getByRole("textbox", { name: "Token" })).toHaveFocus();
+  });
+
   it("keeps a field chosen by the dialog itself, and skips hidden inputs", () => {
     render(
       <Dialog title="Import" onClose={() => undefined}>
