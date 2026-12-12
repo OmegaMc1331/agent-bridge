@@ -19,7 +19,7 @@ import { basename, dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { parseArgs } from "node:util";
 
-import { alive, createHarness, distribution, machine, mib, now, processSampleAsync, round, sleep } from "./harness.mjs";
+import { LatencyHistogram, alive, createHarness, machine, mib, now, processSampleAsync, round, sleep } from "./harness.mjs";
 import { TokenLedger } from "./token-ledger.mjs";
 
 const { values: options } = parseArgs({
@@ -74,6 +74,7 @@ const READ_SCOPES = [
   "notifications:read",
 ];
 
+if (options.progress) mkdirSync(dirname(options.progress), { recursive: true });
 const harness = createHarness("agent-bridge-endurance-");
 const { fixture, home, cli, daemonInfo, api, browserToken, gitRepository, cleanup } = harness;
 
@@ -85,7 +86,7 @@ const results = {
   restarts: [],
   errors: [],
   counts: {},
-  latency: { echo: [], revocation: [], expiry: [], frozenRelease: [], viewerAttach: [] },
+  latency: Object.fromEntries(["echo", "revocation", "expiry", "frozenRelease", "viewerAttach"].map((name) => [name, new LatencyHistogram()])),
   harnessStalls: { longestMs: 0, overOneSecond: [] },
   overBound: [],
   tolerated: [],
@@ -385,7 +386,7 @@ class Typist {
         this.text = (this.text + decoder.decode(frame.subarray(offset), { stream: true })).slice(-8192);
         for (const [tick, sent] of this.pending) {
           if (this.text.includes(`LINE ${tick}\r`) || this.text.includes(`LINE ${tick}\n`)) {
-            results.latency.echo.push(now() - sent);
+            results.latency.echo.record(now() - sent);
             this.pending.delete(tick);
           }
         }
@@ -476,7 +477,7 @@ class Viewer {
         if (attached || typeof event.data !== "string") return;
         if (JSON.parse(event.data).type !== "attached") return;
         attached = true;
-        results.latency.viewerAttach.push(now() - opened);
+        results.latency.viewerAttach.record(now() - opened);
         count(`${this.kind}_viewer_attached`);
         if (this.kind !== "frozen") {
           heartbeat = setInterval(() => socket.readyState === WebSocket.OPEN && socket.send('{"type":"ping"}'), 10_000);
@@ -491,7 +492,7 @@ class Viewer {
         if (!attached && !cut) failure(`${this.kind} viewer`, `closed before attaching (${event.code})`);
         if (this.kind === "frozen" && attached && !cut) {
           if (event.code === 4001) {
-            results.latency.frozenRelease.push(now() - opened);
+            results.latency.frozenRelease.record(now() - opened);
             count("frozen_viewers_released");
           } else {
             failure("frozen viewer", `not released: closed with ${event.code} after ${round(now() - opened)} ms`);
@@ -757,7 +758,7 @@ async function main() {
           const told = await waiting;
           if (told?.kind === "token_revoked") {
             const late = told.at - asked;
-            results.latency.revocation.push(late);
+            results.latency.revocation.record(late);
             if (late > REVOCATION_BOUND_MS) overBound("revocation", asked, told.at, REVOCATION_BOUND_MS);
           } else if (restarting || restarts !== generation) count("revocations_cut_by_restart");
           else failure("revocation", `told ${told?.kind ?? "nothing"}`);
@@ -875,7 +876,7 @@ async function main() {
     stream.close();
     if (told?.kind === "token_expired") {
       const late = Date.now() - token.expiresAt;
-      results.latency.expiry.push(late);
+      results.latency.expiry.record(late);
       count("tokens_expired");
       if (late > EXPIRY_BOUND_MS) overBound("expiry", now() - late, now(), EXPIRY_BOUND_MS);
     } else if (!stopping) {
@@ -1049,6 +1050,13 @@ async function main() {
     baselineHandles: baseline.handles,
     idleHandles: idle.handles,
   };
+  const harnessHeap = results.samples.map((s) => s.harness.heapUsed);
+  const harnessRss = results.samples.map((s) => s.harness.rss);
+  results.harnessMemory = {
+    heapUsedMiB: { first: mib(harnessHeap[0]), peak: mib(Math.max(...harnessHeap)), last: mib(harnessHeap.at(-1)) },
+    rssMiB: { first: mib(harnessRss[0]), peak: mib(Math.max(...harnessRss)), last: mib(harnessRss.at(-1)) },
+    systemFreeMiB: { least: mib(Math.min(...results.samples.map((s) => s.systemFreeBytes))) },
+  };
   // Memory is bounded when the growth of each daemon under the load levels
   // off. A leak grows with the work done, as much over the second half of a
   // daemon's life as over the first; caches and terminal histories filling up
@@ -1137,6 +1145,11 @@ async function sample(phase) {
       const busy = busyBetween(now() - SAMPLE_MS, now());
       return busy === null ? null : round(busy * 100);
     })(),
+    // The test process itself and the machine, to tell the daemon's growth from the harness's or
+    // from a machine running short of memory.
+    harness: (({ rss, heapUsed, external, arrayBuffers }) => ({ rss, heapUsed, external, arrayBuffers }))(process.memoryUsage()),
+    systemFreeBytes: os.freemem(),
+    systemTotalBytes: os.totalmem(),
     status,
   };
   results.samples.push({ ...entry, status: undefined });
@@ -1156,9 +1169,9 @@ try {
   }
 }
 
-for (const name of ["echo", "revocation", "expiry", "frozenRelease", "viewerAttach"]) {
-  const values = results.latency[name];
-  results.latency[name] = values.length ? Object.fromEntries(Object.entries(distribution(values)).map(([key, value]) => [key, round(value)])) : null;
+for (const [name, histogram] of Object.entries(results.latency)) {
+  const summary = histogram.summary();
+  results.latency[name] = summary && Object.fromEntries(Object.entries(summary).map(([key, value]) => [key, round(value)]));
 }
 const passed = !results.crashed && results.checks && Object.values(results.checks).every(Boolean);
 results.passed = Boolean(passed);
@@ -1171,7 +1184,7 @@ console.log(`${SCENARIO} ${results.passed ? "PASS" : "FAIL"} minutes=${options.m
 console.log(`checks ${JSON.stringify(results.checks ?? {})}`);
 console.log(`counts ${JSON.stringify(results.counts)}`);
 console.log(`latency ${JSON.stringify(results.latency)}`);
-console.log(`memory ${JSON.stringify(results.memory ?? {})} cpu_seconds=${cpuSeconds}`);
+console.log(`memory ${JSON.stringify(results.memory ?? {})} cpu_seconds=${cpuSeconds} harness ${JSON.stringify(results.harnessMemory ?? {})}`);
 console.log(`held after idle ${JSON.stringify(results.heldAfterIdle ?? {})} tokens_left=${results.tokensLeft} of ${results.fixedTokens} left_over ${JSON.stringify(results.tokensLeftOver ?? [])}`);
 console.log(`tolerated during restarts ${JSON.stringify(results.tolerated)} tokens deleted after the run ${JSON.stringify(results.tokensDeletedAfterTheRun ?? [])}`);
 console.log(`over bound ${JSON.stringify(results.overBound)} tokens never created ${JSON.stringify(results.tokensNeverCreated ?? [])} tokens back ${JSON.stringify(results.tokensBack ?? [])} not deleted ${JSON.stringify(results.tokensNotDeleted ?? [])}`);

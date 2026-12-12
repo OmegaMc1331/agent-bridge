@@ -154,6 +154,43 @@ export function distribution(values) {
   };
 }
 
+// Latencies counted in buckets 1% wide from 10 µs up, so that hours of measurements hold constant
+// memory. A percentile is the upper edge of its bucket, at most 1% above the nearest-rank value that
+// distribution() gives; the count and the maximum are exact.
+export class LatencyHistogram {
+  static FLOOR_MS = 0.01;
+  static GROWTH = 1.01;
+
+  constructor() {
+    this.buckets = new Map();
+    this.count = 0;
+    this.max = -Infinity;
+  }
+
+  record(ms) {
+    const ratio = ms / LatencyHistogram.FLOOR_MS;
+    const bucket = ratio <= 1 ? 0 : Math.ceil(Math.log(ratio) / Math.log(LatencyHistogram.GROWTH));
+    this.buckets.set(bucket, (this.buckets.get(bucket) ?? 0) + 1);
+    this.count += 1;
+    this.max = Math.max(this.max, ms);
+  }
+
+  percentile(p) {
+    const rank = Math.max(1, Math.ceil((p / 100) * this.count));
+    let seen = 0;
+    for (const bucket of [...this.buckets.keys()].sort((a, b) => a - b)) {
+      seen += this.buckets.get(bucket);
+      if (seen >= rank) return Math.min(LatencyHistogram.FLOOR_MS * LatencyHistogram.GROWTH ** bucket, this.max);
+    }
+    return this.max;
+  }
+
+  summary() {
+    if (this.count === 0) return null;
+    return { count: this.count, p50: this.percentile(50), p95: this.percentile(95), p99: this.percentile(99), max: this.max };
+  }
+}
+
 export function machine() {
   let commit = null;
   try {
