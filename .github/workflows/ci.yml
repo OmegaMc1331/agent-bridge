@@ -260,13 +260,17 @@ jobs:
         with:
           name: candidate-${{ matrix.os }}
           path: candidate
-      - name: Download v0.5.0 and v0.4.0 to update from
+      - name: Download v0.5.1 and v0.5.0 to update from
         run: |
           archive="$(cd candidate && ls agent-bridge-v*)"
           archive="${archive%.zip}"
           archive="${archive%.tar.gz}"
-          bash scripts/fetch-release.sh v0.5.0 "${archive#agent-bridge-v*-}" previous
-          bash scripts/fetch-release.sh v0.4.0 "${archive#agent-bridge-v*-}" older
+          # The target follows the version, which may itself hold dashes (1.0.0-rc.1).
+          version="$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)"
+          target="${archive#agent-bridge-v"$version"-}"
+          test "$target" != "$archive"
+          bash scripts/fetch-release.sh v0.5.1 "$target" previous
+          bash scripts/fetch-release.sh v0.5.0 "$target" older
       - name: Install the shells to test with
         if: runner.os != 'Windows'
         run: |
@@ -341,7 +345,8 @@ jobs:
           npx playwright install --with-deps chromium firefox
       - name: Playwright
         working-directory: web
-        run: npm run test:e2e
+        # WebKit is qualified on macOS by the qualification workflow.
+        run: npm run test:e2e -- --project=chromium --project=firefox
       - name: A real shell started and typed into from the interface
         run: node scripts/interface-check.mjs
       - name: A remote repository cloned and used

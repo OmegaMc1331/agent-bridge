@@ -23,7 +23,7 @@ import {
 // The schema of the candidate's database, and of the releases it updates
 // from: a patch release keeps the schema of the release before it.
 const CANDIDATE_SCHEMA = 5;
-const SCHEMAS = { "0.3.0": 3, "0.4.0": 4, "0.5.0": 5 };
+const SCHEMAS = { "0.3.0": 3, "0.4.0": 4, "0.5.0": 5, "0.5.1": 5 };
 
 function schemaOf(release) {
   const schema = SCHEMAS[release.version];
