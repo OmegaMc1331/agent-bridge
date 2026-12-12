@@ -5,7 +5,7 @@
     {
       "name": "the page carries a strict Content Security Policy",
       "passed": true,
-      "actual": "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self' ws://127.0.0.1:56427 ws://localhost:56427; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+      "actual": "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self' ws://127.0.0.1:56564 ws://localhost:56564; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
     },
     {
       "name": "the page sends x-content-type-options: nosniff",
@@ -94,6 +94,11 @@
     },
     {
       "name": "nothing listens on 192.168.1.x",
+      "passed": true,
+      "actual": "ECONNREFUSED"
+    },
+    {
+      "name": "nothing listens on 172.31.48.x",
       "passed": true,
       "actual": "ECONNREFUSED"
     }

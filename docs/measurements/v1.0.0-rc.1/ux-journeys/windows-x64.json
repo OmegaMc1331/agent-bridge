@@ -29,15 +29,15 @@
       "name": "First launch with --no-browser",
       "steps": [
         {
-          "command": "agent-bridge --no-browser --port 52139",
+          "command": "agent-bridge --no-browser --port 49404",
           "code": 0,
-          "stdout": "Agent Bridge 1.0.0-rc.1 started at http://localhost:52139\nOpen this single-use link within 2 minutes to sign in:\n  http://localhost:52139/#launch=<redacted>",
+          "stdout": "Agent Bridge 1.0.0-rc.1 started at http://localhost:49404\nOpen this single-use link within 2 minutes to sign in:\n  http://localhost:49404/#launch=<redacted>",
           "stderr": ""
         },
         {
           "command": "agent-bridge status",
           "code": 0,
-          "stdout": "Agent Bridge 1.0.0-rc.1 is running\n  URL       http://localhost:52139\n  Process   8296\n  Uptime    0s\n  Sessions  0 active, 0 total\n  Git       git version 2.55.0.windows.5\n  Data      <work>\\data\n  Logs      <work>\\data\\logs",
+          "stdout": "Agent Bridge 1.0.0-rc.1 is running\n  URL       http://localhost:49404\n  Process   48492\n  Uptime    0s\n  Sessions  0 active, 0 total\n  Git       git version 2.55.0.windows.5\n  Data      <work>\\data\n  Logs      <work>\\data\\logs",
           "stderr": ""
         }
       ],
@@ -47,10 +47,10 @@
       "name": "Port already in use",
       "steps": [
         {
-          "command": "agent-bridge start --port 52143",
+          "command": "agent-bridge start --port 49668",
           "code": 1,
           "stdout": "",
-          "stderr": "error: port 52143 is already in use by another program. Choose another one, for example `agent-bridge --port 8080`."
+          "stderr": "error: port 49668 is already in use by another program. Choose another one, for example `agent-bridge --port 8080`."
         }
       ],
       "verdict": "refused, names the port, suggests --port, changes nothing"
@@ -155,7 +155,7 @@
       "name": "Integration token revoked",
       "steps": [
         {
-          "revoke": "Revoked token 9ff110243adc292e.",
+          "revoke": "Revoked token c5c994b94ec7a98d.",
           "code": 0
         },
         {
@@ -204,9 +204,9 @@
       "name": "Git not installed",
       "steps": [
         {
-          "command": "agent-bridge start --port 52158",
+          "command": "agent-bridge start --port 49687",
           "code": 0,
-          "stdout": "Agent Bridge 1.0.0-rc.1 started at http://localhost:52158\nRun `agent-bridge open` to open the workspace in your browser.",
+          "stdout": "Agent Bridge 1.0.0-rc.1 started at http://localhost:49687\nRun `agent-bridge open` to open the workspace in your browser.",
           "stderr": ""
         },
         {
