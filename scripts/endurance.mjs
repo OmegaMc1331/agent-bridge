@@ -12,7 +12,7 @@
 // told within the bound, a run is relaunched by itself, an ended run's
 // credential still works, or resources are still held once the load stops.
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, readlinkSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, readlinkSync, statSync, writeFileSync } from "node:fs";
 import net from "node:net";
 import os from "node:os";
 import { basename, dirname, join } from "node:path";
@@ -33,6 +33,9 @@ const { values: options } = parseArgs({
     "sample-seconds": { type: "string", default: "10" },
     "idle-seconds": { type: "string", default: "60" },
     out: { type: "string" },
+    // Each sample is also appended to this file as it is taken, so a long run that is cut short leaves its
+    // measurements behind.
+    progress: { type: "string" },
     scenario: { type: "string", default: "S-14" },
     projects: { type: "string", default: "1" },
     tickers: { type: "string", default: "0" },
@@ -1137,6 +1140,7 @@ async function sample(phase) {
     status,
   };
   results.samples.push({ ...entry, status: undefined });
+  if (options.progress) appendFileSync(options.progress, `${JSON.stringify({ ...entry, status: undefined })}\n`);
   return entry;
 }
 
