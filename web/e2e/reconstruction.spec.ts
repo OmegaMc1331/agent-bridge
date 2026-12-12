@@ -133,18 +133,68 @@ async function noteSizes(name: Name) {
     const seen: string[] = [];
     (window as unknown as { sizesSeen: string[] }).sizesSeen = seen;
     const selector = `[data-testid="terminal"][data-session="${id}"]`;
-    const note = () => {
-      const size = document.querySelector(selector)?.getAttribute("data-size") ?? "none";
+    const add = (size: string) => {
       if (seen.at(-1) !== size) seen.push(size);
     };
-    note();
-    new MutationObserver(note).observe(document.body, {
+    const current = () => document.querySelector(selector)?.getAttribute("data-size") ?? "none";
+    add(current());
+    // A size set and replaced within one task comes as one callback: each record keeps the value it replaced.
+    new MutationObserver((records) => {
+      for (const record of records) {
+        if (
+          record.type === "attributes" &&
+          record.target instanceof Element &&
+          record.target.matches(selector)
+        ) {
+          add(record.oldValue ?? "none");
+        }
+      }
+      add(current());
+    }).observe(document.body, {
       subtree: true,
       childList: true,
       attributes: true,
+      attributeOldValue: true,
       attributeFilter: ["data-size"],
     });
   }, sessions[name]);
+}
+
+/**
+ * What tells a view scrolled back from one that draws the wrong screen: the number of rows the view's
+ * text is moved by against the live terminal's, and where the scroll bar stands.
+ */
+async function shiftAndScroll(name: Name): Promise<string> {
+  const expected = await observers[name].viewport();
+  const actual = (await shown(name)).rows ?? [];
+  let shift = "no shift of up to 5 rows explains it";
+  for (let by = -5; by <= 5; by++) {
+    if (by === 0) continue;
+    const pairs = actual.map((row, index) => [row, expected[index - by]] as const);
+    const overlap = pairs.filter(([, other]) => other !== undefined);
+    if (overlap.length > 0 && overlap.every(([row, other]) => row === other)) {
+      shift = `its rows are the live terminal's moved ${by > 0 ? "down" : "up"} by ${String(Math.abs(by))}`;
+      break;
+    }
+  }
+  const scroll = await terminalOf(name).evaluate((host) => {
+    const viewport = host.querySelector(".xterm-viewport");
+    const slider = host.querySelector(".xterm-scrollable-element .scrollbar.vertical .slider");
+    const bar = slider?.parentElement;
+    const parts = [];
+    if (viewport) {
+      parts.push(
+        `viewport scrollTop ${String(viewport.scrollTop)} of ${String(viewport.scrollHeight - viewport.clientHeight)}`,
+      );
+    }
+    if (slider instanceof HTMLElement && bar instanceof HTMLElement) {
+      parts.push(
+        `slider at ${slider.style.top || "0"} height ${slider.style.height || "?"} in ${String(bar.clientHeight)}px`,
+      );
+    }
+    return parts.join(", ") || "no scroll elements";
+  });
+  return `${shift}; ${scroll}`;
 }
 
 async function sizesSeen(): Promise<string> {
@@ -353,7 +403,8 @@ test("every view rebuilt after reconnecting with several sessions running matche
     .poll(
       async () => {
         const mismatch = await difference("tmux");
-        return mismatch === null ? null : `${mismatch}; the view's sizes: ${await sizesSeen()}`;
+        if (mismatch === null) return null;
+        return `${mismatch}; the view's sizes: ${await sizesSeen()}; ${await shiftAndScroll("tmux")}`;
       },
       { message: "tmux matches a terminal that never reconnected after its move" },
     )
