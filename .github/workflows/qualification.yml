@@ -24,6 +24,15 @@ on:
       extended_minutes:
         description: Minutes of the S-15 run on Windows, Linux x64 and macOS Apple silicon (half on the others)
         default: "240"
+      extended_restarts:
+        description: Daemon restarts during each S-15 run
+        default: "4"
+      extended_targets:
+        description: Systems of the S-15 run, all or a comma-separated list of runner labels
+        default: all
+      diagnostic_env:
+        description: Diagnostics only, never a qualification, a NAME=value set for the S-15 daemon
+        default: ""
       stub_runs:
         description: SIGINT trials per shell for the installer test stub
         default: "200"
@@ -762,36 +771,64 @@ jobs:
     env:
       FULL_MINUTES: ${{ inputs.extended_minutes || '240' }}
       SHARE: ${{ matrix.share || 'full' }}
+      RESTARTS: ${{ inputs.extended_restarts || '4' }}
+      TARGETS: ${{ inputs.extended_targets || 'all' }}
+      DIAGNOSTIC_ENV: ${{ inputs.diagnostic_env }}
+      RUNNER_LABEL: ${{ matrix.os }}
     steps:
+      - name: Whether this system runs
+        id: wanted
+        run: |
+          if [ "$TARGETS" = all ] || [[ ",$TARGETS," == *",$RUNNER_LABEL,"* ]]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        if: steps.wanted.outputs.run == 'true'
         with:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable branch
+        if: steps.wanted.outputs.run == 'true'
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: steps.wanted.outputs.run == 'true'
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        if: steps.wanted.outputs.run == 'true'
         with:
           node-version: 24
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        if: steps.wanted.outputs.run == 'true'
         with:
           name: web-dist
           path: web/dist
       - name: Build
+        if: steps.wanted.outputs.run == 'true'
         run: cargo build --release --locked -p agent-bridge -p bridge-fixture
       - name: RC-35 recovery after interrupted token management
+        if: steps.wanted.outputs.run == 'true'
         run: |
           set -o pipefail
           mkdir -p endurance
-          node --test --test-reporter=spec scripts/token-ledger.test.mjs 2>&1 | tee "endurance/rc35-${{ matrix.os }}.log"
+          node --test --test-reporter=spec scripts/token-ledger.test.mjs 2>&1 | tee "endurance/rc35-$RUNNER_LABEL.log"
       - name: One continuous run
+        if: steps.wanted.outputs.run == 'true'
         run: |
           set -euo pipefail
           minutes="$FULL_MINUTES"
           if [ "$SHARE" = half ]; then minutes=$(( FULL_MINUTES / 2 )); fi
+          name="s15-$RUNNER_LABEL"
+          if [ -n "$DIAGNOSTIC_ENV" ]; then
+            # A diagnostic changes how the daemon runs, so its result is never a qualification.
+            [[ "$DIAGNOSTIC_ENV" =~ ^[A-Z_][A-Z0-9_]*=[A-Za-z0-9_.:-]*$ ]] || { echo "not NAME=value: $DIAGNOSTIC_ENV"; exit 1; }
+            export "${DIAGNOSTIC_ENV?}"
+            name="$name-diagnostic-${DIAGNOSTIC_ENV%%=*}"
+            echo "Diagnostic run with $DIAGNOSTIC_ENV"
+          fi
           node scripts/endurance.mjs --scenario S-15 --minutes "$minutes" --sessions 12 --worktrees 4 --projects 3 \
-            --tickers 6 --viewers 12 --readers 20 --subscriptions 90 --restarts 4 --session-cycle-minutes 7 \
-            --out "endurance/s15-${{ matrix.os }}.json" | tee "endurance/s15-${{ matrix.os }}.log"
+            --tickers 6 --viewers 12 --readers 20 --subscriptions 90 --restarts "$RESTARTS" --session-cycle-minutes 7 \
+            --out "endurance/$name.json" | tee "endurance/$name.log"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.wanted.outputs.run == 'true' }}
         with:
           name: extended-endurance-${{ matrix.os }}
           path: endurance
