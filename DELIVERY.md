@@ -20,7 +20,7 @@ Release: **Agent Bridge v1.0.0-rc.1 — Release Candidate**, a GitHub pre-releas
 | `main` before this version | `aec8fca` (v0.5.1 plus its delivery report) |
 | Work branch | `release-candidate`, from `aec8fca` |
 | v0.5.1's qualified product code | `0563114`; CI 48080960620; Runtime qualification 48082503476, 48092000913, 48126956275, 48139551438 |
-| Starting findings | RC-F01 to RC-F15; the eighteen limitations v0.5.1 shipped with (L-01 to L-18); N-01 to N-16 found on the way (N-16 after publication) ([audit](docs/v1.0.0-rc.1-audit.md)) |
+| Starting findings | RC-F01 to RC-F15; the eighteen limitations v0.5.1 shipped with (L-01 to L-18); N-01 to N-17 found on the way (N-16 and N-17 after publication) ([audit](docs/v1.0.0-rc.1-audit.md)) |
 | Qualified product code | `97777e0` |
 | Release commit | `96005b4` on `main` (fast-forward from `aec8fca`), annotated tag `v1.0.0-rc.1` (object `e9f72b0`); its product code is that of `97777e0`: the commits after it change documentation, measurements, the qualification workflow and the screenshot script only. CI [48984035682](https://github.com/OmegaMc1331/agent-bridge/actions/runs/48984035682) on `96005b4`: 24 of 24 jobs passed |
 | Schema | 5, unchanged: v0.5.1 opens the data the candidate used |
@@ -66,6 +66,7 @@ How each was established: **reproduced**, **confirmed by reading**, **measured**
 | N-14 Suspended-page reference taken too early | Edge on Windows | — (test) | PowerShell start-up | Reference when the process stopped | Fixed in the test |
 | N-15 Idle terminal views cost a little processor time | Measured: 20 views, 0.2 to 0.5% of a core on Intel; echo p99 +0.09 ms on Linux x64 | Low | A liveness check per view every second | — (one timer for all views would need the liveness qualification again) | Documented |
 | N-16 Public installer check failed on Windows after publication | Reproduced locally with a stand-in script | — (test) | `Out-String` wrapped at 120 columns; a switch splatted from a hashtable reached the installer as a stray `True` in Windows PowerShell 5.1 | Test fixed on `main` after publication; checked again on the published release | Fixed in the test |
+| N-17 Lock test failed on Windows in CI on `main` after publication | Confirmed by reading | — (test) | The test told a new daemon by its process id; Windows gave it the killed daemon's id | Told by the daemon's `instance` | Fixed in the test |
 
 ## Runtime reliability
 
@@ -358,7 +359,7 @@ After publication, the public installer checks (`tests/installers/public.sh`, `p
 | Item | Value |
 |---|---|
 | Identity | `OmegaMc1331 <104301205+OmegaMc1331@users.noreply.github.com>`, the identity configured in the repository; it was not changed |
-| New commits | 57 from `aec8fca` to the commit that adds this report: 51 up to the release commit `96005b4`, then 6 after publication ([release](#release)). Every one authored and committed by that identity, none signed, as in earlier versions |
+| New commits | 59 from `aec8fca` to the commit that last updates this report: 51 up to the release commit `96005b4`, then 8 after publication ([release](#release)). Every one authored and committed by that identity, none signed, as in earlier versions |
 | AI co-authors | none: no `Co-authored-by` or other trailer, and no message mentions a generator or an assistant (`git log --format=%B aec8fca..`); the one message naming Claude, `c4d3c4f` "Record the Claude Code 2.1.340 regression run", names the agent that was tested |
 | History | `aec8fca` is an ancestor of the work; `main` moved only by fast-forward (`aec8fca` to `96005b4` for the release, then the commits after publication); no merge, no rewrite, no force push |
 | Tags | `v1.0.0-rc.1` added (annotated, object `e9f72b0`, on `96005b4`). v0.2.3, v0.3.0, v0.4.0, v0.5.0 and v0.5.1 unchanged, locally and on GitHub; no tag moved or deleted |
@@ -400,7 +401,9 @@ After publication, the public installer checks (`tests/installers/public.sh`, `p
 | `ef03c89` | A Published release workflow, which runs the public installer tests of `main` against a release already published |
 | `0c67935` | The public installer test passes `-AllowDowngrade` as the documentation writes it (N-16) |
 | `04dd440` | The Published release workflow can run on one system |
-| the next two | The after-publication record in the audit and the qualification; this report |
+| `c9258cf`, `a7bf592` | The after-publication record in the audit and the qualification; this report |
+| `d03f406` | The lock test tells a restarted daemon by its instance, not its process id (N-17), after it failed on Windows in CI on `main` |
+| the next one | N-17 recorded in the audit, the qualification and this report |
 
 ## Known limitations
 
@@ -429,7 +432,7 @@ From the [audit](docs/v1.0.0-rc.1-audit.md#known-limitations), where each says w
 - Every finding RC-F01 to RC-F15 was fixed with a test that fails without the fix, or established and documented; N-13, a product defect found by the qualification (present since the first release), was fixed and the run that found it passed again.
 - The qualification ran on the product code that is released, on the five targets, with v0.5.1 as the reference: no event or echo lost, no agent relaunched by the daemon, no late revocation, no resource left, memory that levels off.
 - What is not proven is written where users read it: real agents only on Windows and only Claude Code, WebKit as Playwright's build and not Safari, the cost of the liveness check, Linux memory under sustained load, no continuous 24-hour run.
-- After publication, the Windows installer check failed on two defects of its own test (N-16): the test was fixed and passed against the release as published; the release was not changed.
+- After publication, the Windows installer check failed on two defects of its own test (N-16): the test was fixed and passed against the release as published. CI on `main`, for the report, then failed on Windows on a test that told a new daemon by its process id, which Windows had reused (N-17): fixed in the test, not run again to make it pass. The release was not changed.
 - One failure of the final run stays a failure: WebKit on macOS Apple silicon, one "logged no errors" check on WebGL running out of memory on the hosted runner (N-12), with every functional and liveness test passed in that job. It was not run again to make it pass.
 
 ## Stable release readiness
