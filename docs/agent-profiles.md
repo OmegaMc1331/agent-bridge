@@ -6,7 +6,7 @@ Agent Bridge does not install agents, manage their accounts or know anything abo
 
 ## Built-in profiles
 
-On first start, Agent Bridge creates four profiles:
+On first start, Agent Bridge creates five profiles:
 
 | Profile | Command | Project |
 |---|---|---|
@@ -14,10 +14,19 @@ On first start, Agent Bridge creates four profiles:
 | Claude Code | `claude` | <https://github.com/anthropics/claude-code> |
 | OpenCode | `opencode` | <https://github.com/sst/opencode> |
 | Gemini CLI | `gemini` | <https://github.com/google-gemini/gemini-cli> |
+| Antigravity | `agy` | <https://antigravity.google/product/antigravity-cli> |
 
-They have **no arguments and no environment variables**: each agent starts exactly as if you had typed its name in a terminal, with its own defaults, its own login and its own permission prompts. They are ordinary profiles that you can edit or delete. A deleted built-in profile is not recreated; Settings offers it under "Built-in agents you removed".
+They have **no arguments and no environment variables**: each agent starts exactly as if you had typed its name in a terminal, with its own defaults, its own login and its own permission prompts. They are ordinary profiles that you can edit or delete. A deleted built-in profile is not recreated; Settings offers it under "Built-in agents not in your list".
 
-Install each agent with its own installer, and sign in with it once in a regular terminal if it asks you to. Settings marks a profile whose command cannot be found.
+Install each agent with its own installer, and sign in with it once in a regular terminal if it asks you to. Settings marks a profile whose command cannot be found. When the command of a built-in profile is not found, the message says where to get the agent (`` `agy` was not found in PATH; install Antigravity from https://antigravity.google/product/antigravity-cli ``), and **New session** links to that page.
+
+### Antigravity
+
+The Antigravity profile starts Google's Antigravity CLI, `agy`, in its interactive mode, in the session's project folder or working tree. It is a profile like the others, not an [adapter](agent-integrations.md): Agent Bridge runs `agy` in a terminal and supervises the process, and knows nothing of what the agent is doing, so the agent's state stays unknown. Antigravity keeps its own sign-in with Google, its workspace trust question, its permission prompts and modes, its settings (`~/.gemini/antigravity-cli/settings.json`) and its keys; Agent Bridge adds no argument (no `--print`, no `--mode`, no `--dangerously-skip-permissions`) and does not run `agy acp`. Install it with the [installer Google documents](https://antigravity.google/docs/cli/getting-started/) (`%LOCALAPPDATA%\agy\bin\agy.exe` on Windows, `~/.local/bin/agy` on Linux and macOS) and make sure that folder is on the `PATH` Agent Bridge starts with. Antigravity CLI is not Gemini CLI: both profiles exist side by side.
+
+### Built-in profiles added by a later version
+
+A version that brings a new built-in profile adds it to an existing installation once, on its first start: 1.0.0-rc.2 adds Antigravity to databases created by earlier versions. The profile is not added if you already have a profile with its id (`antigravity`) or one that runs the same program (any profile whose command is `agy`, or a path to a program named `agy`): yours is kept as it is, and Settings offers the built-in one under "Built-in agents not in your list". Which additions were made is recorded in the database (the `antigravity_profile_seeded` entry of the `metadata` table, next to `profiles_seeded` for the first four), so a built-in profile you delete afterwards, Antigravity included, stays deleted. Nothing else changes: other profiles, sessions and their launch settings are left as they are, and the schema stays at version 5.
 
 ## Fields
 

@@ -47,7 +47,7 @@ A project is a Git repository on your disk. At the top of the sidebar, **Import 
 
 ## 4. Start a session
 
-**New session** (`Ctrl+Alt+N`): pick the project, the working tree and an agent profile. Agent Bridge has profiles for Codex, Claude Code, OpenCode and Gemini CLI; each starts the agent exactly as if you had typed its name in the project folder, with its own login and permission prompts. Settings marks a profile whose command cannot be found. You can also make your own profiles, for a shell or any other program ([agent profiles](agent-profiles.md)).
+**New session** (`Ctrl+Alt+N`): pick the project, the working tree and an agent profile. Agent Bridge has profiles for Codex, Claude Code, OpenCode, Gemini CLI and Antigravity (Google's Antigravity CLI, `agy`); each starts the agent exactly as if you had typed its name in the project folder, with its own login and permission prompts. Settings marks a profile whose command cannot be found, and New session links to the installation page of a built-in agent that is not installed. You can also make your own profiles, for a shell or any other program ([agent profiles](agent-profiles.md)).
 
 The session opens as a tab, in a real terminal. Type into it as you would anywhere else; `Ctrl+C` and the other terminal keys reach the agent.
 

@@ -12,7 +12,8 @@ Every test in this repository runs real code against real processes: real pseudo
 | Clone check | a public GitHub repository cloned through the API and used by a session | `node scripts/clone-check.mjs`, CI on Windows, Linux and macOS |
 | Installers | 125 Node tests run against `install.sh` in each shell the system has, 39 of them again under Rosetta on Apple silicon, and 111 against `install.ps1` with Windows PowerShell 5.1 and PowerShell 7: installation, update, reinstallation, downgrade, uninstallation, concurrency, recovery, pre-releases and the update from v0.5.0 and v0.5.1 with user data | `bash tests/installers/run.sh` (or `node --test tests/installers/*.test.mjs`), CI on the five targets, and the release workflow before publishing; `tests/installers/public.sh` and `public.ps1` after publishing |
 | Release build | The release build updating a database written by v0.4.0, then an integration token reading what it may and refused what it may not, its stream ended by revoking it, the command line's JSON and exit codes, a profile exported and imported, and the example adapter reporting through the adapter protocol | `node scripts/published-check.mjs <binary> <version>` and `node examples/custom-adapter/check.mjs <binary>`, CI on the five targets with the release build, and the release workflow on each published archive |
-| Real agents | Codex, Claude Code, OpenCode, Gemini CLI, in working trees and under supervision | `node scripts/real-agents.mjs`, on demand |
+| Real agents | Codex, Claude Code, OpenCode, Gemini CLI, Antigravity CLI, in working trees and under supervision | `node scripts/real-agents.mjs`, on demand |
+| An agent through the interface | One built-in agent in a real browser: the agent picker, keys, resizing, the browser closed and opened again, supervision, a second session in a working tree; nothing that confirms a question is typed | `node scripts/agent-browser-check.mjs --work <empty folder>`, on demand |
 | Dependency audit | `cargo audit` on the Rust crates, `npm audit` on the web interface and the TypeScript SDK | CI |
 | Prolonged runtime | S-14: ten sessions, integration clients, subscriptions, Git, tokens, session cycles and two daemon restarts at once for two hours. S-15: the same with eighteen sessions in three projects, terminal viewers that reconnect, read slowly or freeze, and four restarts, for four hours | `node scripts/endurance.mjs`, and the Runtime qualification workflow on five targets ([details](runtime-qualification.md#s-15-extended-endurance)) |
 | Token recovery | RC-35: the daemon killed at each step of token management, and a creation cut in flight, are recovered from after the restart | `node --test scripts/token-ledger.test.mjs`, before S-15 in the Runtime qualification workflow |
@@ -430,6 +431,23 @@ Each agent's exit after a stop you asked for is recorded as `user_stop` whatever
 ### v0.5.1: adapters of real agents
 
 Codex, Claude Code and OpenCode were run through their adapters on Windows 11, each in a session of a separate Agent Bridge with a new data folder, in a new Git repository holding one synthetic file, with the user's own sign-in. The screen was read and keys typed through the session's terminal socket, as the interface does; the prompts were the shortest that could cause an event ("Reply with just the word OK.", "Create a file named note.txt containing OK."). The events, notifications, runs and logs were then searched for the prompts, file and tool names and credentials, and each agent's own configuration files compared byte for byte with copies taken before. No transcript was kept and nothing was paid for: where a usage limit refused the prompt, no answer from that agent was observed. Results are in [agent-integrations.md](agent-integrations.md).
+
+### v1.0.0-rc.2: Antigravity CLI
+
+Antigravity CLI 1.5.30 was run on Windows 11 with the v1.0.0-rc.2 release build, through its built-in profile as shipped (`agy`, no arguments), twice: with `node scripts/real-agents.mjs --agents antigravity --worktrees --supervision --settle 12` (`docs/measurements/v1.0.0-rc.2/real-agents-antigravity-windows-x64.json`), and through the interface in Chromium with `node scripts/agent-browser-check.mjs --work <empty folder>` (`docs/measurements/v1.0.0-rc.2/agent-browser-antigravity-windows-x64.json`). Each run used a new Agent Bridge data folder and a new Git repository with one synthetic file. Neither typed Enter or any key that answers a question, so the CLI stayed at its workspace trust question, which names the folder it was started in, and no prompt reached a model.
+
+| Check | Result |
+|---|---|
+| Runs in its project and in a working tree | yes; removing the working tree refused while it runs (`active_sessions`), removed after |
+| First output, alternate screen | 226 ms, yes |
+| Keys | the arrows moved the trust question's choice and back, in the terminal socket and in the page |
+| Resize | 100 × 30 and 120 × 36 rebuilt identically from a snapshot; the page resized to 102 × 31; same process |
+| Browser closed and opened again | still running with no page, same process, screen back, keys working |
+| Supervision | running, agent state unknown, program `agy`, 1 process in a job object, about 227 MiB |
+| Second session in another working tree | another process, keys working, the first session unchanged |
+| Stop | 125 ms, run `user_stop` with exit code 0, no process left |
+
+The CLI's settings file was not changed by either run. The CLI itself writes its logs and caches in its own folder, as it does in any terminal.
 
 ## Performance
 

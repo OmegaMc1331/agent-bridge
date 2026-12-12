@@ -1,0 +1,95 @@
+{
+  "machine": {
+    "os": "Windows_NT 10.0.26300",
+    "arch": "x64"
+  },
+  "agent": "antigravity",
+  "agentBridge": "1.0.0-rc.2",
+  "profile": {
+    "command": "agy",
+    "args": [],
+    "environment": [],
+    "adapter": null,
+    "availability": "available",
+    "resolved": "~\\AppData\\Local\\agy\\bin\\agy.exe"
+  },
+  "agentVersion": "1.5.30",
+  "picker": {
+    "agents": [
+      "codex",
+      "claude-code",
+      "opencode",
+      "gemini-cli",
+      "antigravity"
+    ],
+    "selected": true
+  },
+  "first": {
+    "status": "running",
+    "error": null,
+    "inProjectFolder": true,
+    "launched": {
+      "command": "agy",
+      "args": []
+    },
+    "screenLines": 8,
+    "keys": {
+      "key": "ArrowDown",
+      "changed": true,
+      "restored": true
+    },
+    "resized": {
+      "from": "1400x900 window",
+      "to": "102x31",
+      "smaller": true,
+      "sameProcess": true
+    },
+    "browserClosed": {
+      "runningWithoutBrowser": true,
+      "sameProcess": true,
+      "screenBack": true,
+      "keysAfterReopening": {
+        "key": "ArrowDown",
+        "changed": true,
+        "restored": true
+      }
+    },
+    "supervision": {
+      "status": "running",
+      "agentState": "unknown",
+      "run": 1,
+      "program": "agy",
+      "reading": "measured",
+      "cpuPercent": 0.9302161471076261,
+      "memoryMiB": 227,
+      "processes": 1
+    },
+    "stopped": {
+      "status": "exited",
+      "processLeft": false
+    },
+    "runs": [
+      {
+        "number": 1,
+        "state": "exited",
+        "stopReason": "user_stop"
+      }
+    ]
+  },
+  "second": {
+    "status": "running",
+    "inWorktree": true,
+    "otherProcess": true,
+    "keys": {
+      "key": "ArrowDown",
+      "changed": true,
+      "restored": true
+    },
+    "firstUntouched": true,
+    "worktreeProtected": true,
+    "stopped": {
+      "status": "exited",
+      "processLeft": false
+    }
+  }
+}

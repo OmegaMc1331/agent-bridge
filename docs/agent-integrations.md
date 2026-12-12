@@ -11,6 +11,7 @@ Two things are qualified separately. The **terminal runtime** runs any agent as 
 | Codex CLI | 0.174.0 | Windows 11 | Qualified | Launched with the adapter's `notify` setting (v0.5.1); the one prompt was refused by the account's usage limit, so no turn completed. Not run again for 1.0.0-rc.1 | None | Experimental |
 | OpenCode | 1.19.4 | Windows 11 | Qualified | Start, turn started and the end of a turn observed (v0.5.1); no answer from a model, no question or permission. Not run again for 1.0.0-rc.1 | Connected, turn started, end of a turn (reported as an unknown state since 1.0.0-rc.1). Declared, not seen: failed, input requested, approval requested, approval resolved. Disconnected: never sent by OpenCode 1.19.4 | Experimental |
 | Gemini CLI | none | none | Expected to work like any terminal program; not run | No adapter | None | Not shipped |
+| Antigravity CLI | 1.5.30 | Windows 11 | Qualified with the real CLI up to its workspace trust question (1.0.0-rc.2); a stand-in program elsewhere | No adapter | None | Not shipped |
 
 **Release candidate 1.0.0-rc.1.** By decision, only Claude Code ran real turns for this candidate (2.1.340, step 9 below), on Windows only; running real agents on Linux and macOS was left for later. Codex and OpenCode were tested without a model: the notify command with the payload Codex documents (`codex_notifications_report_completed_turns_only`, and the launch argument and conflict check in `integration_commands_read_manage_and_report_through_the_command_line`) on Windows, Linux x64 and macOS Apple silicon, and the OpenCode plugin run by Node against a daemon (`rc23_opencode_reports_the_end_of_a_turn_as_unknown_never_as_completed`) on all five targets. They stay experimental.
 
@@ -161,6 +162,24 @@ Codex reports only completed turns through `notify`; its hooks, which could repo
 ## Gemini CLI
 
 Gemini CLI was not installed on the qualification machine, so no adapter for it ships: Agent Bridge does not claim support for an agent it did not run. A Gemini CLI adapter would use its `BeforeAgent`, `AfterAgent`, `Notification`, `SessionStart` and `SessionEnd` hooks the way the Claude Code adapter uses Claude Code's. Anyone can write one today as an [external adapter](developing-an-adapter.md).
+
+## Antigravity CLI
+
+Antigravity CLI (`agy`) has a built-in [profile](agent-profiles.md#antigravity) since 1.0.0-rc.2, and no adapter: Agent Bridge runs it in a terminal and supervises its process (status, run time, activity, processor and memory, runs, generic notifications), and reports its own state as unknown. It does not read the CLI's screen to guess a state, and claims nothing about turns, approvals or questions. The CLI's sign-in with Google, its workspace trust question, its permission prompts and modes, its settings and its keys are its own and are not changed. Agent Bridge does not start it in print mode (`--print`), as an ACP server (`agy acp`) or through the Antigravity SDK, and never adds `--dangerously-skip-permissions`.
+
+What was run for 1.0.0-rc.2 ([qualification](v1.0.0-rc.2-qualification.md)), at the levels above:
+
+| Level | Status |
+|---|---|
+| Profile implemented | Yes, on every target |
+| Synthetic launch tested | Yes, on all five targets: the test program copied as `agy` and started by the profile (AGY-01 to AGY-14) |
+| Real CLI launched | Yes, Antigravity CLI 1.5.30 on Windows 11: in a project and in a working tree, with the arrow keys, resizing, the browser closed and opened again, supervision and stopping |
+| Agent authenticated | Not checked: by decision no key that confirms anything was typed, so the CLI stayed at its workspace trust question |
+| Real interaction qualified | No: no prompt was sent |
+
+An adapter would need the CLI's hooks or its ACP server; neither is used.
+
+**Status.** No adapter; the profile is supported as any terminal program is.
 
 ## Other agents
 

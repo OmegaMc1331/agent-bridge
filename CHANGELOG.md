@@ -4,6 +4,28 @@ All notable changes to Agent Bridge are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [1.0.0-rc.2] - 2026-12-12
+
+The second release candidate of 1.0.0, published as a pre-release: installers keep installing v0.5.1 unless you name the candidate. It is v1.0.0-rc.1 with one addition made past the feature freeze, a built-in profile for Google's Antigravity CLI. The integration API stays at version 1.1, the adapter protocol at 1.0 and the database at schema 5.
+
+### Added
+
+- **Antigravity CLI profile**: a built-in profile, `antigravity`, starts `agy`, the interactive command of Antigravity CLI, with no arguments, no environment variables and no adapter, in the session's project folder or working tree. It is a profile, not an adapter: Agent Bridge supervises the process and reports the agent's state as unknown, and the CLI's sign-in with Google, workspace trust question, permission prompts, modes and settings are its own ([agent profiles](docs/agent-profiles.md#antigravity)). Gemini CLI keeps its own profile.
+- **Built-in profiles added by a later version reach existing installations**: on its first start, this version adds Antigravity to the agents of an installation made by an earlier one, once. It is not added if a profile already has its id or runs `agy`, and not again after you delete it; nothing else in the data changes ([agent profiles](docs/agent-profiles.md#built-in-profiles-added-by-a-later-version)).
+- **Where to get a missing built-in agent**: when the program of a built-in profile is not found, the profile and a session that fails to start say where to get it (`` `agy` was not found in PATH; install Antigravity from https://antigravity.google/product/antigravity-cli ``), and New session links to that page.
+
+### Changed
+
+- Version 1.0.0-rc.2 for the product and both SDKs.
+- Settings offers the built-in agents missing from your list under "Built-in agents not in your list"; it said "Built-in agents you removed", which an agent never added to an existing list would not be.
+- `scripts/agent-browser-check.mjs` runs a built-in agent through the interface in a real browser without typing anything that answers a question; `scripts/real-agents.mjs` includes Antigravity; the Published release workflow can upgrade from an earlier pre-release.
+
+### Known limitations
+
+- Antigravity CLI was run for real on Windows 11 only (1.5.30), up to its workspace trust question: by decision no key that confirms anything was typed and no prompt was sent, so its sign-in, a real exchange and its permission prompts were not exercised through Agent Bridge. On Linux and macOS a stand-in program named `agy` was run ([qualification](docs/v1.0.0-rc.2-qualification.md)).
+- No adapter for Antigravity CLI: its state is unknown, and a turn, a question or an approval is not reported.
+- The known limitations of v1.0.0-rc.1 remain ([changelog](CHANGELOG.md)). S-14, S-15 and the browser and performance campaigns of v1.0.0-rc.1 were not run again for this candidate, and the continuous 24-hour endurance run is still to be done.
+
 ## [1.0.0-rc.1] - 2026-12-12
 
 The first release candidate of 1.0.0, published as a pre-release: installers keep installing v0.5.1 unless you name the candidate. It adds no feature beyond what stabilizing the existing ones needed. The integration API stays at version 1.1, the adapter protocol at 1.0 and the database at schema 5, so v0.5.1 opens the candidate's data as it is. What was tested, and how, is in the [qualification](docs/v1.0.0-rc.1-qualification.md); what was found, in the [audit](docs/v1.0.0-rc.1-audit.md).
@@ -350,7 +372,8 @@ First release.
 - Documentation: architecture, agent profiles, session lifecycle, terminal protocol and REST API, security, platform support, testing and performance.
 - Test suites: Rust unit and integration tests, web unit tests, Playwright end-to-end tests in Chromium and Firefox, terminal fidelity checks against recordings of real programs, a real-agent check and performance measurements.
 
-[Unreleased]: https://github.com/OmegaMc1331/agent-bridge/compare/v1.0.0-rc.1...HEAD
+[Unreleased]: https://github.com/OmegaMc1331/agent-bridge/compare/v1.0.0-rc.2...HEAD
+[1.0.0-rc.2]: https://github.com/OmegaMc1331/agent-bridge/releases/tag/v1.0.0-rc.2
 [1.0.0-rc.1]: https://github.com/OmegaMc1331/agent-bridge/releases/tag/v1.0.0-rc.1
 [0.5.1]: https://github.com/OmegaMc1331/agent-bridge/releases/tag/v0.5.1
 [0.5.0]: https://github.com/OmegaMc1331/agent-bridge/releases/tag/v0.5.0

@@ -1,0 +1,137 @@
+{
+  "machine": {
+    "os": "Windows_NT 10.0.26300",
+    "arch": "x64"
+  },
+  "version": "1.0.0-rc.2",
+  "git": "git version 2.55.0.windows.5",
+  "worktrees": true,
+  "isolated": false,
+  "supervision": true,
+  "daemonIdleMiB": 20,
+  "results": [
+    {
+      "agent": "antigravity",
+      "command": "agy",
+      "resolved": "~\\AppData\\Local\\agy\\bin\\agy.exe",
+      "available": true,
+      "isolatedConfiguration": false,
+      "worktree": {
+        "sessionInWorktree": true,
+        "removalWhileRunning": {
+          "allowed": false,
+          "blockers": [
+            "active_sessions"
+          ]
+        },
+        "afterStop": {
+          "allowed": true,
+          "blockers": [],
+          "removal": "succeeded",
+          "folderLeft": false
+        },
+        "projectFolderUnchanged": true
+      },
+      "status": "running",
+      "supervision": {
+        "whileRunning": {
+          "status": "running",
+          "activity": "active",
+          "agentState": "unknown",
+          "unread": false,
+          "run": 1,
+          "method": "job_object",
+          "reading": "measured",
+          "cpuPercent": 2.0716407512419033,
+          "memoryMiB": 227,
+          "processes": 1
+        },
+        "runs": [
+          {
+            "number": 1,
+            "state": "exited",
+            "stopReason": "user_stop",
+            "exitCode": 0,
+            "exitSignal": null,
+            "seconds": 20
+          }
+        ],
+        "eventKinds": {
+          "session_exited": 1,
+          "session_stopping": 1,
+          "session_started": 1
+        }
+      },
+      "processTree": 1,
+      "memoryMiB": {
+        "agentProcesses": 227.1,
+        "agentBridgeDaemon": 22.8
+      },
+      "arrowKey": {
+        "quietBefore": true,
+        "applicationCursorKeys": false,
+        "screenChanged": true
+      },
+      "resizeAcknowledged": "100x30",
+      "rebuiltAfterShrink": {
+        "size": "100x30",
+        "sameSize": true,
+        "sameBuffer": true,
+        "sameCursor": true,
+        "sameModes": true,
+        "differentRows": 0,
+        "differentCells": 0,
+        "differentCellsExceptLinks": 0,
+        "differentColours": {},
+        "cellsShownDifferently": 0,
+        "differentFields": {
+          "text": 0,
+          "foreground": 0,
+          "background": 0,
+          "attributes": 0,
+          "link": 0
+        },
+        "same": true,
+        "sameExceptLinks": true,
+        "sameOnScreen": true,
+        "quiet": true,
+        "attempts": 1
+      },
+      "growAcknowledged": "120x36",
+      "rebuiltAfterGrow": {
+        "size": "120x36",
+        "sameSize": true,
+        "sameBuffer": true,
+        "sameCursor": true,
+        "sameModes": true,
+        "differentRows": 0,
+        "differentCells": 0,
+        "differentCellsExceptLinks": 0,
+        "differentColours": {},
+        "cellsShownDifferently": 0,
+        "differentFields": {
+          "text": 0,
+          "foreground": 0,
+          "background": 0,
+          "attributes": 0,
+          "link": 0
+        },
+        "same": true,
+        "sameExceptLinks": true,
+        "sameOnScreen": true,
+        "quiet": true,
+        "attempts": 1
+      },
+      "runningAfterChecks": true,
+      "sameProcess": true,
+      "firstOutputMs": 226,
+      "outputBytes": 7123,
+      "alternateScreen": true,
+      "controller": true,
+      "stopMs": 125,
+      "finalStatus": "exited",
+      "leftoverProcesses": 0,
+      "outcome": "ok"
+    }
+  ]
+}

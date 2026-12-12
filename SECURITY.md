@@ -6,7 +6,8 @@ Agent Bridge gives a web page control over terminals that can run anything your 
 
 | Version | Supported |
 |---|---|
-| 1.0.0-rc.1 | Yes, as a release candidate: fixes go into the next candidate or into 1.0.0 |
+| 1.0.0-rc.2 | Yes, as a release candidate: fixes go into the next candidate or into 1.0.0 |
+| 1.0.0-rc.1 | No; please update to 1.0.0-rc.2 |
 | 0.5.x | Yes: 0.5.1 is the latest stable release |
 | 0.4.x and older | No; please update to 0.5.1 |
 

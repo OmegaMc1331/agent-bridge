@@ -10,7 +10,7 @@ How a version of Agent Bridge is prepared, qualified and published. Every releas
 
 ## Branches and tags
 
-1. Work happens on a branch (`release-candidate` for 1.0.0-rc.1). Nothing is pushed to `main` until the release is qualified.
+1. Work happens on a branch (`release-candidate` for 1.0.0-rc.1 and 1.0.0-rc.2). Nothing is pushed to `main` until the release is qualified.
 2. CI runs on the branch (`gh workflow run ci.yml --ref <branch>`), then the runtime qualification (`qualification.yml`), which takes several hours.
 3. When everything passes, `main` is fast-forwarded to the branch: `git push origin <branch>:main`. No merge commit, no force push.
 4. The release commit is tagged with an annotated tag whose subject is the release title: `git tag -a v1.0.0-rc.1 -m "Agent Bridge v1.0.0-rc.1 — Release Candidate"`, then `git push origin v1.0.0-rc.1`.
@@ -42,7 +42,7 @@ The jobs run with `contents: read`; only the publishing job can write to the rep
 2. Check the release page: title, notes, assets, pre-release flag, the latest release.
 3. Record the run numbers in the qualification document and `DELIVERY.md`, and push that to `main`.
 
-If a post-publication check fails, the release stays as published, the failure is recorded, and the fix goes into the next version. When the failure was in a test rather than in the release, fix the test on `main` and run the **Published release** workflow (`.github/workflows/published.yml`) with the tag: it runs the public installer tests of `main` against the release as published, on every system.
+If a post-publication check fails, the release stays as published, the failure is recorded, and the fix goes into the next version. When the failure was in a test rather than in the release, fix the test on `main` and run the **Published release** workflow (`.github/workflows/published.yml`) with the tag: it runs the public installer tests of `main` against the release as published, on every system. Its optional `previous` input names an earlier pre-release (`v1.0.0-rc.1` for 1.0.0-rc.2): the tests then install that one by version over the stable release first, upgrade it to the new release, and check that the built-in profiles the new release adds are there, also once back on the stable release.
 
 ## Supply chain
 

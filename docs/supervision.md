@@ -2,7 +2,7 @@
 
 Supervision shows, in one place, what every session is doing as far as Agent Bridge can observe it: whether its process runs, when its terminal last printed, how much processor time and memory its processes use, how its runs ended, and what happened in its working tree. It is **passive**: it observes and reports, and never stops, restarts, answers or types into an agent. Nothing it shows comes from reading what an agent prints.
 
-It works the same for every command-line program you run in Agent Bridge, Codex, Claude Code, OpenCode, Gemini CLI or a shell, because it relies on the operating system and the terminal, not on the agent.
+It works the same for every command-line program you run in Agent Bridge, Codex, Claude Code, OpenCode, Gemini CLI, Antigravity or a shell, because it relies on the operating system and the terminal, not on the agent.
 
 ## In the interface
 

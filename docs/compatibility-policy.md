@@ -8,8 +8,8 @@ What may change from one version of Agent Bridge to the next. It applies to the 
   - A patch version fixes problems. It adds no feature, removes nothing and never changes the database schema.
   - A minor version may add features, routes, fields, event kinds, commands and options. It removes nothing stable.
   - A major version may remove or change stable contracts. Each removal is listed in the changelog and, when possible, announced in an earlier minor version.
-- A release candidate (`1.0.0-rc.1`) is a pre-release. Its stable contracts are those 1.0.0 is meant to have. 1.0.0 changes them only to fix a problem found while the candidate is qualified, and the change is named in the changelog. Installers never install a pre-release unless asked for it by name ([installation](installation.md)).
-- The integration API, the adapter protocol, the profile format and the integration manifest have versions of their own, separate from the product version. 1.0.0-rc.1 speaks integration API 1.1 and adapter protocol 1.0, as v0.5.1 did.
+- A release candidate (`1.0.0-rc.2`) is a pre-release. Its stable contracts are those 1.0.0 is meant to have. 1.0.0 changes them only to fix a problem found while the candidate is qualified, and the change is named in the changelog. Installers never install a pre-release unless asked for it by name ([installation](installation.md)).
+- The integration API, the adapter protocol, the profile format and the integration manifest have versions of their own, separate from the product version. 1.0.0-rc.2 speaks integration API 1.1 and adapter protocol 1.0, as v0.5.1 and 1.0.0-rc.1 did.
 
 ## Integration API and adapter protocol
 
@@ -41,7 +41,8 @@ What may change from one version of Agent Bridge to the next. It applies to the 
 
 - Upgrading migrates the database by itself and first copies the old file to `agent-bridge.db.schema-<version>.<time>.backup` in the data folder. A migration that fails leaves the database as it was (tested from the databases of v0.1.0 and v0.2.3).
 - An older Agent Bridge refuses to open a database written with a newer schema, with a message naming both versions; nothing is changed (`reopening_keeps_data_and_newer_schemas_are_refused`).
-- 1.0.0-rc.1 keeps schema 5, the schema of v0.5.0 and v0.5.1: going back to v0.5.1 after using the candidate needs no restore (RC-38, [data management](data-management.md)).
+- 1.0.0-rc.1 and 1.0.0-rc.2 keep schema 5, the schema of v0.5.0 and v0.5.1: going back to v0.5.1 after using a candidate needs no restore (RC-38, [data management](data-management.md)).
+- A built-in agent profile added by a later version reaches an existing installation once and is never recreated after you delete it; a profile of yours with its id or program is kept instead ([agent profiles](agent-profiles.md#built-in-profiles-added-by-a-later-version)).
 
 ## Platforms
 

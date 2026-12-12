@@ -2,9 +2,9 @@
 
 **One workspace. Independent agents.**
 
-> **v1.0.0-rc.1 is a release candidate.** It is what 1.0.0 is meant to be, published so that people who use Agent Bridge on their own projects can try it and report problems before 1.0.0 is final. It is a GitHub pre-release: the installers take it only when you name it ([how](#trying-the-release-candidate)), and v0.5.1 stays the latest stable release. It adds no feature to v0.5.1: it fixes, hardens and qualifies it. Its [known limitations](#current-limitations) apply, and a contract can still change before 1.0.0 if the candidate shows a problem with it ([compatibility policy](docs/compatibility-policy.md)). What changed is in the [changelog](CHANGELOG.md); how it was examined and tested is in its [audit](docs/v1.0.0-rc.1-audit.md) and [qualification](docs/v1.0.0-rc.1-qualification.md).
+> **v1.0.0-rc.2 is a release candidate.** It is what 1.0.0 is meant to be, published so that people who use Agent Bridge on their own projects can try it and report problems before 1.0.0 is final. It is a GitHub pre-release: the installers take it only when you name it ([how](#trying-the-release-candidate)), and v0.5.1 stays the latest stable release. Next to the fixes, hardening and qualification of v1.0.0-rc.1, it adds one thing: a built-in profile for Google's Antigravity CLI (`agy`). Its [known limitations](#current-limitations) apply, and a contract can still change before 1.0.0 if the candidate shows a problem with it ([compatibility policy](docs/compatibility-policy.md)). What changed is in the [changelog](CHANGELOG.md); how it was examined and tested is in the [v1.0.0-rc.1 audit](docs/v1.0.0-rc.1-audit.md) and [qualification](docs/v1.0.0-rc.1-qualification.md), and the [v1.0.0-rc.2 qualification](docs/v1.0.0-rc.2-qualification.md).
 
-Agent Bridge runs your command-line coding agents (Codex, Claude Code, OpenCode, Gemini CLI or any other terminal program) in real terminals on your computer, and lets you work with all of them side by side from one local web page.
+Agent Bridge runs your command-line coding agents (Codex, Claude Code, OpenCode, Gemini CLI, Antigravity or any other terminal program) in real terminals on your computer, and lets you work with all of them side by side from one local web page.
 
 ![Agent Bridge with two groups of tabs: a PowerShell session and a build in one, two more sessions in the other, and a dot on a tab that has new output](docs/images/workspace.png)
 
@@ -49,17 +49,17 @@ You also need [Git](https://git-scm.com/) for projects, and the agents you want 
 
 ### Trying the release candidate
 
-The commands above install the latest stable release. To install v1.0.0-rc.1, stop Agent Bridge (`agent-bridge stop`) and name the version:
+The commands above install the latest stable release. To install v1.0.0-rc.2, stop Agent Bridge (`agent-bridge stop`) and name the version:
 
 ```powershell
-& ([scriptblock]::Create((irm https://raw.githubusercontent.com/OmegaMc1331/agent-bridge/main/install.ps1))) -Version v1.0.0-rc.1   # Windows
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/OmegaMc1331/agent-bridge/main/install.ps1))) -Version v1.0.0-rc.2   # Windows
 ```
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/OmegaMc1331/agent-bridge/main/install.sh | sh -s -- --version v1.0.0-rc.1   # Linux and macOS
+curl -fsSL https://raw.githubusercontent.com/OmegaMc1331/agent-bridge/main/install.sh | sh -s -- --version v1.0.0-rc.2   # Linux and macOS
 ```
 
-It replaces v0.5.1 and keeps your data as it is: the candidate uses the same database schema, so going back to v0.5.1 (`-Version v0.5.1 -AllowDowngrade`, or `--version v0.5.1 --allow-downgrade`) needs no restore. See [pre-releases](docs/installation.md#pre-releases).
+It replaces v0.5.1 or v1.0.0-rc.1 and keeps your data as it is: the candidate uses the same database schema, so going back to v0.5.1 (`-Version v0.5.1 -AllowDowngrade`, or `--version v0.5.1 --allow-downgrade`) needs no restore. See [pre-releases](docs/installation.md#pre-releases).
 
 ## Quick start
 
@@ -115,9 +115,13 @@ irm https://raw.githubusercontent.com/OmegaMc1331/agent-bridge/main/uninstall.ps
 curl -fsSL https://raw.githubusercontent.com/OmegaMc1331/agent-bridge/main/uninstall.sh | sh   # Linux and macOS
 ```
 
+### Upgrading from v1.0.0-rc.1 to v1.0.0-rc.2
+
+Stop Agent Bridge and install v1.0.0-rc.2 by name ([above](#trying-the-release-candidate)). The database stays at schema 5. On its first start, v1.0.0-rc.2 adds the Antigravity profile to your agents, once: not if you already have a profile with the id `antigravity` or one that runs `agy`, and never again if you delete it ([details](docs/agent-profiles.md#built-in-profiles-added-by-a-later-version)). Nothing else changes. Going back to v1.0.0-rc.1 or v0.5.1 keeps the Antigravity profile as an ordinary profile.
+
 ### Upgrading from v0.5.1 to the release candidate
 
-Stop Agent Bridge and install v1.0.0-rc.1 by name ([above](#trying-the-release-candidate)). The database stays at schema 5 and is not copied or changed; tokens, profiles, adapters and the workspace stay as they were, and programs keep speaking integration API 1.1. What a user notices: a terminal page that stops responding for 30 seconds gives control to a window that is on screen, and after two minutes it is disconnected ([liveness](docs/terminal-protocol.md#liveness)); an OpenCode session that becomes idle shows its state as unknown rather than a completed turn; a token limited to some projects reads only their sessions. `agent-bridge data` is new ([data management](docs/data-management.md)).
+Stop Agent Bridge and install v1.0.0-rc.2 by name ([above](#trying-the-release-candidate)). The database stays at schema 5 and is not copied or changed; tokens, profiles, adapters and the workspace stay as they were, and programs keep speaking integration API 1.1. What a user notices: a terminal page that stops responding for 30 seconds gives control to a window that is on screen, and after two minutes it is disconnected ([liveness](docs/terminal-protocol.md#liveness)); an OpenCode session that becomes idle shows its state as unknown rather than a completed turn; a token limited to some projects reads only their sessions. `agent-bridge data` is new ([data management](docs/data-management.md)).
 
 ### Upgrading from v0.5.0
 
@@ -166,7 +170,7 @@ The binaries are not code-signed or notarized: Windows SmartScreen may warn on f
 
 ## Supported agents
 
-Four agents are configured out of the box. Agent Bridge runs them with no extra arguments, so each one asks for approvals exactly as it does in a terminal.
+Five agents are configured out of the box. Agent Bridge runs them with no extra arguments, so each one asks for approvals exactly as it does in a terminal.
 
 | Agent | Command | Checked with a real installation | Adapter (agent state) |
 |---|---|---|---|
@@ -174,8 +178,9 @@ Four agents are configured out of the box. Agent Bridge runs them with no extra 
 | [Claude Code](https://github.com/anthropics/claude-code) | `claude` | Yes (Windows) | Supported, qualified with 2.1.337, 2.1.339 and 2.1.340 on Windows |
 | [OpenCode](https://github.com/sst/opencode) | `opencode` | Yes (Windows) | Experimental |
 | [Gemini CLI](https://github.com/google-gemini/gemini-cli) | `gemini` | No, it was not installed on the test machine | None |
+| [Antigravity](https://antigravity.google/product/antigravity-cli) | `agy` | Yes (Windows, 1.5.30): launched and used up to its workspace trust question, no prompt sent | None |
 
-Install and sign in to each agent the usual way first. Settings shows which agents are found on your `PATH`.
+Install and sign in to each agent the usual way first. Settings shows which agents are found on your `PATH`, and New session links to the installation page of a built-in agent that is not. Antigravity is Google's Antigravity CLI, not Gemini CLI: it is a profile, with no adapter, so its state is shown as unknown ([Antigravity](docs/agent-profiles.md#antigravity)).
 
 ## Custom agent profiles
 
@@ -253,6 +258,7 @@ needs Rust 1.94+, Node.js 24+ and a C compiler. [CONTRIBUTING.md](CONTRIBUTING.m
 - [Platform support](docs/platform-support.md)
 - [Testing and performance](docs/testing.md)
 - [Runtime qualification: scenarios, guarantees and diagnostics](docs/runtime-qualification.md)
+- [v1.0.0-rc.2 qualification](docs/v1.0.0-rc.2-qualification.md)
 - [v1.0.0-rc.1 audit](docs/v1.0.0-rc.1-audit.md) and [qualification](docs/v1.0.0-rc.1-qualification.md)
 - [v0.5.1 audit](docs/v0.5.1-audit.md) and [qualification](docs/v0.5.1-qualification.md)
 
@@ -261,6 +267,7 @@ needs Rust 1.94+, Node.js 24+ and a C compiler. [CONTRIBUTING.md](CONTRIBUTING.m
 - Real agents were only run on Windows, and in this candidate only Claude Code ran real turns. Linux and macOS are covered by automated tests and the runtime qualification in CI, not by daily use.
 - A terminal page that sends nothing for 30 seconds (its script stuck, its computer overloaded, its browser suspended) counts as unresponsive: if another window shows the session, control passes to it, and after two minutes the page is disconnected and attaches again when it recovers. A page busy for less than 20 seconds keeps control, and a tab left in the background stays connected ([liveness](docs/terminal-protocol.md#liveness)).
 - Gemini CLI has not been run with a real installation.
+- Antigravity CLI was run on Windows only (1.5.30), up to its workspace trust question: no prompt was sent, so its sign-in and a real exchange with it were not checked through Agent Bridge. On Linux and macOS a stand-in program named `agy` was run, not the real one ([v1.0.0-rc.2 qualification](docs/v1.0.0-rc.2-qualification.md)).
 - On Windows, ConPTY adds up to one frame (about 16 ms) to keystroke echo and caps output at roughly 14 MiB/s.
 - On Windows, resizing a terminal while a program prints at full speed can drop a few lines from the scrollback, because ConPTY repaints over them; the screen is right ([details](docs/platform-support.md#windows)).
 - On Windows, programs built on MSYS2, such as Git Bash and Git's Vim, can lose the first key typed after a terminal resize; this comes from their runtime ([details](docs/platform-support.md#windows)).
@@ -277,7 +284,7 @@ needs Rust 1.94+, Node.js 24+ and a C compiler. [CONTRIBUTING.md](CONTRIBUTING.m
 - On Windows, Git reads made without pause slow a terminal that prints heavily: about three times as long on the hosted Windows runner (2.7 to 3.7 times in this candidate's qualification, as with v0.4.0 to v0.5.1), against 1.3 to 1.7 times on Linux and macOS. Typing is not slowed. The cost follows the launch of Git processes on Windows, not processor time ([platform support](docs/platform-support.md#windows), [audit RC-F09](docs/v1.0.0-rc.1-audit.md#summary-of-findings)).
 - On Linux, under sustained heavy load, the daemon's memory rises for two to three hours before it levels off, at about 170 MiB in the qualification's heaviest scenario, because glibc keeps memory freed by the daemon's threads ([details](docs/platform-support.md#linux)).
 - A bare repository cannot be a project. SHA-256 repositories, cone-mode sparse checkouts, `extensions.worktreeConfig`, partial clones and Git LFS are qualified; Git filters other than LFS, non-cone sparse checkouts and repositories in WSL opened from Windows are not tested ([Git configurations](docs/git-integration.md#git-configurations)).
-- An agent's own state is known only through an adapter you turned on, and only as reliably as the agent reports it: Claude Code is qualified, Codex and OpenCode are experimental, Gemini CLI has none. Without one it is *unknown*, and *no output* only means the terminal printed nothing, not that the agent is stuck or waiting ([details](docs/agent-integrations.md)).
+- An agent's own state is known only through an adapter you turned on, and only as reliably as the agent reports it: Claude Code is qualified, Codex and OpenCode are experimental, Gemini CLI and Antigravity have none. Without one it is *unknown*, and *no output* only means the terminal printed nothing, not that the agent is stuck or waiting ([details](docs/agent-integrations.md)).
 - Deleting a session removes its rows, but SQLite can keep their bytes in unused space of the database file and in its backups until the space is reused. `agent-bridge data compact`, with Agent Bridge stopped, rewrites the database without them, and `agent-bridge data remove-backup` removes a backup ([data management](docs/data-management.md)).
 - Integration tokens limit what a program can do through the API; they do not protect you from programs running under your own account, which can read Agent Bridge's data folder ([integration security](docs/integration-security.md#what-is-not-protected)). The SDKs are release files, not packages on crates.io or npm.
 - Resource figures cover the processes a session started on this computer; a helper that leaves the session's job (Windows), session (Linux) or process group (macOS) is not counted, and memory shared between processes is counted in each ([details](docs/resource-monitoring.md)).

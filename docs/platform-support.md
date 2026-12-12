@@ -32,7 +32,7 @@ Every installer suite (`tests/installers/*.test.mjs`) runs on each of these; see
 
 Windows on ARM64, 32-bit systems, other Linux processors and musl-based distributions are refused by the installers before anything is downloaded.
 
-Real-agent runs (Codex, Claude Code, OpenCode) and the performance figures in [testing.md](testing.md) were measured on Windows only. Windows on Arm is not built yet; the x64 binary is expected to run under emulation, untested.
+Real-agent runs (Codex, Claude Code, OpenCode, Antigravity CLI) and the performance figures in [testing.md](testing.md) were measured on Windows only. On the other targets, the Antigravity profile is tested with a stand-in program named `agy` (AGY scenarios, [v1.0.0-rc.2 qualification](v1.0.0-rc.2-qualification.md)). Windows on Arm is not built yet; the x64 binary is expected to run under emulation, untested.
 
 Words used here: *native* means run on a processor of that architecture; *emulated* means run through Rosetta or another translator; *simulated* means the installer is made to believe it runs on another system (`uname` and `sysctl` replaced), without running the binary; *cross-compiled* means built on another architecture.
 
