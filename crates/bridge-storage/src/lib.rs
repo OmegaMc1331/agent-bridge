@@ -47,7 +47,8 @@ const MIGRATIONS: &[(i64, &str, &str)] = &[
     ),
 ];
 
-const PROFILES_SEEDED: &str = "profiles_seeded";
+pub const PROFILES_SEEDED: &str = "profiles_seeded";
+pub const ANTIGRAVITY_PROFILE_SEEDED: &str = "antigravity_profile_seeded";
 
 #[derive(Debug, thiserror::Error)]
 pub enum StorageError {
@@ -315,25 +316,49 @@ impl Database {
         Ok(result.rows_affected() == 1)
     }
 
-    pub async fn seed_profiles(&self, profiles: &[AgentProfile]) -> Result<bool, StorageError> {
+    /// Creates built-in profiles once per `marker`, so a profile added by a later version reaches an
+    /// existing database without bringing back one the user deleted. A profile with the same id or
+    /// that already runs the same program is kept as it is, and the built-in one is not added.
+    pub async fn seed_profiles(
+        &self,
+        marker: &str,
+        profiles: &[AgentProfile],
+    ) -> Result<Vec<String>, StorageError> {
         let mut transaction = self.write().await?;
         let seeded: Option<String> = sqlx::query_scalar("SELECT value FROM metadata WHERE key = ?")
-            .bind(PROFILES_SEEDED)
+            .bind(marker)
             .fetch_optional(&mut *transaction)
             .await?;
         if seeded.is_some() {
-            return Ok(false);
+            return Ok(Vec::new());
         }
+        let existing: Vec<(String, String)> =
+            sqlx::query_as("SELECT id, command FROM agent_profiles")
+                .fetch_all(&mut *transaction)
+                .await?;
+        let mut created = Vec::new();
         for profile in profiles {
+            if let Some((id, _)) = existing
+                .iter()
+                .find(|(id, command)| *id == profile.id || same_program(command, &profile.command))
+            {
+                tracing::info!(
+                    profile = %profile.id,
+                    existing = %id,
+                    "built-in agent profile not added: a profile with its id or program exists"
+                );
+                continue;
+            }
             write_profile(&mut transaction, profile, false).await?;
+            created.push(profile.id.clone());
         }
         sqlx::query("INSERT INTO metadata (key, value) VALUES (?, ?)")
-            .bind(PROFILES_SEEDED)
+            .bind(marker)
             .bind(now_ms().to_string())
             .execute(&mut *transaction)
             .await?;
         transaction.commit().await?;
-        Ok(true)
+        Ok(created)
     }
 
     pub async fn list_profiles(&self) -> Result<Vec<AgentProfile>, StorageError> {
@@ -1128,6 +1153,15 @@ async fn convert_workspace(transaction: &mut Transaction<'_, Sqlite>) -> Result<
         .execute(&mut **transaction)
         .await?;
     Ok(())
+}
+
+fn same_program(command: &str, other: &str) -> bool {
+    let name = |command: &str| {
+        Path::new(command.trim())
+            .file_stem()
+            .map(|stem| stem.to_string_lossy().to_lowercase())
+    };
+    name(command) == name(other)
 }
 
 async fn write_profile(

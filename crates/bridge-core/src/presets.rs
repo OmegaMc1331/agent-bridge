@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::ops::Range;
 
 use serde::Serialize;
 
@@ -44,6 +45,9 @@ pub const PRESETS: &[Preset] = &[
         homepage: "https://antigravity.google/product/antigravity-cli",
     },
 ];
+
+/// The presets added after the first four, which existing installations receive once.
+pub const ANTIGRAVITY_PRESETS: Range<usize> = 4..5;
 
 /// The built-in profile a profile still is: same id, same program.
 pub fn preset_of(profile_id: &str, command: &str) -> Option<&'static Preset> {
@@ -99,7 +103,7 @@ mod tests {
                 "antigravity"
             ]
         );
-        let added: Vec<_> = PRESETS[4..]
+        let added: Vec<_> = PRESETS[ANTIGRAVITY_PRESETS]
             .iter()
             .map(|preset| (preset.id, preset.name, preset.command, preset.homepage))
             .collect();

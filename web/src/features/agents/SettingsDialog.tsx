@@ -167,7 +167,7 @@ function AgentSettings() {
       </ul>
       {missing.length > 0 ? (
         <div>
-          <p className="mb-2 text-xs text-ink-faint">Built-in agents you removed:</p>
+          <p className="mb-2 text-xs text-ink-faint">Built-in agents not in your list:</p>
           <div className="flex flex-wrap gap-2">
             {missing.map((preset) => (
               <Button

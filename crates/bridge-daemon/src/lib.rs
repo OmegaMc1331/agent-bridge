@@ -20,7 +20,7 @@ use std::time::Duration;
 
 use axum::serve::{Listener, ListenerExt};
 use bridge_core::model::now_ms;
-use bridge_core::presets::builtin_profiles;
+use bridge_core::presets::{ANTIGRAVITY_PRESETS, builtin_profiles};
 use bridge_core::runtime::{RuntimeConfig, Supervisor};
 use bridge_git::{Git, GitVersion};
 use bridge_storage::Database;
@@ -101,8 +101,22 @@ pub async fn serve(options: ServeOptions, ready: impl FnOnce(&Ready) + Send) -> 
             "sessions from a previous run were marked as interrupted"
         );
     }
-    if database.seed_profiles(&builtin_profiles(now_ms())).await? {
-        tracing::info!("built-in agent profiles created");
+    let profiles = builtin_profiles(now_ms());
+    let groups = [
+        (
+            bridge_storage::PROFILES_SEEDED,
+            &profiles[..ANTIGRAVITY_PRESETS.start],
+        ),
+        (
+            bridge_storage::ANTIGRAVITY_PROFILE_SEEDED,
+            &profiles[ANTIGRAVITY_PRESETS],
+        ),
+    ];
+    for (marker, profiles) in groups {
+        let created = database.seed_profiles(marker, profiles).await?;
+        if !created.is_empty() {
+            tracing::info!(profiles = ?created, "built-in agent profiles created");
+        }
     }
     let interrupted_operations = database.interrupt_running_operations().await?;
     if interrupted_operations > 0 {

@@ -6,10 +6,12 @@ use bridge_core::model::{
     Repository, Session, SessionStatus, Worktree, WorktreeOrigin,
 };
 use bridge_core::preferences::{CursorStyle, Preferences, Theme};
-use bridge_core::presets::builtin_profiles;
+use bridge_core::presets::{ANTIGRAVITY_PRESETS, builtin_profiles};
 use bridge_core::terminal::{Snapshot, TerminalSize};
 use bridge_core::workspace::{Layout, SavedLayout, Workspace};
-use bridge_storage::{Database, StorageError, WorkspaceSave};
+use bridge_storage::{
+    ANTIGRAVITY_PROFILE_SEEDED, Database, PROFILES_SEEDED, StorageError, WorkspaceSave,
+};
 use uuid::Uuid;
 
 async fn open() -> (Database, tempfile::TempDir) {
@@ -120,17 +122,171 @@ async fn projects_are_unique_by_path() {
     assert!(database.get_project(repo.id).await.unwrap().is_none());
 }
 
+/// The built-in profiles of rc.1 and earlier, created once when the database was new.
+async fn seed_first_profiles(database: &Database) -> Vec<String> {
+    let profiles = builtin_profiles(1);
+    database
+        .seed_profiles(PROFILES_SEEDED, &profiles[..ANTIGRAVITY_PRESETS.start])
+        .await
+        .unwrap()
+}
+
+/// What the daemon does when it starts.
+async fn seed_builtin_profiles(database: &Database) -> Vec<String> {
+    let mut created = seed_first_profiles(database).await;
+    let profiles = builtin_profiles(bridge_core::model::now_ms());
+    created.extend(
+        database
+            .seed_profiles(ANTIGRAVITY_PROFILE_SEEDED, &profiles[ANTIGRAVITY_PRESETS])
+            .await
+            .unwrap(),
+    );
+    created
+}
+
+fn ids(profiles: &[AgentProfile]) -> Vec<&str> {
+    profiles.iter().map(|profile| profile.id.as_str()).collect()
+}
+
 #[tokio::test]
 async fn builtin_profiles_are_seeded_once() {
     let (database, _dir) = open().await;
-    assert!(database.seed_profiles(&builtin_profiles(1)).await.unwrap());
+    assert_eq!(seed_builtin_profiles(&database).await.len(), 5);
     let profiles = database.list_profiles().await.unwrap();
     assert_eq!(profiles.len(), builtin_profiles(1).len());
     for profile in &profiles {
         assert!(database.delete_profile(&profile.id).await.unwrap());
     }
-    assert!(!database.seed_profiles(&builtin_profiles(1)).await.unwrap());
+    assert!(seed_builtin_profiles(&database).await.is_empty());
     assert!(database.list_profiles().await.unwrap().is_empty());
+}
+
+/// AGY-01, AGY-02, AGY-03: a new installation has Antigravity with the other built-in agents,
+/// starting `agy` with nothing added.
+#[tokio::test]
+async fn agy03_a_new_database_has_the_antigravity_profile() {
+    let (database, _dir) = open().await;
+    seed_builtin_profiles(&database).await;
+    let profiles = database.list_profiles().await.unwrap();
+    assert_eq!(
+        ids(&profiles),
+        [
+            "codex",
+            "claude-code",
+            "opencode",
+            "gemini-cli",
+            "antigravity"
+        ]
+    );
+    let antigravity = database.get_profile("antigravity").await.unwrap().unwrap();
+    assert_eq!(antigravity.name, "Antigravity");
+    assert_eq!(antigravity.command, "agy");
+    assert!(antigravity.args.is_empty());
+    assert!(antigravity.env.is_empty());
+    assert_eq!(antigravity.adapter, None);
+    assert!(antigravity.verified);
+}
+
+/// AGY-04: a database written by the published v1.0.0-rc.1 binary (`scripts/make-db-fixture.mjs`)
+/// receives Antigravity on the first start and never again; everything else stays as it was.
+#[tokio::test]
+async fn agy04_a_database_written_by_rc1_receives_antigravity_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("agent-bridge.db");
+    std::fs::copy(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/v1.0.0-rc.1.db"),
+        &path,
+    )
+    .expect("fixture copied");
+    let database = Database::open(&path).await.unwrap();
+    let before = database.list_profiles().await.unwrap();
+    let sessions = database.list_sessions().await.unwrap();
+    assert_eq!(before.len(), 7);
+    assert!(!before.iter().any(|profile| profile.id == "antigravity"));
+
+    assert_eq!(seed_builtin_profiles(&database).await, ["antigravity"]);
+    let after = database.list_profiles().await.unwrap();
+    assert_eq!(after.len(), 8);
+    assert_eq!(after[..7], before[..], "the other profiles are unchanged");
+    assert_eq!(after[7].id, "antigravity");
+    assert_eq!(after[7].command, "agy");
+    assert_eq!(database.list_sessions().await.unwrap(), sessions);
+
+    for _ in 0..2 {
+        assert!(seed_builtin_profiles(&database).await.is_empty());
+    }
+    assert_eq!(database.list_profiles().await.unwrap(), after);
+    database.close().await;
+    assert_eq!(schema_version(&path).await, 5);
+    assert_eq!(backups(dir.path()), Vec::<String>::new());
+}
+
+/// AGY-05: a profile the user already has with the id `antigravity`, or that already runs `agy`,
+/// is kept as it is and no second Antigravity is added.
+#[tokio::test]
+async fn agy05_an_existing_antigravity_profile_is_kept_and_not_doubled() {
+    let installed = if cfg!(windows) {
+        r"C:\Tools\Antigravity\AGY.EXE"
+    } else {
+        "/home/me/.local/bin/agy"
+    };
+    for (id, command) in [
+        ("antigravity", "agy"),
+        ("antigravity", "/opt/agy/bin/agy-preview"),
+        ("my-agy", "agy"),
+        ("my-agy", installed),
+    ] {
+        let (database, _dir) = open().await;
+        seed_first_profiles(&database).await;
+        let mut own = profile(id);
+        own.name = "My Antigravity".into();
+        own.command = command.into();
+        own.args = vec!["--sandbox".into()];
+        database.insert_profile(&own).await.unwrap();
+
+        assert!(
+            seed_builtin_profiles(&database).await.is_empty(),
+            "{id} {command}"
+        );
+        let profiles = database.list_profiles().await.unwrap();
+        assert_eq!(profiles.len(), 5, "{id} {command}");
+        assert_eq!(database.get_profile(id).await.unwrap(), Some(own));
+    }
+}
+
+/// AGY-06: a built-in profile deleted before the upgrade stays deleted.
+#[tokio::test]
+async fn agy06_built_in_profiles_deleted_before_the_upgrade_stay_deleted() {
+    let (database, _dir) = open().await;
+    seed_first_profiles(&database).await;
+    assert!(database.delete_profile("gemini-cli").await.unwrap());
+    assert!(database.delete_profile("codex").await.unwrap());
+    let mut custom = profile("custom");
+    custom.created_at = 50;
+    database.insert_profile(&custom).await.unwrap();
+
+    assert_eq!(seed_builtin_profiles(&database).await, ["antigravity"]);
+    assert_eq!(
+        ids(&database.list_profiles().await.unwrap()),
+        ["claude-code", "opencode", "custom", "antigravity"]
+    );
+    assert_eq!(database.get_profile("custom").await.unwrap(), Some(custom));
+}
+
+/// AGY-07: once Antigravity was added, deleting it is final.
+#[tokio::test]
+async fn agy07_a_deleted_antigravity_profile_does_not_come_back() {
+    let (database, _dir) = open().await;
+    seed_first_profiles(&database).await;
+    assert_eq!(seed_builtin_profiles(&database).await, ["antigravity"]);
+    assert!(database.delete_profile("antigravity").await.unwrap());
+    for _ in 0..2 {
+        assert!(seed_builtin_profiles(&database).await.is_empty());
+    }
+    assert_eq!(
+        ids(&database.list_profiles().await.unwrap()),
+        ["codex", "claude-code", "opencode", "gemini-cli"]
+    );
 }
 
 #[tokio::test]
@@ -1221,12 +1377,13 @@ async fn ext32_a_database_written_by_version_0_4_0_is_upgraded_without_loss() {
     );
 }
 
-/// RC-38: databases written by the published v0.5.0 and v0.5.1 binaries (`scripts/make-db-fixture.mjs`)
-/// already have the current schema, so v1.0.0-rc.1 opens them as they are: no migration, no backup,
-/// every row unchanged. v0.5.1 can therefore open them again after v1.0.0-rc.1 used them.
+/// RC-38: databases written by the published v0.5.0, v0.5.1 and v1.0.0-rc.1 binaries
+/// (`scripts/make-db-fixture.mjs`) already have the current schema, so this version opens them as
+/// they are: no migration, no backup, every row unchanged. v0.5.1 can therefore open them again
+/// after this version used them.
 #[tokio::test]
-async fn rc38_databases_written_by_versions_0_5_0_and_0_5_1_open_unchanged() {
-    for version in ["v0.5.0", "v0.5.1"] {
+async fn rc38_databases_written_by_versions_0_5_0_0_5_1_and_1_0_0_rc_1_open_unchanged() {
+    for version in ["v0.5.0", "v0.5.1", "v1.0.0-rc.1"] {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("agent-bridge.db");
         std::fs::copy(
@@ -1235,7 +1392,7 @@ async fn rc38_databases_written_by_versions_0_5_0_and_0_5_1_open_unchanged() {
         )
         .expect("fixture copied");
         assert_eq!(schema_version(&path).await, 5, "{version}");
-        assert_eq!(Database::schema_version(), 5, "v1.0.0-rc.1 keeps schema 5");
+        assert_eq!(Database::schema_version(), 5, "schema 5 is kept");
         let before = table_contents(&path).await;
 
         let database = Database::open(&path).await.unwrap();

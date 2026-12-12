@@ -545,8 +545,8 @@ test("steps 24-25: a v0.1.0 database is upgraded without losing a project or an 
         .getByRole("navigation", { name: "Settings sections" })
         .getByRole("button", { name: "Agents" })
         .click();
-      await expect(settings.getByTestId("agent-row")).toHaveCount(5);
-      for (const name of ["Codex", "Claude Code", "OpenCode", "Gemini CLI", "Line echo"]) {
+      await expect(settings.getByTestId("agent-row")).toHaveCount(6);
+      for (const name of ["Codex", "Claude Code", "OpenCode", "Gemini CLI", "Antigravity", "Line echo"]) {
         await expect(settings.getByTestId("agent-row").filter({ hasText: name })).toHaveCount(1);
       }
       const bearer = await browserToken(view);
