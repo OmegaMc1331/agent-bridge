@@ -114,8 +114,16 @@ impl Database {
         options: SqliteConnectOptions,
         connections: u32,
     ) -> Result<Self, StorageError> {
+        // The connections stay open for the daemon's life. sqlx otherwise closes
+        // one after ten idle minutes or thirty minutes of use and opens another,
+        // and opening one runs `PRAGMA journal_mode`, which waits for the locks
+        // of the other connections: on a disk slowed for a few seconds (an
+        // antivirus scanning the data folder), it outlasted the busy timeout
+        // and requests failed with "database is locked".
         let pool = SqlitePoolOptions::new()
             .max_connections(connections)
+            .idle_timeout(None)
+            .max_lifetime(None)
             .connect_with(options)
             .await?;
         Ok(Self {
@@ -1294,4 +1302,20 @@ fn layout_from_row(row: &SqliteRow) -> Result<SavedLayout, StorageError> {
         created_at: row.try_get("created_at")?,
         updated_at: row.try_get("updated_at")?,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Database;
+
+    #[tokio::test]
+    async fn the_connections_are_never_replaced_while_the_daemon_runs() {
+        let folder = tempfile::tempdir().unwrap();
+        let database = Database::open(&folder.path().join("bridge.db"))
+            .await
+            .unwrap();
+        let options = database.pool.options();
+        assert_eq!(options.get_idle_timeout(), None);
+        assert_eq!(options.get_max_lifetime(), None);
+    }
 }
