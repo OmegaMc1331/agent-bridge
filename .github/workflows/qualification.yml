@@ -486,6 +486,20 @@ jobs:
             --before "$(ls measurements/git-before-*.json | paste -sd, -)" \
             --after "$(ls measurements/git-after-*.json | paste -sd, -)" \
             --out "measurements/git-comparison-${{ matrix.os }}.json"
+      - name: Interleaved measurements with 20 sessions
+        run: |
+          set -euo pipefail
+          for pair in $(seq "$PAIRS"); do
+            if [ $((pair % 2)) -eq 1 ]; then order="before after"; else order="after before"; fi
+            for build in $order; do
+              if [ "$build" = before ]; then bin="$BEFORE_BIN"; else bin="$AFTER_BIN"; fi
+              AGENT_BRIDGE_BIN="$bin" node scripts/measure.mjs --sessions 20 --out "measurements/s20-$build-$pair.json" > /dev/null
+            done
+          done
+          node scripts/compare-measurements.mjs \
+            --before "$(ls measurements/s20-before-*.json | paste -sd, -)" \
+            --after "$(ls measurements/s20-after-*.json | paste -sd, -)" \
+            --out "measurements/s20-comparison-${{ matrix.os }}.json"
       - name: Install the terminal emulator used to check screens
         working-directory: web
         run: npm ci
