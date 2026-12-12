@@ -37,7 +37,7 @@ on:
         description: SIGINT trials per shell for the installer test stub
         default: "200"
       jobs:
-        description: Jobs to run, all or a comma-separated list of activity, scenarios, git, restoration, stub, performance, integrations, endurance, liveness and extended-endurance
+        description: Jobs to run, all or a comma-separated list of activity, scenarios, git, restoration, stub, performance, integrations, sdk-matrix, endurance, liveness and extended-endurance
         default: all
 
 permissions:
@@ -616,6 +616,97 @@ jobs:
         if: ${{ !cancelled() }}
         with:
           name: integration-performance-${{ matrix.os }}
+          path: measurements
+          retention-days: 30
+
+  sdk-matrix:
+    name: Published SDKs against both releases (${{ matrix.os }})
+    if: ${{ !inputs.jobs || inputs.jobs == 'all' || contains(format(',{0},', inputs.jobs), ',sdk-matrix,') }}
+    needs: web
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    env:
+      BASELINE: v0.5.1
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable branch
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: sdk/typescript/package-lock.json
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: web-dist
+          path: web/dist
+      - name: Build the candidate
+        run: cargo build --locked -p agent-bridge
+      - name: Download the baseline release
+        run: |
+          set -euo pipefail
+          target="$(rustc -vV | sed -n 's/^host: //p')"
+          archive=$(bash scripts/fetch-release.sh "$BASELINE" "$target" baseline)
+          case "$archive" in
+          *.zip) 7z x -y -obaseline "$archive" > /dev/null ;;
+          *) tar -xzf "$archive" -C baseline ;;
+          esac
+          suffix=""
+          if [ "${{ runner.os }}" = "Windows" ]; then suffix=".exe"; fi
+          echo "BEFORE_BIN=$PWD/baseline/agent-bridge-$BASELINE-$target/agent-bridge$suffix" >> "$GITHUB_ENV"
+          echo "AFTER_BIN=$PWD/target/debug/agent-bridge$suffix" >> "$GITHUB_ENV"
+      - name: Download the SDK packages of v0.5.0 and v0.5.1
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for tag in v0.5.0 v0.5.1; do
+            version="${tag#v}"
+            gh release download "$tag" --repo "$GITHUB_REPOSITORY" --dir "sdk-$version" \
+              --pattern SHA256SUMS --pattern "agent-bridge-sdk-$version.crate" --pattern "agent-bridge-sdk-$version.tgz"
+            for name in "agent-bridge-sdk-$version.crate" "agent-bridge-sdk-$version.tgz"; do
+              expected=$(grep -F "  $name" "sdk-$version/SHA256SUMS" | cut -d ' ' -f 1)
+              if command -v sha256sum > /dev/null; then
+                actual=$(sha256sum "sdk-$version/$name" | cut -d ' ' -f 1)
+              else
+                actual=$(shasum -a 256 "sdk-$version/$name" | cut -d ' ' -f 1)
+              fi
+              if [ -z "$expected" ] || [ "$expected" != "$actual" ]; then
+                echo "$name does not match the SHA256SUMS of $tag" >&2
+                exit 1
+              fi
+            done
+            rm "sdk-$version/SHA256SUMS"
+          done
+      - name: Package the candidate's SDKs
+        run: |
+          set -euo pipefail
+          version="$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)"
+          mkdir -p sdk-candidate
+          cargo package -p agent-bridge-sdk --locked --no-verify
+          cp "target/package/agent-bridge-sdk-${version}.crate" sdk-candidate/
+          (cd sdk/typescript && npm ci && npm run build && npm pack --pack-destination ../../sdk-candidate)
+          ls sdk-candidate
+      - name: Each SDK against each release
+        run: |
+          set -euo pipefail
+          mkdir -p measurements
+          node scripts/sdk-matrix.mjs --daemon "$AFTER_BIN" --daemon "$BEFORE_BIN" \
+            --sdk sdk-0.5.0 --sdk sdk-0.5.1 --sdk sdk-candidate > "measurements/sdk-matrix-${{ matrix.os }}.json"
+          cat "measurements/sdk-matrix-${{ matrix.os }}.json"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: ${{ !cancelled() }}
+        with:
+          name: sdk-matrix-${{ matrix.os }}
           path: measurements
           retention-days: 30
 
