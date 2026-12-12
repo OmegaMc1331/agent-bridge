@@ -41,10 +41,17 @@ function Test-UserPath {
 if (-not $Stable) { $Stable = $Expected }
 $candidate = $Expected -ne $Stable
 
+# The options are written out as in the documented commands. Splatted from a
+# hashtable, a switch arrives as -AllowDowngrade:$true, and Windows PowerShell 5.1
+# hands its value on through the installer's @args as a separate positional
+# argument, which the installer rejects.
 function Install-Version([string]$Version, [switch]$AllowDowngrade) {
-    $arguments = @{ Version = $Version }
-    if ($AllowDowngrade) { $arguments.AllowDowngrade = $true }
-    & ([scriptblock]::Create((Invoke-RestMethod "$base/install.ps1"))) @arguments 6>&1 | Out-String -Width $width
+    $installer = [scriptblock]::Create((Invoke-RestMethod "$base/install.ps1"))
+    if ($AllowDowngrade) {
+        & $installer -Version $Version -AllowDowngrade 6>&1 | Out-String -Width $width
+    } else {
+        & $installer -Version $Version 6>&1 | Out-String -Width $width
+    }
 }
 
 Invoke-RestMethod "$base/install.ps1" | Invoke-Expression
@@ -58,7 +65,7 @@ if ($candidate) {
     Assert-That (Test-Path -LiteralPath (Join-Path $data 'agent-bridge.db')) 'the stable release wrote no database'
     Assert-That ((Install-Version $Expected) -match 'is a pre-release') "the installer did not say $Expected is a pre-release"
     $default = Invoke-RestMethod "$base/install.ps1" | Invoke-Expression 6>&1 | Out-String -Width $width
-    Assert-That ($default -match "newer than the latest stable release \($([regex]::Escape($Stable))\)") "the documented command did not leave $Expected alone"
+    Assert-That ($default -match "newer than the latest stable release \($([regex]::Escape($Stable))\)") "the documented command did not leave $Expected alone:`n$default"
 }
 Assert-That ((& agent-bridge --version) -eq "agent-bridge $Expected") "the installed version is not $Expected"
 Assert-That ((Test-UserPath) -eq 1) 'the user PATH does not hold the install directory exactly once'
@@ -71,7 +78,7 @@ if ($candidate) {
 } else {
     $again = Invoke-RestMethod "$base/install.ps1" | Invoke-Expression 6>&1 | Out-String -Width $width
 }
-Assert-That ($again -match "Agent Bridge $([regex]::Escape($Expected)) is already installed") 'running the installer again did not report the installed version'
+Assert-That ($again -match "Agent Bridge $([regex]::Escape($Expected)) is already installed") "running the installer again did not report the installed version:`n$again"
 Assert-That ((Test-UserPath) -eq 1) 'running the installer again changed the user PATH'
 Invoke-RestMethod "$base/uninstall.ps1" | Invoke-Expression
 Assert-That ($LASTEXITCODE -eq 1) 'the uninstaller removed a running Agent Bridge'
@@ -79,8 +86,8 @@ Assert-That ((& agent-bridge status --json) -match '"running":true') 'the instal
 & agent-bridge stop --yes
 
 if ($candidate) {
-    Install-Version $Stable -AllowDowngrade | Out-Null
-    Assert-That ((& agent-bridge --version) -eq "agent-bridge $Stable") "going back did not install $Stable"
+    $back = Install-Version $Stable -AllowDowngrade
+    Assert-That ((& agent-bridge --version) -eq "agent-bridge $Stable") "going back did not install ${Stable}:`n$back"
     & agent-bridge start --port 47811
     Assert-That ((& agent-bridge status --json) -match '"running":true') "$Stable did not start on the data $Expected used"
     & agent-bridge stop --yes
