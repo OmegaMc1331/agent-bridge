@@ -280,15 +280,11 @@ fn agy10_antigravity_runs_in_the_selected_worktree_apart_from_another_session() 
     main_terminal.wait_until(&mut main_socket, "the first agent", |t| seen(t, "READY"));
     linked_terminal.wait_until(&mut linked_socket, "the second agent", |t| seen(t, "READY"));
     assert!(repo.join("agy-fixture.txt").exists());
-    assert!(tree.join("agy-fixture.txt").exists());
+    let written = std::fs::read_to_string(tree.join("agy-fixture.txt")).expect("written");
     assert_eq!(
-        dunce::canonicalize(
-            std::fs::read_to_string(tree.join("agy-fixture.txt"))
-                .expect("written")
-                .trim()
-        )
-        .expect("folder"),
-        dunce::canonicalize(&tree).expect("tree")
+        dunce::canonicalize(written.trim()).expect("folder"),
+        dunce::canonicalize(tree.as_path()).expect("tree"),
+        "the second agent runs in the working tree"
     );
 
     linked_socket

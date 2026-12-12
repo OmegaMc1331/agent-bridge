@@ -128,7 +128,7 @@ async fn seed_first_profiles(database: &Database) -> Vec<String> {
     database
         .seed_profiles(PROFILES_SEEDED, &profiles[..ANTIGRAVITY_PRESETS.start])
         .await
-        .unwrap()
+        .expect("the first built-in profiles are seeded")
 }
 
 /// What the daemon does when it starts.
@@ -139,7 +139,7 @@ async fn seed_builtin_profiles(database: &Database) -> Vec<String> {
         database
             .seed_profiles(ANTIGRAVITY_PROFILE_SEEDED, &profiles[ANTIGRAVITY_PRESETS])
             .await
-            .unwrap(),
+            .expect("Antigravity is seeded"),
     );
     created
 }
