@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { isSoftwareRenderer } from "./renderer";
+import { type ProbeContext, isSoftwareRenderer, webglUnsuitable } from "./renderer";
 
 describe("isSoftwareRenderer", () => {
   it("recognises renderers that draw on the processor", () => {
@@ -27,5 +27,27 @@ describe("isSoftwareRenderer", () => {
     ]) {
       expect(isSoftwareRenderer(name), name).toBe(false);
     }
+  });
+});
+
+function probe(lost: boolean, renderer: string | null): ProbeContext {
+  return {
+    RENDERER: 0x1f01,
+    isContextLost: () => lost,
+    getExtension: () => null,
+    getParameter: () => renderer,
+  } as unknown as ProbeContext;
+}
+
+describe("webglUnsuitable", () => {
+  it("draws without WebGL when there is none, when the context is lost from the start, or on the processor", () => {
+    expect(webglUnsuitable(null)).toBe(true);
+    expect(webglUnsuitable(probe(true, null))).toBe(true);
+    expect(webglUnsuitable(probe(false, "llvmpipe (LLVM 15.0.7, 256 bits)"))).toBe(true);
+  });
+
+  it("uses WebGL on a graphics processor, or when the renderer is not named", () => {
+    expect(webglUnsuitable(probe(false, "Apple M2"))).toBe(false);
+    expect(webglUnsuitable(probe(false, null))).toBe(false);
   });
 });

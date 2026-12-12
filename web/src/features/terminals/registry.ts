@@ -7,7 +7,7 @@ import type { TerminalPreferences } from "../../api/types";
 import { DEFAULT_TERMINAL_PREFERENCES } from "../../api/types";
 import { type ConnectionDiagnostics, type ConnectionState, TerminalConnection } from "./connection";
 import { proposeSize } from "./fit";
-import { webglIsSoftware } from "./renderer";
+import { drawWithoutWebgl } from "./renderer";
 import { SEARCH_HIGHLIGHT_LIMIT, type SearchFlags } from "./search";
 import { terminalSink } from "./sink";
 import { TERMINAL_FONT, themeFor } from "./theme";
@@ -258,7 +258,7 @@ export class TerminalHandle {
     term.loadAddon(new Unicode11Addon());
     term.unicode.activeVersion = "11";
     term.open(this.element);
-    if (webglIsSoftware()) {
+    if (drawWithoutWebgl()) {
       this.view = { ...this.view, renderer: "dom" };
     } else {
       try {
