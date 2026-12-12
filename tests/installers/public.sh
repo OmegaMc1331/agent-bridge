@@ -2,16 +2,21 @@
 # Install the published release with the documented command, use it, update
 # nothing, and uninstall it. Runs on a clean CI machine after publication.
 #
-#   sh tests/installers/public.sh <expected version> [<latest stable version>]
+#   sh tests/installers/public.sh <expected version> [<latest stable version> [<earlier pre-release>]]
 #
 # For a pre-release, the second version is the latest stable release: the
 # documented command must install it, the pre-release is installed over it only
 # when asked for by version, keeping the data, and going back to the stable
-# release takes --allow-downgrade and opens the same data.
+# release takes --allow-downgrade and opens the same data. With an earlier
+# pre-release (1.0.0-rc.1), that one is installed by version over the stable
+# release first and used, the expected one is installed over it, and the
+# Antigravity profile, which 1.0.0-rc.2 adds to existing installations, must be
+# there afterwards, also once back on the stable release.
 set -eu
 
 expected=$1
 stable=${2:-$1}
+previous=${3:-}
 base=https://raw.githubusercontent.com/OmegaMc1331/agent-bridge/main
 binary="$HOME/.local/bin/agent-bridge"
 port=47811
@@ -39,6 +44,12 @@ if [ "$expected" != "$stable" ]; then
 	"$binary" start --port "$port"
 	"$binary" stop --yes
 	[ -f "$data/agent-bridge.db" ] || fail "the stable release wrote no database"
+	if [ -n "$previous" ]; then
+		curl -fsSL "$base/install.sh" | sh -s -- --version "$previous" >/dev/null
+		[ "$("$binary" --version)" = "agent-bridge $previous" ] || fail "installing $previous by version failed"
+		"$binary" start --port "$port"
+		"$binary" stop --yes
+	fi
 	# The output is read once the installer is done: grep -q would close the pipe
 	# on its first match, while the installer still writes.
 	said=$(curl -fsSL "$base/install.sh" | sh -s -- --version "$expected")
@@ -54,6 +65,9 @@ found=$("${SHELL:-/bin/sh}" -ic 'command -v agent-bridge' 2>/dev/null || true)
 
 "$binary" start --port "$port"
 "$binary" status --json | grep -q '"running":true' || fail "agent-bridge did not start"
+if [ -n "$previous" ]; then
+	"$binary" profiles export antigravity >/dev/null || fail "Antigravity was not added on the way from $previous"
+fi
 # shellcheck disable=SC2086 # $asked is empty or two words
 curl -fsSL "$base/install.sh" | sh -s -- $asked | grep -q "Agent Bridge $expected is already installed" ||
 	fail "running the installer again did not report the installed version"
@@ -68,6 +82,9 @@ if [ "$expected" != "$stable" ]; then
 	[ "$("$binary" --version)" = "agent-bridge $stable" ] || fail "going back did not install $stable"
 	"$binary" start --port "$port"
 	"$binary" status --json | grep -q '"running":true' || fail "$stable did not start on the data $expected used"
+	if [ -n "$previous" ]; then
+		"$binary" profiles export antigravity >/dev/null || fail "$stable lost the Antigravity profile"
+	fi
 	"$binary" stop --yes
 fi
 
@@ -77,4 +94,4 @@ curl -fsSL "$base/uninstall.sh" | sh
 if grep -rqs "Added by the Agent Bridge installer" "$HOME/.profile" "$HOME/.bashrc" "$HOME/.bash_profile" "$HOME/.zshrc"; then
 	fail "the uninstaller left a PATH setting in a startup file"
 fi
-echo "The published installer and uninstaller work for Agent Bridge $expected${asked:+, installed by version over $stable and back}."
+echo "The published installer and uninstaller work for Agent Bridge $expected${asked:+, installed by version over ${previous:+$previous over }$stable and back}."

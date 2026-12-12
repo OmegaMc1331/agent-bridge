@@ -1,19 +1,24 @@
 # Install the published release with the documented command, use it, and
 # uninstall it. Runs on a clean CI machine after publication.
 #
-#   ./tests/installers/public.ps1 -Expected <version> [-Stable <latest stable version>]
+#   ./tests/installers/public.ps1 -Expected <version> [-Stable <latest stable version>] [-Previous <earlier pre-release>]
 #
 # For a pre-release, -Stable is the latest stable release: the documented
 # command must install it, the pre-release is installed over it only when asked
 # for by version, keeping the data, and going back to the stable release takes
-# -AllowDowngrade and opens the same data.
+# -AllowDowngrade and opens the same data. With -Previous (1.0.0-rc.1), that
+# pre-release is installed by version over the stable release first and used,
+# the expected one is installed over it, and the Antigravity profile, which
+# 1.0.0-rc.2 adds to existing installations, must be there afterwards, also once
+# back on the stable release.
 
 [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingInvokeExpression', '', Justification = 'Runs the documented one-line commands exactly as people do.')]
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)]
     [string]$Expected,
-    [string]$Stable = ''
+    [string]$Stable = '',
+    [string]$Previous = ''
 )
 
 Set-StrictMode -Version 3.0
@@ -63,6 +68,12 @@ if ($candidate) {
     & agent-bridge start --port 47811
     & agent-bridge stop --yes
     Assert-That (Test-Path -LiteralPath (Join-Path $data 'agent-bridge.db')) 'the stable release wrote no database'
+    if ($Previous) {
+        $earlier = Install-Version $Previous
+        Assert-That ((& agent-bridge --version) -eq "agent-bridge $Previous") "installing $Previous by version failed:`n$earlier"
+        & agent-bridge start --port 47811
+        & agent-bridge stop --yes
+    }
     Assert-That ((Install-Version $Expected) -match 'is a pre-release') "the installer did not say $Expected is a pre-release"
     $default = Invoke-RestMethod "$base/install.ps1" | Invoke-Expression 6>&1 | Out-String -Width $width
     Assert-That ($default -match "newer than the latest stable release \($([regex]::Escape($Stable))\)") "the documented command did not leave $Expected alone:`n$default"
@@ -73,6 +84,10 @@ Assert-That ((Test-UserPath) -eq 1) 'the user PATH does not hold the install dir
 & agent-bridge start --port 47811
 Assert-That ($LASTEXITCODE -eq 0) 'agent-bridge did not start'
 Assert-That ((& agent-bridge status --json) -match '"running":true') 'agent-bridge is not running'
+if ($Previous) {
+    & agent-bridge profiles export antigravity | Out-Null
+    Assert-That ($LASTEXITCODE -eq 0) "Antigravity was not added on the way from $Previous"
+}
 if ($candidate) {
     $again = Install-Version $Expected
 } else {
@@ -90,6 +105,10 @@ if ($candidate) {
     Assert-That ((& agent-bridge --version) -eq "agent-bridge $Stable") "going back did not install ${Stable}:`n$back"
     & agent-bridge start --port 47811
     Assert-That ((& agent-bridge status --json) -match '"running":true') "$Stable did not start on the data $Expected used"
+    if ($Previous) {
+        & agent-bridge profiles export antigravity | Out-Null
+        Assert-That ($LASTEXITCODE -eq 0) "$Stable lost the Antigravity profile"
+    }
     & agent-bridge stop --yes
 }
 

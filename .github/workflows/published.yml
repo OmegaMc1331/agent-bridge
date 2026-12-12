@@ -11,6 +11,11 @@ on:
         description: Release tag, for example v1.0.0-rc.1
         required: true
         type: string
+      previous:
+        description: An earlier pre-release to install by version first and upgrade from, for example v1.0.0-rc.1
+        required: false
+        type: string
+        default: ""
       os:
         description: The system to check it on, or all of them
         type: choice
@@ -30,6 +35,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     env:
       TAG: ${{ inputs.tag }}
+      PREVIOUS: ${{ inputs.previous }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -45,16 +51,23 @@ jobs:
             exit 1
           fi
           gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json tagName,isPrerelease --jq '"\(.tagName), pre-release: \(.isPrerelease)"'
+          if [ -n "$PREVIOUS" ]; then
+            if ! [[ "$PREVIOUS" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-[0-9A-Za-z.-]+$ ]]; then
+              echo "not a pre-release tag: $PREVIOUS" >&2
+              exit 1
+            fi
+            gh release view "$PREVIOUS" --repo "$GITHUB_REPOSITORY" --json tagName,isPrerelease --jq '"\(.tagName), pre-release: \(.isPrerelease)"'
+          fi
           echo "version=$(gh api "repos/${GITHUB_REPOSITORY}/releases/latest" --jq .tag_name | sed 's/^v//')" >> "$GITHUB_OUTPUT"
       - name: The public one-line installer
         if: runner.os != 'Windows'
         shell: bash
-        run: bash tests/installers/public.sh "${TAG#v}" "${{ steps.stable.outputs.version }}"
+        run: bash tests/installers/public.sh "${TAG#v}" "${{ steps.stable.outputs.version }}" "${PREVIOUS#v}"
       - name: The public one-line installer on Windows PowerShell 5.1
         if: runner.os == 'Windows'
         shell: powershell
-        run: ./tests/installers/public.ps1 -Expected ($env:TAG.TrimStart('v')) -Stable '${{ steps.stable.outputs.version }}'
+        run: ./tests/installers/public.ps1 -Expected ($env:TAG.TrimStart('v')) -Stable '${{ steps.stable.outputs.version }}' -Previous ($env:PREVIOUS.TrimStart('v'))
       - name: The public one-line installer on PowerShell 7
         if: runner.os == 'Windows'
         shell: pwsh
-        run: ./tests/installers/public.ps1 -Expected ($env:TAG.TrimStart('v')) -Stable '${{ steps.stable.outputs.version }}'
+        run: ./tests/installers/public.ps1 -Expected ($env:TAG.TrimStart('v')) -Stable '${{ steps.stable.outputs.version }}' -Previous ($env:PREVIOUS.TrimStart('v'))
