@@ -42,7 +42,7 @@ The jobs run with `contents: read`; only the publishing job can write to the rep
 2. Check the release page: title, notes, assets, pre-release flag, the latest release.
 3. Record the run numbers in the qualification document and `DELIVERY.md`, and push that to `main`.
 
-If a post-publication check fails, the release stays as published, the failure is recorded, and the fix goes into the next version.
+If a post-publication check fails, the release stays as published, the failure is recorded, and the fix goes into the next version. When the failure was in a test rather than in the release, fix the test on `main` and run the **Published release** workflow (`.github/workflows/published.yml`) with the tag: it runs the public installer tests of `main` against the release as published, on every system.
 
 ## Supply chain
 

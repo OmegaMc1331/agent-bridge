@@ -1,0 +1,55 @@
+name: Published release
+
+# Installs a release that is already published with the documented one-line
+# commands, on each target, as the release workflow's last job does right after
+# publishing. For checking a release again with the tests of `main`.
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag, for example v1.0.0-rc.1
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  published:
+    name: Install ${{ inputs.tag }} on ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest, ubuntu-24.04-arm, macos-latest, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    env:
+      TAG: ${{ inputs.tag }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - name: The release and the latest stable release
+        id: stable
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "not a release tag: $TAG" >&2
+            exit 1
+          fi
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json tagName,isPrerelease --jq '"\(.tagName), pre-release: \(.isPrerelease)"'
+          echo "version=$(gh api "repos/${GITHUB_REPOSITORY}/releases/latest" --jq .tag_name | sed 's/^v//')" >> "$GITHUB_OUTPUT"
+      - name: The public one-line installer
+        if: runner.os != 'Windows'
+        shell: bash
+        run: bash tests/installers/public.sh "${TAG#v}" "${{ steps.stable.outputs.version }}"
+      - name: The public one-line installer on Windows PowerShell 5.1
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: ./tests/installers/public.ps1 -Expected ($env:TAG.TrimStart('v')) -Stable '${{ steps.stable.outputs.version }}'
+      - name: The public one-line installer on PowerShell 7
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./tests/installers/public.ps1 -Expected ($env:TAG.TrimStart('v')) -Stable '${{ steps.stable.outputs.version }}'
