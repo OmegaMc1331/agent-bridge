@@ -11,6 +11,11 @@ on:
         description: Release tag, for example v1.0.0-rc.1
         required: true
         type: string
+      os:
+        description: The system to check it on, or all of them
+        type: choice
+        default: all
+        options: [all, windows-latest, ubuntu-latest, ubuntu-24.04-arm, macos-latest, macos-15-intel]
 
 permissions:
   contents: read
@@ -21,7 +26,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-latest, ubuntu-24.04-arm, macos-latest, macos-15-intel]
+        os: ${{ fromJSON(inputs.os == 'all' && '["windows-latest", "ubuntu-latest", "ubuntu-24.04-arm", "macos-latest", "macos-15-intel"]' || format('["{0}"]', inputs.os)) }}
     runs-on: ${{ matrix.os }}
     env:
       TAG: ${{ inputs.tag }}
