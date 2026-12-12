@@ -8,7 +8,8 @@ Release: **Agent Bridge v1.0.0-rc.2 — Antigravity CLI Support**, a GitHub pre-
 - **Upgrade:** a new installation gets five built-in profiles. An installation made by an earlier version gets Antigravity once, at the first start of v1.0.0-rc.2, unless a profile already has its id or runs `agy`; deleted afterwards, it stays deleted. Schema 5 is kept; no migration was added or changed.
 - **Missing agent:** when the program of a built-in profile is not found, the profile and a failed session say where to get it, and New session links to its page.
 - **Qualification:** AGY-01 to AGY-15 pass with a stand-in program on the five targets. Antigravity CLI 1.5.30 was launched for real on Windows 11 through the profile and the interface, all twelve native steps passed, up to its workspace trust question: by decision no key that confirms anything was typed, so its sign-in and a real exchange were not exercised. Before publication, AGY-16 passed with the real v0.5.0 and v0.5.1 releases on the five targets. CI [49023558640](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49023558640) on `05107f1`: 24 of 24 jobs passed; Runtime qualification [49020999386](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49020999386) and [49023561226](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49023561226): every job passed.
-- **Verdict:** given after publication, once the published release is checked.
+- **Published** on 2026-12-12 as the GitHub pre-release [v1.0.0-rc.2](https://github.com/OmegaMc1331/agent-bridge/releases/tag/v1.0.0-rc.2); v0.5.1 stays the latest release. Every check of the published release passed on the five targets, including the update from v1.0.0-rc.1 and the way back to v0.5.1.
+- **Verdict: GO WITH DOCUMENTED LIMITATIONS.** All twenty acceptance criteria pass; Antigravity CLI is launched for real but not authenticated or used for a real exchange, on Windows only.
 
 ## Baseline
 
@@ -50,13 +51,16 @@ The details, with every scenario and its evidence, are in the [v1.0.0-rc.2 quali
 | CI [49022548569](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49022548569) | `0086248` | Every job that finished passed (Rust on three systems among them); cancelled by the next run before the end-to-end and installer jobs ended |
 | Runtime qualification [49023561226](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49023561226) | `05107f1` | Git operations with the AGY and program resolution tests on the five targets: 6 of 6 passed |
 | CI [49023558640](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49023558640) | `05107f1` | 24 of 24 passed: Rust, Clippy, MSRV, audit, web, end-to-end on three systems, SDKs and API contract, terminal fidelity, release binaries and installers on five targets |
+| CI [49027064596](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49027064596) | `aba9b36` on `main` | The release commit: 24 of 24 passed, before the tag was pushed |
+| Release [49030250696](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49030250696) | tag `v1.0.0-rc.2` | 26 of 26 passed: builds, installers, publication, checks of the published release |
+| Published release [49033596081](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49033596081) | `main`, against the release | From v1.0.0-rc.1, on the five targets: 5 of 5 passed |
 
 | Scenarios | Result |
 |---|---|
 | AGY-01 to AGY-15 | PASS on the five targets with the stand-in program; AGY-09 to AGY-15 also with the real CLI on Windows |
-| AGY-16 | PASS before publication; checked again after publication |
+| AGY-16 | PASS before publication (v0.5.0 and v0.5.1 to the candidate) and after it (v0.5.1 to v1.0.0-rc.1 to v1.0.0-rc.2 and back), on the five targets |
 | Native steps 1 to 12 | PASS on Windows 11 with Antigravity CLI 1.5.30, without answering its trust question |
-| AC-01 to AC-20 | PASS before publication: AC-01 to AC-13, AC-16 and AC-20; AC-14, AC-15 and AC-17 to AC-19 depend on the published release |
+| AC-01 to AC-20 | PASS, 20 of 20: AC-01 to AC-13, AC-16 and AC-20 before publication; AC-14, AC-15 and AC-17 to AC-19 on the published release ([qualification](docs/v1.0.0-rc.2-qualification.md#acceptance-criteria)) |
 
 The capture of the agent picker with Antigravity, taken from the interface during the native run, is [docs/images/new-session-antigravity.png](docs/images/new-session-antigravity.png).
 
@@ -65,15 +69,39 @@ The capture of the agent picker with Antigravity, taken from the interface durin
 | Item | Value |
 |---|---|
 | Identity | `OmegaMc1331 <104301205+OmegaMc1331@users.noreply.github.com>`, the identity configured in the repository; it was not changed |
-| New commits | From `5cdc43c`: every one authored and committed by that identity, none signed, as in earlier versions |
+| New commits | From `5cdc43c`: 12 up to the release commit `aba9b36`, then the commit that records the publication. Every one authored and committed by that identity, none signed, as in earlier versions |
 | AI co-authors | None: no `Co-authored-by` or other trailer, and no message mentions a generator or an assistant (`git log --format=%B 5cdc43c..`) |
-| History | `5cdc43c` is an ancestor of the work; no merge, no rewrite, no force push |
-| Tags | v1.0.0-rc.1 and every earlier tag unchanged |
+| History | `5cdc43c` is an ancestor of the work; `main` moved only by fast-forward (`5cdc43c` to `aba9b36`, then the record after publication); no merge, no rewrite, no force push |
+| Tags | `v1.0.0-rc.2` added (annotated, object `7cfd537`, on `aba9b36`, by the configured identity, not signed, like the earlier tags). `v1.0.0-rc.1` (object `e9f72b0` on `96005b4`) and every earlier tag unchanged; no tag moved or deleted |
 | Branches | Only `release-candidate` and `main` pushed; the other branches not touched |
 
 ## Release
 
-Recorded after publication.
+| Item | Value |
+|---|---|
+| Release | [Agent Bridge v1.0.0-rc.2 — Antigravity CLI Support](https://github.com/OmegaMc1331/agent-bridge/releases/tag/v1.0.0-rc.2), published 2026-12-12 22:16 UTC by the release workflow |
+| Kind | Pre-release, not a draft; never marked latest; `releases/latest` is still v0.5.1, checked by the workflow and again afterwards |
+| Release commit | `aba9b36` on `main`, fast-forward from `5cdc43c`; its product code is that of `0c7645c` |
+| Notes | The `## [1.0.0-rc.2] - 2026-12-12` section of `CHANGELOG.md`, then the checksums and how to verify them |
+| SDKs | Attached to the release only; nothing was published to crates.io or npm |
+| v1.0.0-rc.1 | Its tag, release and seven files unchanged: same sizes and SHA-256 as recorded at its publication |
+
+| File | Bytes | SHA-256 |
+|---|---|---|
+| `agent-bridge-v1.0.0-rc.2-x86_64-pc-windows-msvc.zip` | 5,824,822 | `ce4cb5289d042df0e5a11573277433055e56aadcc224d8bd17c1bfe9e9a53286` |
+| `agent-bridge-v1.0.0-rc.2-x86_64-unknown-linux-gnu.tar.gz` | 5,739,313 | `bb131ce49b3d26fb5fcd784f24fbac74a6a0e509272c1d88f0b248cdec20ae0a` |
+| `agent-bridge-v1.0.0-rc.2-aarch64-unknown-linux-gnu.tar.gz` | 5,449,179 | `46ba7e0bd17954044c8e0e5fc0ad9ab2300f41f41d0ca1febabb17c1e247586f` |
+| `agent-bridge-v1.0.0-rc.2-aarch64-apple-darwin.tar.gz` | 5,244,069 | `833000041613f322e8756a64de431833be8f85257af32e79ed5cc1e62d895c0a` |
+| `agent-bridge-v1.0.0-rc.2-x86_64-apple-darwin.tar.gz` | 5,608,061 | `187cb6b1040c7f692c77c84457b7aaf3efd94b474dc20008b31831ccfbb0bb58` |
+| `agent-bridge-sdk-1.0.0-rc.2.crate` | 23,528 | `a9e21cdd28ed2ed41ba2acf603b31861c66dd8f6006987b04f2e70caf3857489` |
+| `agent-bridge-sdk-1.0.0-rc.2.tgz` | 11,441 | `227000459cd2b0c64eee47734dd162fad32889524e375da8d58690b400d79547` |
+
+**After publication** ([qualification](docs/v1.0.0-rc.2-qualification.md#after-publication)):
+
+- checksums and GitHub's digests of the eight files, and their build attestations (made by `release.yml` at `refs/tags/v1.0.0-rc.2`), checked by the release run and again locally in an empty folder: OK;
+- each published binary reports `agent-bridge 1.0.0-rc.2`, upgrades an older database, answers the integration API 1.0 and 1.1, and works with an adapter, on the five targets; the published SDK packages work against it;
+- the public installers on the five targets: the documented command installs v0.5.1 and leaves the candidate alone; the candidate installs by name; v0.5.1 comes back with `--allow-downgrade` on the same data;
+- from v1.0.0-rc.1 (Published release run, `previous: v1.0.0-rc.1`): v0.5.1, then v1.0.0-rc.1, then v1.0.0-rc.2, each installed by version; Antigravity is present after the update and still present once back on v0.5.1, on the five targets.
 
 ## Known limitations
 
@@ -85,4 +113,13 @@ Recorded after publication.
 
 ## Release candidate verdict
 
-Given after publication.
+**GO WITH DOCUMENTED LIMITATIONS.**
+
+- All twenty acceptance criteria pass, each with its evidence in the [qualification](docs/v1.0.0-rc.2-qualification.md#acceptance-criteria): AC-01 to AC-13, AC-16 and AC-20 before publication, AC-14, AC-15 and AC-17 to AC-19 on the published release.
+- AGY-01 to AGY-16 pass: with a stand-in program on the five targets, with the real releases for the installation paths, and AGY-09 to AGY-15 also with the real Antigravity CLI on Windows.
+- The only failure met, Clippy on two test helpers in CI, was fixed in the code and not hidden by running again.
+- What is not proven is written where users read it: Antigravity CLI was not authenticated or used for a real exchange through Agent Bridge, was run for real on Windows only, and has no adapter; the long campaigns of v1.0.0-rc.1 were not repeated.
+
+## Stable release readiness
+
+**ADDITIONAL QUALIFICATION REQUIRED**, as for v1.0.0-rc.1: the continuous 24-hour run and real agents on Linux and macOS remain, now for Antigravity CLI too, with a real exchange where one is authorised. They belong to the final qualification, on the final candidate.
