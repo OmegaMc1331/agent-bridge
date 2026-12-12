@@ -20,7 +20,7 @@ Browsers are refused: a request with an `Origin` header or any `Sec-Fetch-*` hea
 ```json
 {
   "product": "Agent Bridge",
-  "product_version": "0.5.1",
+  "product_version": "1.0.0-rc.1",
   "api_version": "1.1",
   "api_versions": ["1.0", "1.1"],
   "adapter_protocol_version": "1.0",
