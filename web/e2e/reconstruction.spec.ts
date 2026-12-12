@@ -126,6 +126,22 @@ async function open(name: Name) {
   await expect(tab(name)).toHaveAttribute("aria-selected", "true");
 }
 
+/** Starts noting each size the terminal's view takes, to tell a mismatch after a move what the view went through. */
+async function noteSizes(name: Name) {
+  await terminalOf(name).evaluate((host) => {
+    const seen = [host.getAttribute("data-size") ?? "none"];
+    (window as unknown as { sizesSeen: string[] }).sizesSeen = seen;
+    new MutationObserver(() => seen.push(host.getAttribute("data-size") ?? "none")).observe(host, {
+      attributes: true,
+      attributeFilter: ["data-size"],
+    });
+  });
+}
+
+async function sizesSeen(): Promise<string> {
+  return page.evaluate(() => ((window as unknown as { sizesSeen?: string[] }).sizesSeen ?? []).join(" > "));
+}
+
 async function moveTab(name: Name, group: number) {
   await tab(name).click({ button: "right" });
   await page.getByRole("menuitem", { name: `Move to group ${String(group)}` }).click();
@@ -322,7 +338,17 @@ test("history kept after the scrollback is increased is restored, and dropped hi
 });
 
 test("every view rebuilt after reconnecting with several sessions running matches a live terminal", async () => {
+  await noteSizes("tmux");
   await moveTab("tmux", 2);
+  await expect
+    .poll(
+      async () => {
+        const mismatch = await difference("tmux");
+        return mismatch === null ? null : `${mismatch}; the view's sizes: ${await sizesSeen()}`;
+      },
+      { message: "tmux matches a terminal that never reconnected after its move" },
+    )
+    .toBeNull();
   await expectFaithful("tmux");
   await page.reload();
   await expect(page.getByTestId("group")).toHaveCount(2);
