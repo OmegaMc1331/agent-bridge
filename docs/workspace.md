@@ -47,7 +47,7 @@ The daemon decides this from output positions, not the interface. Each terminal 
 
 The workspace is stored by the daemon and shared by every window that is signed in: open a second window and it shows the same groups and tabs. Every saved change carries the revision it was based on. When two windows change the workspace at the same time, the daemon accepts the first change and refuses the second with `409 Conflict`; the refused window loads the newer workspace and says so ("The workspace was changed in another window"). An older window never silently overwrites a newer workspace.
 
-Each session still has a single **controller**, the view whose keyboard input and size reach the agent. Other views of the session are view-only: they show the same output, and typing in them shows a reminder instead of sending keys. *Take control* moves control to that view. A view that is on screen takes control from a controller that is hidden.
+Each session still has a single **controller**, the view whose keyboard input and size reach the agent. Other views of the session are view-only: they show the same output, and typing in them shows a reminder instead of sending keys. *Take control* moves control to that view. A view that is on screen takes control from a controller that is hidden, or whose page has stopped responding for 30 seconds ([liveness](terminal-protocol.md#liveness)).
 
 ## Sidebar
 

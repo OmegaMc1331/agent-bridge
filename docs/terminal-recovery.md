@@ -29,7 +29,7 @@ The view is then **live**. When a deadline passes, or the socket closes or fails
 
 Abandoning an attempt clears its deadline, detaches the socket's handlers and closes the socket (code 1000). Every handler also checks, before doing anything, that its socket is still the current one. So an obsolete attempt whose answer arrives late cannot write into the terminal, change the view's state or size, send input, or become the controller: its messages are dropped. The daemon detaches a client when its connection closes; if the closed client was the controller, control passes to a visible client.
 
-The interface does not count on the daemon to notice a vanished page: a page closes its sockets when it unloads, and the operating system closes them when the browser process ends. The daemon does not ping terminal clients. A socket kept open by a page that froze without closing stays attached, and keeps control if it had it, until the connection closes; another window can take control at any time with **Take control**.
+A page closes its sockets when it unloads, and the operating system closes them when the browser process ends. A page that froze without closing is caught by the daemon instead: a page speaks at least every 10 seconds, and one that has said nothing for 30 seconds is unresponsive and gives control to a view on screen; after 120 seconds it is disconnected with code `4001`. When it speaks again it does not take control back by itself ([liveness](terminal-protocol.md#liveness)). Another window can take control at any time with **Take control**.
 
 ## Sessions that ended while the view was away
 

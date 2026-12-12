@@ -157,6 +157,15 @@ The full threat model of integrations, and what it does not protect, is in [inte
 
 The audit behind these changes is in [v0.5.1-audit.md](v0.5.1-audit.md).
 
+## Release candidate (v1.0.0-rc.1)
+
+- **A frozen page cannot hold a terminal.** A terminal page must speak at least every 10 seconds; after 30 seconds of silence it gives control to a window on screen, after 120 seconds it is disconnected, and when it answers again it does not take control back by itself. A frozen tab can no longer keep another window from typing, and keystrokes it sends while another window has control never reach the agent. See [liveness](terminal-protocol.md#liveness).
+- **A limited token reads only its own sessions.** A token limited to some projects, a working tree or a session used to have every session read and then filtered, so the time its requests took grew with activity elsewhere (ten times as long after 600 runs in another project). It now reads only those it may see. What timing still reveals is measured in the [audit](v1.0.0-rc.1-audit.md#rc-f08-response-times); no artificial delay is added.
+- **The build pipeline.** Every GitHub Action is pinned to a commit, checkouts keep no credentials, and only the publishing jobs can write. Release archives have checksums and build provenance attestations, but no SBOM, and builds are not bit-for-bit reproducible ([release process](release-process.md)).
+- **A probe of the boundaries.** [`scripts/security-probe.mjs`](../scripts/security-probe.mjs) starts a build on a temporary data folder and checks from outside what this page promises: the security headers, Host and Origin checks, tokens on every route, socket and stream, and that nothing listens beyond the loopback interface. Its result on the candidate is in [`docs/measurements/v1.0.0-rc.1/security-probe`](measurements/v1.0.0-rc.1/security-probe).
+
+The audit of the candidate, area by area, is in [v1.0.0-rc.1-audit.md](v1.0.0-rc.1-audit.md#security-audit).
+
 ## Directory browsing
 
 The folder picker lists directory names and whether each is a Git repository. It never returns file names or contents.

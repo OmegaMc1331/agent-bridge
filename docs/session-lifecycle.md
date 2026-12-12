@@ -71,7 +71,7 @@ Restart stops the session if it is active, clears its terminal, and starts the l
 
 ## Renaming and deleting
 
-Renaming changes only the display name. Deleting removes the session, its launch snapshot and its stored terminal; it is refused while the session is active. The rows are removed, but SQLite may keep their bytes in unused space of the database file, its write-ahead log and the backups of earlier versions until the space is reused; the same goes for a saved screen replaced by a newer one ([security](security.md#hardening-v051)).
+Renaming changes only the display name. Deleting removes the session, its launch snapshot and its stored terminal; it is refused while the session is active. The rows are removed, but SQLite may keep their bytes in unused space of the database file, its write-ahead log and the backups of earlier versions until the space is reused; the same goes for a saved screen replaced by a newer one ([security](security.md#hardening-v051)). With Agent Bridge stopped, `agent-bridge data compact` rewrites the database so that deleted text leaves the file and its log, and `agent-bridge data remove-backup` removes a backup ([data management](data-management.md)).
 
 ## When Agent Bridge stops
 
@@ -80,7 +80,7 @@ Renaming changes only the display name. Deleting removes the session, its launch
 
 ## Terminals and viewers
 
-Any number of views can watch a session: tabs of the workspace in one or several browser windows. One of them is the **controller**: only its keystrokes reach the agent and only its size resizes the terminal. A view that attaches or comes on screen takes control when there is no controller or the controller is hidden; a view on screen keeps control until another view takes it explicitly ("Take control"). When the controller leaves, control passes to a view that is on screen, or else to the one attached longest. Other views are view-only and say so.
+Any number of views can watch a session: tabs of the workspace in one or several browser windows. One of them is the **controller**: only its keystrokes reach the agent and only its size resizes the terminal. A view that attaches or comes on screen takes control when there is no controller or the controller is hidden; a view on screen keeps control until another view takes it explicitly ("Take control"). When the controller leaves, control passes to a view that is on screen, or else to the one attached longest. A view whose page has said nothing for 30 seconds (a frozen or suspended page) counts as hidden, so a view on screen gets control; after 120 seconds of silence it is disconnected, and it never takes control back by itself ([liveness](terminal-protocol.md#liveness)). Other views are view-only and say so.
 
 A session that produces output while none of its views is on screen is marked **unread** in the sidebar until one of its views is shown or it is marked seen. The mark follows the daemon's flag within 250 ms: every change is announced on the event stream, including a new session's first output, and the session's state in the API carries the value last announced, so a window never keeps a mark the daemon has cleared. A session that ends with unread output keeps the mark until it is opened.
 

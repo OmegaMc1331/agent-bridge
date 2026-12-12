@@ -60,7 +60,7 @@ A cursor is an id the token was given, checked against the token's reach on ever
 
 ### What remains observable
 
-- **Timing.** A token sees when its own events happen. The time a request takes depends a little on the size of the whole journal; this was not measured as a channel and is not protected.
+- **Timing.** A token sees when its own events happen. Response times were measured as a channel for 1.0.0-rc.1 ([RC-F08](v1.0.0-rc.1-audit.md#rc-f08-response-times)): a token limited to some projects, a working tree or a session reads only its own sessions, so its requests no longer slow down with activity elsewhere. Its notifications still take about 4% longer after many notifications elsewhere, and a session of another project answers some 25 µs slower than one that does not exist. No delay is added to hide such differences.
 - **Ids.** Event ids are random UUIDs; they carry no count or order.
 - **Its own resources' history.** A token limited to one run sees that run's events and only those (HARD-23); a token limited to a project sees events of that project's sessions and working trees, including those of sessions deleted since.
 

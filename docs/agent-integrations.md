@@ -2,12 +2,17 @@
 
 Agent Bridge ships adapters for three agents. Each is off until you turn it on, works only for the sessions Agent Bridge launches with a profile that names it, and only reports: it never answers, approves, types or changes how the agent behaves.
 
-| Agent | Versions | Capabilities | Native qualification | Status |
-|---|---|---|---|---|
-| Claude Code | 2.1.337 and 2.1.339 (Windows 11) | Connected, disconnected, turn started, completed, failed, input requested, approval requested, approval resolved | Real interaction, again with v0.5.1: two prompts, one approval answered in the terminal, exit, then the adapter turned off while Claude Code ran; every event seen except `turn_failed` and `input_requested`, which no prompt caused, each attributed to the right run; no prompt, tool or credential in events, notifications, runs or logs | **Stable** |
-| Codex CLI | 0.174.0 (Windows 11) | Turn completed | Launched by Agent Bridge with the adapter's `notify` setting; the one prompt sent was refused by the account's usage limit, so no turn completed and nothing was reported | Experimental |
-| OpenCode | 1.19.4 (Windows 11) | Connected, turn started, end of a turn reported as an unknown state; failed, input requested, approval requested, approval resolved declared but not seen; disconnected declared but never sent by OpenCode 1.19.4 | Start, turn started and the end of a turn observed (the turn interrupted, the free models being over their limit); no answer from a model, no question or permission; nothing at exit | Experimental |
-| Gemini CLI | none | none | Not installed on the qualification machine | Not shipped |
+Two things are qualified separately. The **terminal runtime** runs any agent as it would run in your own terminal: a real PTY, input, resizing, reconnection, snapshots and stopping. It does not depend on the agent and is qualified on all five release targets with synthetic programs and recordings of real ones ([runtime qualification](runtime-qualification.md)). The **adapter** is the optional part that lets an agent report its state; it depends on the agent and its version.
+
+| Agent | Version | System | Terminal runtime | Native interaction with the adapter | Capabilities verified with the real agent | Adapter status |
+|---|---|---|---|---|---|---|
+| Claude Code | 2.1.337, 2.1.339, 2.1.340 | Windows 11 | Qualified | Real interaction, with v0.5.0, v0.5.1 and 1.0.0-rc.1: prompts, an approval answered in the terminal, exit, then the adapter turned off while Claude Code ran; each event attributed to the right run; no prompt, tool or credential in events, notifications, runs or logs | Connected, turn started, turn completed, approval requested, approval resolved, disconnected. Declared, never caused by a real prompt: turn failed, input requested | **Stable** |
+| Claude Code | not run | Linux, macOS | Qualified | None: the adapter's hook command is tested with a synthetic agent on all five targets | None | Stable on Windows; untested elsewhere |
+| Codex CLI | 0.174.0 | Windows 11 | Qualified | Launched with the adapter's `notify` setting (v0.5.1); the one prompt was refused by the account's usage limit, so no turn completed. Not run again for 1.0.0-rc.1 | None | Experimental |
+| OpenCode | 1.19.4 | Windows 11 | Qualified | Start, turn started and the end of a turn observed (v0.5.1); no answer from a model, no question or permission. Not run again for 1.0.0-rc.1 | Connected, turn started, end of a turn (reported as an unknown state since 1.0.0-rc.1). Declared, not seen: failed, input requested, approval requested, approval resolved. Disconnected: never sent by OpenCode 1.19.4 | Experimental |
+| Gemini CLI | none | none | Expected to work like any terminal program; not run | No adapter | None | Not shipped |
+
+**Release candidate 1.0.0-rc.1.** By decision, only Claude Code ran real turns for this candidate (2.1.340, step 9 below), on Windows only; running real agents on Linux and macOS was left for later. Codex and OpenCode were tested without a model: the notify command with the payload Codex documents (`codex_notifications_report_completed_turns_only`, and the launch argument and conflict check in `integration_commands_read_manage_and_report_through_the_command_line`) on Windows, Linux x64 and macOS Apple silicon, and the OpenCode plugin run by Node against a daemon (`rc23_opencode_reports_the_end_of_a_turn_as_unknown_never_as_completed`) on all five targets. They stay experimental.
 
 The levels used below: **installed** (the program runs), **launched** (Agent Bridge started it with the adapter's settings), **native event observed** (an event sent by the real agent through its own mechanism reached Agent Bridge), **real interaction** (a person used the agent and every expected event was seen), **fully qualified** (all of that, plus attribution to the right run, turning off, privacy and failure behaviour checked). Only Claude Code is fully qualified. Codex is launched, with no native event observed; OpenCode has native events observed, without a full interaction.
 
@@ -103,6 +108,8 @@ Afterwards, the journal, notifications, runs, integrations and logs held none of
 - `config.toml` was byte for byte the same afterwards.
 
 Codex reports only completed turns through `notify`; its hooks, which could report more, ask the user to trust each one, which Agent Bridge does not go around. An interrupted or refused turn runs no `notify`.
+
+**Release candidate v1.0.0-rc.1.** No Codex turn was run: no model use was authorised for this candidate, and the conflict check still forbids replacing a `notify` of your own. The adapter did not change. Its notify command and launch setting are tested with the payload Codex documents; whether a real Codex 0.174.0 runs `notify` after a completed turn is still unverified.
 
 **Tested with:** Codex CLI 0.174.0 (launch settings and the notify conflict check only) on Windows 11.
 
