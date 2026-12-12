@@ -22,7 +22,7 @@ const { values: options } = parseArgs({
   options: {
     agents: {
       type: "string",
-      default: "codex,claude-code,opencode,gemini-cli",
+      default: "codex,claude-code,opencode,gemini-cli,antigravity",
     },
     settle: { type: "string", default: "8" },
     worktrees: { type: "boolean", default: false },

@@ -1873,3 +1873,6 @@ mod integrations;
 
 #[path = "daemon/liveness.rs"]
 mod liveness;
+
+#[path = "daemon/antigravity.rs"]
+mod antigravity;

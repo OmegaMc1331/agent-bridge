@@ -14,7 +14,7 @@ thread_local! {
 }
 
 fn main() -> ExitCode {
-    if invoked_as_git() {
+    if invoked_as("git") {
         return counted_git();
     }
     let mut args: Vec<String> = std::env::args().skip(1).collect();
@@ -23,6 +23,16 @@ fn main() -> ExitCode {
     while args.len() >= 2 && matches!(args[0].as_str(), "--settings" | "-c") {
         let option: Vec<String> = args.drain(..2).collect();
         INJECTED.with(|injected| injected.borrow_mut().extend(option));
+    }
+    if args.is_empty() && invoked_as("agy") {
+        terminal::enable_vt_output();
+        return match stand_in() {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => {
+                eprintln!("fixture error: {error}");
+                ExitCode::FAILURE
+            }
+        };
     }
     let Some((command, rest)) = args.split_first() else {
         eprintln!("usage: bridge-fixture <command> [args]");
@@ -546,14 +556,32 @@ fn parse<T: std::str::FromStr>(value: Option<&String>, default: T) -> io::Result
     }
 }
 
-fn invoked_as_git() -> bool {
+fn invoked_as(name: &str) -> bool {
     std::env::current_exe()
         .ok()
-        .and_then(|path| {
-            path.file_stem()
-                .map(|stem| stem.eq_ignore_ascii_case("git"))
-        })
+        .and_then(|path| path.file_stem().map(|stem| stem.eq_ignore_ascii_case(name)))
         .unwrap_or(false)
+}
+
+// Copied as `agy` and started without arguments, as the Antigravity profile starts it, the
+// fixture stands in for an interactive agent: it leaves `agy-fixture.txt` in its working
+// directory, reports each new terminal size and echoes what is typed until `q`.
+fn stand_in() -> io::Result<()> {
+    let cwd = std::env::current_dir()?;
+    std::fs::write(cwd.join("agy-fixture.txt"), format!("{}\n", cwd.display()))?;
+    thread::spawn(|| {
+        let mut last = None;
+        loop {
+            if let Ok(current) = terminal::size()
+                && last != Some(current)
+            {
+                let _ = say(&format!("SIZE {}x{}", current.0, current.1));
+                last = Some(current);
+            }
+            thread::sleep(Duration::from_millis(25));
+        }
+    });
+    echo_keys()
 }
 
 // Copied as `git` ahead of the real one on PATH, the fixture records the Git
