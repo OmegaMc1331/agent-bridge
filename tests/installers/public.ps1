@@ -23,6 +23,9 @@ $base = 'https://raw.githubusercontent.com/OmegaMc1331/agent-bridge/main'
 $dir = Join-Path $env:LOCALAPPDATA 'AgentBridge\bin'
 $binary = Join-Path $dir 'agent-bridge.exe'
 $data = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'AgentBridge'
+# Out-String wraps at the console's width (120 on the hosted runners), which split
+# "newer than the latest stable release (...)" across two lines.
+$width = 4096
 
 function Assert-That([bool]$Condition, [string]$Message) {
     if (-not $Condition) {
@@ -41,7 +44,7 @@ $candidate = $Expected -ne $Stable
 function Install-Version([string]$Version, [switch]$AllowDowngrade) {
     $arguments = @{ Version = $Version }
     if ($AllowDowngrade) { $arguments.AllowDowngrade = $true }
-    & ([scriptblock]::Create((Invoke-RestMethod "$base/install.ps1"))) @arguments 6>&1 | Out-String
+    & ([scriptblock]::Create((Invoke-RestMethod "$base/install.ps1"))) @arguments 6>&1 | Out-String -Width $width
 }
 
 Invoke-RestMethod "$base/install.ps1" | Invoke-Expression
@@ -54,7 +57,7 @@ if ($candidate) {
     & agent-bridge stop --yes
     Assert-That (Test-Path -LiteralPath (Join-Path $data 'agent-bridge.db')) 'the stable release wrote no database'
     Assert-That ((Install-Version $Expected) -match 'is a pre-release') "the installer did not say $Expected is a pre-release"
-    $default = Invoke-RestMethod "$base/install.ps1" | Invoke-Expression 6>&1 | Out-String
+    $default = Invoke-RestMethod "$base/install.ps1" | Invoke-Expression 6>&1 | Out-String -Width $width
     Assert-That ($default -match "newer than the latest stable release \($([regex]::Escape($Stable))\)") "the documented command did not leave $Expected alone"
 }
 Assert-That ((& agent-bridge --version) -eq "agent-bridge $Expected") "the installed version is not $Expected"
@@ -66,7 +69,7 @@ Assert-That ((& agent-bridge status --json) -match '"running":true') 'agent-brid
 if ($candidate) {
     $again = Install-Version $Expected
 } else {
-    $again = Invoke-RestMethod "$base/install.ps1" | Invoke-Expression 6>&1 | Out-String
+    $again = Invoke-RestMethod "$base/install.ps1" | Invoke-Expression 6>&1 | Out-String -Width $width
 }
 Assert-That ($again -match "Agent Bridge $([regex]::Escape($Expected)) is already installed") 'running the installer again did not report the installed version'
 Assert-That ((Test-UserPath) -eq 1) 'running the installer again changed the user PATH'
