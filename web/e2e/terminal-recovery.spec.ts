@@ -42,6 +42,8 @@ const NETWORK_REPORTS = [
   /WebSocket is closed before the connection is established/i,
   /The connection to ws:\/\/.* was interrupted/i,
   /can.t establish a connection to the server/i,
+  // WebKit's report of a request made while the daemon was down.
+  /^Failed to load resource: Could not connect to the server\.$/,
 ];
 // The test's relay runs in a script of Playwright's, which has no address. It
 // may forward what the page sent to a socket the daemon is closing (an ended
