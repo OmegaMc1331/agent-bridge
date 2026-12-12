@@ -295,7 +295,9 @@ async function main() {
     };
     if (options.shots) {
       mkdirSync(options.shots, { recursive: true });
-      await dialog.screenshot({
+      // The agent picker only: the line under it shows where the program was
+      // found, a path in the user's home folder.
+      await dialog.locator("fieldset").screenshot({
         path: join(options.shots, `new-session-${options.agent}.png`),
       });
     }
