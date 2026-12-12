@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
 import { join } from "node:path";
 
 import { type Browser, type BrowserContext, type Page, expect, test } from "@playwright/test";
@@ -103,7 +104,11 @@ async function connects(target: Page): Promise<number> {
 async function openWindow(browser: Browser): Promise<Page> {
   const context = await browser.newContext({ viewport: { width: 1200, height: 800 } });
   contexts.push(context);
-  const page = await context.newPage();
+  return signIn(await context.newPage());
+}
+
+/** Signs a page in, shows the session and records what the page sends and logs. */
+async function signIn(page: Page): Promise<Page> {
   const sent: number[] = [];
   framesSent.set(page, sent);
   page.on("websocket", (socket) => {
@@ -131,19 +136,25 @@ async function showSession(page: Page) {
   await expect(terminalOf(page)).toHaveAttribute("data-phase", "live");
 }
 
+/** A port nothing listens on, for the browser's DevTools endpoint. */
+function freePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const server = createServer();
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", () => {
+      const address = server.address();
+      server.close(() => {
+        if (address && typeof address === "object") resolve(address.port);
+        else reject(new Error("no port"));
+      });
+    });
+  });
+}
+
 /** Keeps a measurement with the test and prints it, since the list reporter shows no annotations. */
 function record(annotation: { type: string; description: string }) {
   test.info().annotations.push(annotation);
   console.log(`[${annotation.type}] ${annotation.description}`);
-}
-
-/** Whether the page has become hidden within a few seconds. */
-async function isHidden(page: Page): Promise<boolean> {
-  for (let tries = 0; tries < 10; tries++) {
-    if ((await page.evaluate(() => document.visibilityState)) === "hidden") return true;
-    await new Promise((resolve) => setTimeout(resolve, 500));
-  }
-  return false;
 }
 
 /** The scenarios with two windows need both on screen: a window that the system hides gives control
@@ -426,68 +437,76 @@ test("RC-06 a page that is busy or slowed down for a while keeps control", async
   await closeWindow(controller);
 });
 
-test("RC-06 a tab left in the background stays attached", async ({ browser, browserName }) => {
+test("RC-06 a tab left in the background stays attached", async ({ playwright, browserName }) => {
   test.skip(browserName !== "chromium", "another tab is brought to the front through Chromium's tab strip");
   test.skip(!HEADED, "a headless browser never hides a page; set LIVENESS_HEADED=1");
   test.setTimeout(HIDDEN_FOR + 4 * 60_000);
-  const shown = await openWindow(browser);
-  await expect(terminalOf(shown)).toHaveAttribute("data-controller", "true");
-  const before = await settledTransport(1);
-  const connected = await connects(shown);
-  await shown.evaluate(() => {
-    const ticks: number[] = [];
-    (window as unknown as { livenessTicks: number[] }).livenessTicks = ticks;
-    setInterval(() => ticks.push(Date.now()), 10_000);
+  // Playwright has Chromium treat every page it opens as focused, which keeps a page visible in a background
+  // tab or a minimized window. It leaves the pages of a browser it attaches to with `noDefaults` as the browser
+  // has them, so this scenario starts a browser of its own and attaches to it that way.
+  const port = await freePort();
+  const own = await playwright.chromium.launch({
+    headless: false,
+    channel: process.env.PLAYWRIGHT_CHANNEL || undefined,
+    args: [`--remote-debugging-port=${String(port)}`],
+    ignoreDefaultArgs: ["--disable-background-timer-throttling", "--disable-renderer-backgrounding"],
   });
-  // A new tab of the same window comes to the front, as when a person opens one: the page opens it
-  // itself, since Playwright gives a page of its own a window of its own.
-  const [front] = await Promise.all([
-    shown.context().waitForEvent("page"),
-    shown.evaluate(() => {
-      window.open("about:blank", "_blank");
-    }),
-  ]);
-  await front.bringToFront();
-  const devtools = await shown.context().newCDPSession(shown);
-  let how = "a tab in front of it";
-  if (!(await isHidden(shown))) {
-    // Some window managers keep both visible; minimizing the window hides the page then.
-    const { windowId } = (await devtools.send("Browser.getWindowForTarget")) as { windowId: number };
-    await devtools.send("Browser.setWindowBounds", { windowId, bounds: { windowState: "minimized" } });
-    how = "its window minimized";
-  }
-  await expect
-    .poll(() => shown.evaluate(() => document.visibilityState), {
-      message: "the terminal's page is in the background",
-    })
-    .toBe("hidden");
+  const attached = await playwright.chromium.connectOverCDP(`http://127.0.0.1:${String(port)}`, {
+    noDefaults: true,
+  });
+  try {
+    const context = attached.contexts()[0];
+    if (!context) throw new Error("the attached browser has no default context");
+    const shown = await signIn(await context.newPage());
+    await expect(terminalOf(shown)).toHaveAttribute("data-controller", "true");
+    const before = await settledTransport(1);
+    const connected = await connects(shown);
+    await shown.evaluate(() => {
+      const ticks: number[] = [];
+      (window as unknown as { livenessTicks: number[] }).livenessTicks = ticks;
+      setInterval(() => ticks.push(Date.now()), 10_000);
+    });
+    // Another tab of the same window comes to the front, as when a person switches tabs.
+    const front = await context.newPage();
+    await front.bringToFront();
+    const devtools = await context.newCDPSession(shown);
+    const windowOf = async (page: Page) => {
+      const session = page === shown ? devtools : await context.newCDPSession(page);
+      return ((await session.send("Browser.getWindowForTarget")) as { windowId: number }).windowId;
+    };
+    const sameWindow = (await windowOf(front)) === (await windowOf(shown));
+    await expect
+      .poll(() => shown.evaluate(() => document.visibilityState), {
+        message: `the terminal's tab is in the background (the new tab ${sameWindow ? "shares" : "does not share"} its window)`,
+      })
+      .toBe("hidden");
 
-  const hidden = await watchTransport(new Promise((resolve) => setTimeout(resolve, HIDDEN_FOR)));
-  expect(hidden.samples.every((sample) => sample.clients === 1)).toBe(true);
-  if (how !== "a tab in front of it") {
-    const { windowId } = (await devtools.send("Browser.getWindowForTarget")) as { windowId: number };
-    await devtools.send("Browser.setWindowBounds", { windowId, bounds: { windowState: "normal" } });
+    const hidden = await watchTransport(new Promise((resolve) => setTimeout(resolve, HIDDEN_FOR)));
+    expect(hidden.samples.every((sample) => sample.clients === 1)).toBe(true);
+    await shown.bringToFront();
+    await expect.poll(() => shown.evaluate(() => document.visibilityState)).toBe("visible");
+    await front.close();
+    const gaps = await shown.evaluate(() => {
+      const ticks = (window as unknown as { livenessTicks: number[] }).livenessTicks;
+      return ticks.slice(1).map((tick, index) => tick - (ticks[index] ?? tick));
+    });
+    const after = await transport();
+    expect(after.unresponsive_detaches).toBe(before.unresponsive_detaches);
+    expect(await connects(shown)).toBe(connected);
+    await expect(terminalOf(shown)).toHaveAttribute("data-phase", "live");
+    await expect(terminalOf(shown)).toHaveAttribute("data-controller", "true");
+    await typeLine(shown, "typed after the tab came back");
+    await waitForScreen(token, session.id, (text) => text.includes("LINE typed after the tab came back"));
+    const marked = hidden.samples.filter((sample) => sample.unresponsive_clients > 0).length;
+    record({
+      type: "background",
+      description: `hidden behind another tab for ${String(HIDDEN_FOR)} ms; longest gap between timer ticks ${String(Math.max(0, ...gaps))} ms; marked unresponsive in ${String(marked)} of ${String(hidden.samples.length)} samples`,
+    });
+    await shown.close();
+  } finally {
+    await attached.close();
+    await own.close();
   }
-  await shown.bringToFront();
-  await expect.poll(() => shown.evaluate(() => document.visibilityState)).toBe("visible");
-  await front.close();
-  const gaps = await shown.evaluate(() => {
-    const ticks = (window as unknown as { livenessTicks: number[] }).livenessTicks;
-    return ticks.slice(1).map((tick, index) => tick - (ticks[index] ?? tick));
-  });
-  const after = await transport();
-  expect(after.unresponsive_detaches).toBe(before.unresponsive_detaches);
-  expect(await connects(shown)).toBe(connected);
-  await expect(terminalOf(shown)).toHaveAttribute("data-phase", "live");
-  await expect(terminalOf(shown)).toHaveAttribute("data-controller", "true");
-  await typeLine(shown, "typed after the tab came back");
-  await waitForScreen(token, session.id, (text) => text.includes("LINE typed after the tab came back"));
-  const marked = hidden.samples.filter((sample) => sample.unresponsive_clients > 0).length;
-  record({
-    type: "background",
-    description: `hidden by ${how} for ${HIDDEN_FOR} ms; longest gap between timer ticks ${Math.max(0, ...gaps)} ms; marked unresponsive in ${marked} of ${hidden.samples.length} samples`,
-  });
-  await closeWindow(shown);
 });
 
 test("RC-07 another window takes control explicitly while the controller is stuck", async ({ browser }) => {
