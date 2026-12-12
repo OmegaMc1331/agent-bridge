@@ -197,6 +197,55 @@ async function shiftAndScroll(name: Name): Promise<string> {
   return `${shift}; ${scroll}`;
 }
 
+/**
+ * Where a view that does not match went wrong: the rows that differ, whether a new connection's snapshot
+ * (the daemon's screen) agrees with the view or with the terminal that never reconnected, and the view's
+ * connection counters.
+ */
+async function whereTheViewWentWrong(name: Name): Promise<string> {
+  const expected = await observers[name].viewport();
+  const actual = (await shown(name)).rows ?? [];
+  const differing = expected
+    .map((row, index) => ({ index, row, view: actual[index] ?? "" }))
+    .filter(({ row, view }) => row !== view);
+  const lines = differing
+    .slice(0, 8)
+    .map(
+      ({ index, row, view }) =>
+        `  row ${String(index)}: view ${JSON.stringify(view)}, live ${JSON.stringify(row)}`,
+    );
+  const fresh = await observe(token, sessions[name]);
+  let daemon: string[] = [];
+  try {
+    await expect
+      .poll(async () => (await fresh.viewport()).some((row) => row !== ""), { timeout: 5_000 })
+      .toBe(true);
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    daemon = await fresh.viewport();
+  } finally {
+    fresh.close();
+  }
+  const same = (rows: string[]) =>
+    rows.length === daemon.length && rows.every((row, index) => row === daemon[index]);
+  const verdict = same(actual)
+    ? "a new connection's snapshot shows what the view shows"
+    : same(expected)
+      ? "a new connection's snapshot shows what the live terminal shows"
+      : "a new connection's snapshot matches neither";
+  const counters = await page.evaluate((id) => {
+    const all = (
+      window as unknown as { agentBridgeTerminals?: () => { sessionId: string }[] }
+    ).agentBridgeTerminals?.();
+    return JSON.stringify(all?.find((terminal) => terminal.sessionId === id) ?? null);
+  }, sessions[name]);
+  return [
+    `${String(differing.length)} rows differ:`,
+    ...lines,
+    verdict,
+    `the view's terminal: ${counters}`,
+  ].join("\n");
+}
+
 async function sizesSeen(): Promise<string> {
   return page.evaluate(() => ((window as unknown as { sizesSeen?: string[] }).sizesSeen ?? []).join(" > "));
 }
@@ -399,16 +448,22 @@ test("history kept after the scrollback is increased is restored, and dropped hi
 test("every view rebuilt after reconnecting with several sessions running matches a live terminal", async () => {
   await noteSizes("tmux");
   await moveTab("tmux", 2);
-  await expect
-    .poll(
-      async () => {
-        const mismatch = await difference("tmux");
-        if (mismatch === null) return null;
-        return `${mismatch}; the view's sizes: ${await sizesSeen()}; ${await shiftAndScroll("tmux")}`;
-      },
-      { message: "tmux matches a terminal that never reconnected after its move" },
-    )
-    .toBeNull();
+  try {
+    await expect
+      .poll(
+        async () => {
+          const mismatch = await difference("tmux");
+          if (mismatch === null) return null;
+          return `${mismatch}; the view's sizes: ${await sizesSeen()}; ${await shiftAndScroll("tmux")}`;
+        },
+        { message: "tmux matches a terminal that never reconnected after its move" },
+      )
+      .toBeNull();
+  } catch (error) {
+    throw new Error(`${(error as Error).message}\n${await whereTheViewWentWrong("tmux")}`, {
+      cause: error,
+    });
+  }
   await expectFaithful("tmux");
   await page.reload();
   await expect(page.getByTestId("group")).toHaveCount(2);
