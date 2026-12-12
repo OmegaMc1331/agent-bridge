@@ -16,7 +16,7 @@ Rules **only create notifications**. They never stop, restart, answer or type in
 
 **Settings → Supervision → Notification rules** lists the rules. Each rule has:
 
-![The notification rules in the Supervision settings: the seven built-in rules, four of them on with desktop notifications, and the CPU and memory thresholds with their values](images/notification-rules.png)
+![The notification rules in the Supervision settings: ten of the eleven built-in rules, four of them on with desktop notifications, and the CPU and memory thresholds with their values](images/notification-rules.png)
 
 | Field | Meaning |
 |---|---|

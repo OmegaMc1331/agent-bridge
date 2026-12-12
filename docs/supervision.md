@@ -20,7 +20,7 @@ The view switch at the left of the toolbar shows one of three views. The termina
 | Branch | The branch of the working tree when the run started, or *folder missing*. |
 | Agent | *Unknown*: no integration reports what the agent itself is doing (see [Agent integrations](#agent-integrations)). |
 
-![The Supervision view: seven sessions with their process state, terminal activity, CPU, memory, run and branch, and the details of a load test using 176% of one core, with its CPU and memory over five minutes and its runs](images/supervision.png)
+![The Supervision view: seven sessions with their process state, terminal activity, CPU, memory, run and branch, and the details of a load test using 196% of one core, with its CPU and memory over five minutes and its runs](images/supervision.png)
 
 Columns sort when their header is selected; CPU and memory start with the largest value, and sessions without figures stay last. The filter above the table narrows by name, profile or branch, and by state (running, no recent output, needing attention, not running). Rows are reachable with the keyboard: `Tab` to the table, arrows to move, `Enter` to select.
 

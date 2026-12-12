@@ -159,6 +159,14 @@ function typeHidden(token, sessionId, text) {
   });
 }
 
+function toastsGone(page) {
+  return page.waitForFunction(
+    () => !document.querySelector('div.fixed[aria-live="polite"] > div'),
+    null,
+    { timeout: 15_000 },
+  );
+}
+
 async function shoot(page, name) {
   await sleep(400);
   await page.screenshot({ path: join(out, `${name}.png`) });
@@ -551,6 +559,119 @@ try {
   await sleep(windows ? 1500 : 500);
   await shoot(page, "supervision-open-terminal");
   await api(token, "POST", `/api/v1/sessions/${load.id}/stop`);
+
+  // Integrations, tokens and portable profiles, as Settings shows them.
+  await api(token, "POST", "/api/v1/agents", {
+    id: "reviewer",
+    name: "Claude Code (reviewer)",
+    command: "claude",
+    args: ["--model", "opus"],
+    env: {
+      CLAUDE_CODE_MAX_OUTPUT_TOKENS: "16000",
+      ANTHROPIC_API_KEY: "sk-demo-not-a-real-key",
+    },
+  });
+  const tokenArgs = (name, scopes, project) => [
+    "token",
+    "create",
+    "--name",
+    name,
+    ...scopes.flatMap((scope) => ["--scope", scope]),
+    ...(project ? ["--project", project] : []),
+    "--json",
+  ];
+  for (const args of [
+    tokenArgs("Team dashboard", [
+      "sessions:read",
+      "events:read",
+      "notifications:read",
+    ]),
+    tokenArgs("CI status", ["sessions:read", "events:read"], projects.api.id),
+  ]) {
+    const created = run(...args);
+    if (created.status !== 0)
+      throw new Error(`token create failed: ${created.stderr}`);
+  }
+
+  await page.getByRole("button", { name: "Settings" }).click();
+  const section = (name) =>
+    settings
+      .getByRole("navigation", { name: "Settings sections" })
+      .getByRole("button", { name })
+      .click();
+  await section("Integrations");
+  await settings
+    .getByLabel("Manifest file")
+    .setInputFiles(join(root, "examples", "custom-adapter", "manifest.json"));
+  const rows = settings.getByTestId("integration-row");
+  await rows.filter({ hasText: "Example agent adapter" }).waitFor();
+  const claude = rows
+    .filter({ hasText: "Claude Code adapter" })
+    .locator("button[aria-expanded]");
+  await toastsGone(page);
+  await claude.click();
+  const details = settings.getByTestId("integration-details");
+  await details.getByRole("button", { name: "Turn on…" }).click();
+  const confirm = page.getByRole("dialog", {
+    name: "Turn on Claude Code adapter?",
+  });
+  await confirm.waitFor();
+  await shoot(page, "integration-enable");
+  await confirm.getByRole("button", { name: "Turn on" }).click();
+  await claude.getByText("On", { exact: true }).waitFor();
+  await toastsGone(page);
+  await claude.evaluate((row) => row.scrollIntoView({ block: "start" }));
+  await shoot(page, "integration-enabled");
+  await claude.click();
+  await details.waitFor({ state: "hidden" });
+  await shoot(page, "integrations");
+
+  await section("API tokens");
+  await settings.getByTestId("token-row").first().waitFor();
+  await shoot(page, "tokens");
+  await settings.getByRole("button", { name: "Create token" }).click();
+  const create = page.getByRole("dialog", {
+    name: "Create an integration token",
+  });
+  await create.getByRole("textbox", { name: "Name" }).fill("Status board");
+  await create.getByRole("checkbox", { name: /notifications:read/ }).check();
+  await shoot(page, "token-create");
+  await create.getByRole("button", { name: "Cancel" }).click();
+
+  await section("Agents");
+  await settings
+    .getByRole("button", { name: "Export Claude Code (reviewer)" })
+    .click();
+  const exported = page.getByRole("dialog", {
+    name: "Export Claude Code (reviewer)",
+  });
+  await exported.getByLabel("File contents").waitFor();
+  await shoot(page, "profile-export");
+  await exported.getByRole("button", { name: "Cancel" }).click();
+  const portable = join(home, "aider.agent-profile.json");
+  writeFileSync(
+    portable,
+    `${JSON.stringify(
+      {
+        format_version: 1,
+        name: "Aider (pair)",
+        program: "aider",
+        args: ["--no-auto-commits"],
+        environment: { OPENAI_API_BASE: null, AIDER_DARK_MODE: "true" },
+        adapter: null,
+      },
+      null,
+      2,
+    )}\n`,
+  );
+  await settings.getByRole("button", { name: "Import" }).click();
+  const importing = page.getByRole("dialog", {
+    name: "Import an agent profile",
+  });
+  await importing.getByLabel("Profile file").setInputFiles(portable);
+  await importing.getByTestId("import-preview").waitFor();
+  await shoot(page, "profile-import");
+  await importing.getByRole("button", { name: "Cancel" }).click();
 
   await context.close();
 } finally {

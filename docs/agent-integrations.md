@@ -58,7 +58,7 @@ No adapter edits your agent's configuration. Each one gives the sessions Agent B
 
 **What it sends.** Only the hook name and, where there is one, the kind of notification, the start or end reason or the error category, mapped to the protocol's closed lists. The hook command reads at most 1 MiB, keeps those few fields, drops the rest before sending, and never writes anything to a file or the terminal. It never returns a decision: it cannot allow or block a tool, add context or stop a turn.
 
-![The Claude Code adapter turned on, in Settings → Integrations: the events it reports and does not report, how it works, what it receives, what it sends, its one permission for the run it reports on, and how to turn it off](images/integration-enabled.png)
+![The Claude Code adapter turned on, in Settings → Integrations: the events seen from a real Claude Code and those not yet seen, the versions it was tested with, the events it does not report, how it works, what it receives, what it sends, its limitations, its one permission for the run it reports on, and how to turn it off](images/integration-enabled.png)
 
 **Real qualification** (2026-12-07, Claude Code 2.1.337 on Windows 11, Agent Bridge built from the release branch, a throwaway repository with synthetic content, the user's own Claude Code sign-in):
 
