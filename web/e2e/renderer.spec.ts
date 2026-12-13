@@ -56,6 +56,20 @@ async function start(name: string): Promise<Session> {
   });
 }
 
+// A running session is stopped before it is deleted, as the API asks.
+async function remove(session: Session) {
+  await api(token, "POST", `/api/v1/sessions/${session.id}/stop`);
+  await expect
+    .poll(
+      async () => (await api<{ status: string }>(token, "GET", `/api/v1/sessions/${session.id}`)).status,
+      {
+        timeout: 15_000,
+      },
+    )
+    .not.toBe("running");
+  await api(token, "DELETE", `/api/v1/sessions/${session.id}`);
+}
+
 async function open(session: Session, name: string) {
   await sessionItem(name).click();
   const terminal = terminalOf(session);
@@ -123,12 +137,10 @@ test.beforeAll(async ({ browser, browserName }) => {
 });
 
 test.afterAll(async () => {
-  test
-    .info()
-    .annotations.push({
-      type: "renderer",
-      description: JSON.stringify({ ...findings, lossReports: lossReports.length }),
-    });
+  test.info().annotations.push({
+    type: "renderer",
+    description: JSON.stringify({ ...findings, lossReports: lossReports.length }),
+  });
   console.log(`renderer findings: ${JSON.stringify({ ...findings, lossReports })}`);
   await context?.close();
   if (!token) return;
@@ -153,7 +165,7 @@ test.afterAll(async () => {
 test("a terminal whose WebGL context is lost is drawn without it and keeps working", async () => {
   const outcomes: string[] = [];
   for (let round = 1; round <= ROUNDS; round += 1) {
-    const name = `renderer round ${String(round)}`;
+    const name = `renderer round ${String(round).padStart(2, "0")}`;
     const session = await start(name);
     const terminal = await open(session, name);
     const before = await terminal.getAttribute("data-renderer");
@@ -179,7 +191,7 @@ test("a terminal whose WebGL context is lost is drawn without it and keeps worki
     }
     await typeAndSee(session, `after round ${String(round)}`);
     outcomes.push(`${before ?? "none"}→${(await terminal.getAttribute("data-renderer")) ?? "none"}`);
-    await api(token, "DELETE", `/api/v1/sessions/${session.id}`);
+    await remove(session);
   }
   findings.rounds = outcomes;
 });
@@ -203,7 +215,7 @@ test("many terminals at once each keep drawing and taking input", async () => {
   }
   losing = false;
   findings.many = renderers;
-  for (const { session } of sessions) await api(token, "DELETE", `/api/v1/sessions/${session.id}`);
+  for (const { session } of sessions) await remove(session);
 });
 
 test("the renderer pages logged no errors", () => {
