@@ -153,7 +153,8 @@ Workflow "Browser engines" (`webkit.yml`, `scripts/engine-runs.sh`), on the publ
 |---|---|---|---|---|---|
 | Linux x64, Chromium | A working WebGL 2 context | 20 × WebGL → DOM, input kept | Pass (drawn with WebGL) | None | [49049656470](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49049656470) |
 | Linux x64, Firefox | None (no WebGL 2) | 20 × DOM from the start, input kept | Pass (DOM) | None | [49049656470](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49049656470) |
-| macOS Apple silicon, WebKit, Chromium, Firefox; macOS Intel, WebKit | Pending | | | | [49049656470](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49049656470) |
+| macOS Apple silicon, Chromium, Firefox, WebKit (first run) | A working WebGL 2 context in each | Chromium and WebKit 18 rounds WebGL → DOM, Firefox 20, then out of the test's time ([FQ-F15](FINDINGS.md#fq-f15-the-renderer-test-ran-out-of-time-on-macos-apple-silicon)) | Not run | — | [49049656470](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49049656470) |
+| macOS Apple silicon, Chromium, Firefox, WebKit; macOS Intel, WebKit (run again) | Pending | | | | [49063140098](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49063140098) |
 
 **The whole suite again and again in WebKit on Apple silicon** (where N-12 was seen), five times, counting "out of memory" lines: run [49052959599](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49052959599), pending at the time of writing.
 
