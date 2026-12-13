@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       release:
-        description: The published release whose binary is tested
+        description: The published release whose binary is tested, or "source" for a build of this commit
         default: v1.0.0-rc.2
       repetitions:
         description: How many times the reconstruction scenarios run (N-07)
@@ -53,19 +53,26 @@ jobs:
           cache-dependency-path: web/package-lock.json
       - name: The test fixture
         run: cargo build --locked --release -p bridge-fixture
-      - name: The published binary
-        shell: bash
-        run: |
-          set -euo pipefail
-          binary=$(bash scripts/use-published-binary.sh "$RELEASE" "$RUNNER_TEMP/published" 2> published-binary.txt)
-          cat published-binary.txt
-          echo "AGENT_BRIDGE_BIN=$binary" >> "$GITHUB_ENV"
       - name: Browsers
         working-directory: web
         shell: bash
         run: |
           npm ci
           npx playwright install --with-deps ${{ matrix.browser || 'webkit' }}
+      - name: The daemon
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "$RELEASE" = source ]; then
+            (cd web && npm run build)
+            cargo build --locked --release -p agent-bridge
+            echo "AGENT_BRIDGE_BIN=$GITHUB_WORKSPACE/target/release/agent-bridge" >> "$GITHUB_ENV"
+            echo "built from $(git rev-parse HEAD): $(target/release/agent-bridge --version)"
+          else
+            binary=$(bash scripts/use-published-binary.sh "$RELEASE" "$RUNNER_TEMP/published" 2> published-binary.txt)
+            cat published-binary.txt
+            echo "AGENT_BRIDGE_BIN=$binary" >> "$GITHUB_ENV"
+          fi
       - name: Run
         working-directory: web
         shell: bash
@@ -154,16 +161,23 @@ jobs:
           cache-dependency-path: web/package-lock.json
       - name: The test fixture
         run: cargo build --locked --release -p bridge-fixture
-      - name: The published binary
-        shell: bash
-        run: |
-          set -euo pipefail
-          binary=$(bash scripts/use-published-binary.sh "$RELEASE" "$RUNNER_TEMP/published" 2> published-binary.txt)
-          cat published-binary.txt
-          echo "AGENT_BRIDGE_BIN=$binary" >> "$GITHUB_ENV"
       - name: The terminal emulator the check reads screens with
         working-directory: web
         run: npm ci
+      - name: The daemon
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "$RELEASE" = source ]; then
+            (cd web && npm run build)
+            cargo build --locked --release -p agent-bridge
+            echo "AGENT_BRIDGE_BIN=$GITHUB_WORKSPACE/target/release/agent-bridge" >> "$GITHUB_ENV"
+            echo "built from $(git rev-parse HEAD): $(target/release/agent-bridge --version)"
+          else
+            binary=$(bash scripts/use-published-binary.sh "$RELEASE" "$RUNNER_TEMP/published" 2> published-binary.txt)
+            cat published-binary.txt
+            echo "AGENT_BRIDGE_BIN=$binary" >> "$GITHUB_ENV"
+          fi
       - name: safaridriver
         shell: bash
         run: |

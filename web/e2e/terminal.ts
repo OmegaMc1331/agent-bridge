@@ -111,6 +111,8 @@ export interface Observer {
   readonly size: () => { cols: number; rows: number };
   /** Where the session's output stands for this connection: the offset after the last byte received. */
   readonly offset: () => number;
+  /** Each resize this connection was told of, with where the output stood when it came. */
+  readonly resizes: () => { at: number; cols: number; rows: number }[];
   readonly quietSince: () => number;
   readonly viewport: () => Promise<string[]>;
   readonly type: (text: string) => void;
@@ -128,6 +130,7 @@ export async function observe(token: string, sessionId: string): Promise<Observe
   let pending: Promise<void> = Promise.resolve();
   let lastOutput = Date.now();
   let end = 0;
+  const resizes: { at: number; cols: number; rows: number }[] = [];
   const queue = (step: (done: () => void) => void) => {
     pending = pending.then(() => new Promise<void>((done) => step(done)));
   };
@@ -153,6 +156,7 @@ export async function observe(token: string, sessionId: string): Promise<Observe
           attached();
         } else if (message.type === "resize" && message.cols && message.rows) {
           lastOutput = Date.now();
+          resizes.push({ at: end, cols: message.cols, rows: message.rows });
           resize(message.cols, message.rows, false);
         }
         return;
@@ -172,6 +176,7 @@ export async function observe(token: string, sessionId: string): Promise<Observe
   return {
     size: () => ({ cols: terminal.cols, rows: terminal.rows }),
     offset: () => end,
+    resizes: () => [...resizes],
     quietSince: () => lastOutput,
     viewport: async () => {
       await pending;

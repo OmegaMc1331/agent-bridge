@@ -18,6 +18,13 @@ const QUITTING: Record<(typeof RECORDINGS)[number], string> = {
 };
 type Name = (typeof RECORDINGS)[number] | "history";
 
+/** What the page offers tests about its terminals. */
+interface Diagnosed {
+  agentBridgeReadScreens?: boolean;
+  agentBridgeTerminals?: () => { sessionId: string }[];
+  agentBridgeTerminalScreen?: (sessionId: string) => string[] | null;
+}
+
 interface Project {
   id: string;
   name: string;
@@ -236,17 +243,34 @@ async function whereTheViewWentWrong(name: Name): Promise<string> {
     : same(expected)
       ? "a new connection's snapshot shows what the live terminal shows"
       : "a new connection's snapshot matches neither";
-  const counters = await page.evaluate((id) => {
-    const all = (
-      window as unknown as { agentBridgeTerminals?: () => { sessionId: string }[] }
-    ).agentBridgeTerminals?.();
-    return JSON.stringify(all?.find((terminal) => terminal.sessionId === id) ?? null);
+  const { counters, held } = await page.evaluate((id) => {
+    const diagnosed = window as unknown as Diagnosed;
+    const all = diagnosed.agentBridgeTerminals?.();
+    return {
+      counters: JSON.stringify(all?.find((terminal) => terminal.sessionId === id) ?? null),
+      held: diagnosed.agentBridgeTerminalScreen?.(id) ?? null,
+    };
   }, sessions[name]);
+  const holds = !held
+    ? "what the view's terminal holds is unknown"
+    : same(held)
+      ? "the view's terminal holds the program's screen: only its drawing is behind"
+      : held.every((row, index) => row === (actual[index] ?? ""))
+        ? "the view's terminal holds what it draws"
+        : "the view's terminal holds neither the program's screen nor what it draws";
+  const firstHeld = held
+    ?.map((row, index) => ({ index, row }))
+    .filter(({ row, index }) => row !== (daemon[index] ?? ""))
+    .slice(0, 4)
+    .map(({ index, row }) => `  row ${String(index)}: held ${JSON.stringify(row)}`);
   return [
     `${String(differing.length)} rows differ:`,
     ...lines,
     verdict,
+    holds,
+    ...(firstHeld ?? []),
     offsets,
+    `resizes the terminal that never reconnected was told of: ${JSON.stringify(observers[name].resizes())}`,
     `the view's terminal: ${counters}`,
   ].join("\n");
 }
@@ -307,6 +331,10 @@ test.beforeAll(async ({ playwright, browserName }) => {
         : {},
   );
   context = await browser.newContext({ viewport: { width: 1400, height: 900 } });
+  // The fixtures are synthetic: the page may show what its terminals hold, to tell it from what they draw.
+  await context.addInitScript(() => {
+    (window as unknown as Diagnosed).agentBridgeReadScreens = true;
+  });
   if (browserName === "webkit") {
     // WebKit has no switch to turn WebGL off: without a context, the terminals draw with the DOM.
     await context.addInitScript(() => {
