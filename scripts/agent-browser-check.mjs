@@ -282,7 +282,7 @@ async function main() {
     );
 
     await page
-      .getByRole("button", { name: `New session in ${project.name}` })
+      .getByRole("button", { name: `New session in ${project.name}`, exact: true })
       .click();
     const dialog = page.getByRole("dialog", { name: "New session" });
     const choice = dialog.locator("label").filter({ hasText: profile.name });
