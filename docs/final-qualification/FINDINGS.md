@@ -19,6 +19,7 @@ Every defect, limitation and surprise met during the final qualification, with i
 | FQ-F13 | Medium | web interface (accessibility) | A terminal's tab shows no focus indicator when reached with the keyboard; four other controls use the same classes | Open; product frozen |
 | FQ-F14 | Low | dependencies | `Cargo.lock` of the release pins four crate versions that crates.io has since yanked | Open; product frozen |
 | FQ-F15 | Low | harness | The renderer test of N-12 had the configuration's 90 seconds for all its rounds, which the macOS Apple silicon runner needs more than | Fixed in the test |
+| FQ-F16 | High | web interface (WebKit) | N-07 reproduced: in WebKit on macOS Apple silicon, a tmux view moved to another group showed an earlier screen in 12 of 100 runs, the daemon's screen right | Open; product frozen |
 
 ## FQ-F01: the SDK matrix failed every combination on a published release
 
@@ -120,4 +121,13 @@ Every defect, limitation and surprise met during the final qualification, with i
 - **Where:** "Browser engines" run [49049656470](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49049656470), `e2e/renderer.spec.ts`, macOS Apple silicon, Chromium, Firefox and WebKit.
 - **What:** each browser was given a working WebGL 2 context there. Each round (a session started, opened, its WebGL context lost, typed into, removed) took 4.5 to 5 seconds, so 20 rounds needed about 95 seconds, more than the 90 seconds Playwright's configuration gives a test. Chromium and WebKit passed 18 rounds (WebGL, then the DOM after the loss) and were stopped in the 19th while the terminal was still changing renderer; Firefox passed all 20 and was stopped as it finished. The two later tests did not run (the file runs in series).
 - **Fixed** in the test: each of the two long tests gets 30 seconds plus 15 seconds per round or terminal. Run again on macOS.
+
+## FQ-F16: N-07 reproduced, a moved terminal view behind in WebKit
+
+- **Where:** "Browser engines" run [49048034817](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49048034817), job "N-07, tmux view after a move (macos-latest, WebKit)": `e2e/reconstruction.spec.ts`, one Playwright run per repetition, Playwright's WebKit, the published rc.2 binary for macOS Apple silicon.
+- **What:** in 12 of 100 runs (5, 22, 44, 50, 53, 58, 62, 79, 89, 96, 97, 98), after the tab of a full-screen program (a recording of tmux, two panes printing counters) was moved to the second group, its view never matched a terminal that had stayed connected: 23 rows differ, each pane two counts behind (`pane-one 53 │ pane-two 38` against `pane-one 55 │ pane-two 40`), at the same size (69×45), with no scrollback and no row offset that explains it, for the 15 seconds the test waits. The twelve failures are identical to the row.
+- **What it is not:** the daemon's screen is right: a new connection made at the moment of the failure received the live terminal's screen. The view believed itself up to date: one connection, one snapshot, 43 frames applied, stage `synchronized`, nothing waiting (`backlog` 0), no resynchronisation asked for. The view therefore lacks the last updates that followed its rebuild at the new size, in WebKit only so far; v1.0.0-rc.1 saw the same rows in four WebKit jobs on both Macs and never in Chromium or Firefox (N-07 of the [v1.0.0-rc.1 audit](../v1.0.0-rc.1-audit.md#summary-of-findings)).
+- **Also seen:** in 2 other runs (26, 93), WebKit logged "Fetch API cannot load …/api/v1/workspace due to access control checks" when the test reloaded the page: WebKit's report of a request cut short by the reload.
+- **Effect:** a person using WebKit (Safari is built on it) who moves a tab between groups can see a screen that is not the program's, missing its latest output, until the program redraws everything or the page is reloaded. Nothing is lost in the daemon. The failure rate in this scenario is about one move in eight on the hosted Apple silicon runner.
+- **Cause:** not established. Product frozen in this phase: no fix tried. Further runs: N-07 on macOS Intel (same run) and on Linux in Chromium, Firefox and WebKit (run [49066469838](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49066469838)), to tell whether it belongs to WebKit or to macOS.
 
