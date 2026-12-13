@@ -264,7 +264,7 @@ function ChangeRow({ item, onOpen }: { item: SectionedChange; onOpen: () => void
         data-path={change.path}
         onClick={onOpen}
         title={visiblePath(renamed ? `${change.original_path} → ${change.path}` : change.path)}
-        className="flex w-full items-center gap-2 px-3 py-0.5 text-left text-[12px] hover:bg-hover/60 focus-visible:bg-hover focus-visible:outline-none"
+        className="flex w-full items-center gap-2 px-3 py-0.5 text-left text-[12px] hover:bg-hover/60 focus-visible:bg-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
       >
         <span
           className={`w-3 shrink-0 font-mono ${letterTone(item.letter)}`}
@@ -410,7 +410,7 @@ export function HistoryView({ worktree, onOpen }: { worktree: Worktree; onOpen: 
                   onClick={() =>
                     onOpen({ kind: "commit", repositoryId: worktree.repository_id, oid: commit.oid })
                   }
-                  className="flex w-full flex-col gap-0.5 px-3 py-1 text-left hover:bg-hover/60 focus-visible:bg-hover focus-visible:outline-none"
+                  className="flex w-full flex-col gap-0.5 px-3 py-1 text-left hover:bg-hover/60 focus-visible:bg-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
                 >
                   <span className="flex min-w-0 items-center gap-1.5 text-[12px]">
                     {commit.parents.length > 1 ? (

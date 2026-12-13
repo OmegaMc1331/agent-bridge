@@ -363,7 +363,7 @@ function Tab({ sessionId, group, position, dropBefore, dropAfter }: TabProps) {
         onContextMenu={onContextMenu}
         onDragStart={(event) => startSessionDrag(event, sessionId)}
         onDragEnd={() => useDrag.getState().end()}
-        className={`group/tab relative flex max-w-52 min-w-24 shrink-0 cursor-pointer select-none items-center gap-1.5 border-r border-line pl-2.5 pr-1 text-xs outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent ${
+        className={`group/tab relative flex max-w-52 min-w-24 shrink-0 cursor-pointer select-none items-center gap-1.5 border-r border-line pl-2.5 pr-1 text-xs outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-accent ${
           active ? "bg-canvas text-ink" : "text-ink-muted hover:bg-hover/60 hover:text-ink"
         }`}
       >

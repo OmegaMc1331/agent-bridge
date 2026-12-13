@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { type BrowserContext, type Page, expect, test } from "@playwright/test";
@@ -22,6 +22,7 @@ let context: BrowserContext;
 let page: Page;
 let token = "";
 let project: Project | null = null;
+let projectPath = "";
 const findings: Record<string, unknown> = {};
 
 const insideDialog = (name: string) =>
@@ -52,6 +53,7 @@ test.beforeAll(async ({ browser }) => {
   token = await browserToken(page);
   const path = join(state().home, `keyboard-${test.info().project.name}`);
   mkdirSync(path, { recursive: true });
+  projectPath = path;
   git(path, ["init", "--quiet"]);
   writeFileSync(join(path, "README.md"), "# keyboard\n");
   git(path, ["add", "."]);
@@ -203,4 +205,173 @@ test("every control reached with Tab is visible and shows that it has the focus"
   expect(stops.length).toBeGreaterThan(5);
   expect(findings.hidden).toEqual([]);
   expect(findings.withoutIndicator).toEqual([]);
+});
+
+interface FocusSeen {
+  focusVisible: boolean;
+  style: string;
+  width: number;
+  color: string;
+  background: string;
+  contrast: number;
+}
+
+/** How the focused element shows its focus: its outline, and the outline's contrast with what is behind it. */
+async function focusSeen(): Promise<FocusSeen | null> {
+  return page.evaluate(() => {
+    const element = document.activeElement as HTMLElement | null;
+    if (!element || element === document.body) return null;
+    const rgba = (color: string): number[] => {
+      const numbers = (color.match(/[\d.]+/g) ?? []).map(Number);
+      const scale = color.startsWith("color(") ? 255 : 1;
+      return [numbers[0] * scale, numbers[1] * scale, numbers[2] * scale, numbers[3] ?? 1];
+    };
+    const luminance = ([r, g, b]: number[]) => {
+      const [lr, lg, lb] = [r, g, b].map((value) => {
+        const channel = value / 255;
+        return channel <= 0.03928 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+      });
+      return 0.2126 * lr + 0.7152 * lg + 0.0722 * lb;
+    };
+    const style = getComputedStyle(element);
+    // An outline drawn inside the element lies on the element's own background.
+    let behind: HTMLElement | null = parseFloat(style.outlineOffset) < 0 ? element : element.parentElement;
+    let background = "rgb(0, 0, 0)";
+    while (behind) {
+      const color = getComputedStyle(behind).backgroundColor;
+      if (rgba(color)[3] > 0.5) {
+        background = color;
+        break;
+      }
+      behind = behind.parentElement;
+    }
+    const [outline, under] = [luminance(rgba(style.outlineColor)), luminance(rgba(background))];
+    return {
+      focusVisible: element.matches(":focus-visible"),
+      style: style.outlineStyle,
+      width: parseFloat(style.outlineWidth),
+      color: style.outlineColor,
+      background,
+      contrast: (Math.max(outline, under) + 0.05) / (Math.min(outline, under) + 0.05),
+    };
+  });
+}
+
+/** Checks that the control the keyboard reached shows it: an outline of at least 2 px whose contrast with
+ * what is behind it is at least 3:1, and pixels that differ from the same control without the focus. */
+async function expectVisibleFocus(name: string, browserName: string) {
+  const seen = await focusSeen();
+  const box = await page.evaluate(() => {
+    const rect = (document.activeElement as HTMLElement).getBoundingClientRect();
+    return { x: rect.x, y: rect.y, width: rect.width, height: rect.height };
+  });
+  const clip = {
+    x: Math.max(0, box.x - 4),
+    y: Math.max(0, box.y - 4),
+    width: Math.min(box.width + 8, 1400 - Math.max(0, box.x - 4)),
+    height: box.height + 8,
+  };
+  await page.mouse.move(1399, 899);
+  const focused = await page.screenshot({ clip });
+  const focusedElement = await page.evaluateHandle(() => document.activeElement as HTMLElement);
+  await focusedElement.evaluate((element) => element.blur());
+  const unfocused = await page.screenshot({ clip });
+  let forced: FocusSeen | null = null;
+  let forcedDiffers: boolean | null = null;
+  // Forced colours can be emulated in Chromium only.
+  if (browserName === "chromium") {
+    await page.emulateMedia({ forcedColors: "active" });
+    const forcedUnfocused = await page.screenshot({ clip });
+    await page.keyboard.press("Shift+Tab");
+    await page.keyboard.press("Tab");
+    forced = await focusSeen();
+    forcedDiffers = !(await page.screenshot({ clip })).equals(forcedUnfocused);
+    await page.emulateMedia({ forcedColors: "none" });
+  }
+  const record = { ...seen, differs: !focused.equals(unfocused), forced, forcedDiffers };
+  (findings.focus as Record<string, unknown>)[name] = record;
+  expect(seen?.focusVisible, `${name} has the keyboard focus`).toBe(true);
+  expect(seen?.style, `${name}: outline style`).not.toBe("none");
+  expect(seen?.width, `${name}: outline width`).toBeGreaterThanOrEqual(2);
+  expect(seen?.contrast, `${name}: outline contrast`).toBeGreaterThanOrEqual(3);
+  expect(record.differs, `${name}: focused and unfocused look different`).toBe(true);
+  if (browserName === "chromium") {
+    expect(forced?.style, `${name}: outline style with forced colours`).not.toBe("none");
+    expect(forcedDiffers, `${name}: focus seen with forced colours`).toBe(true);
+  }
+}
+
+const active = (selector: string) => () =>
+  page.evaluate((wanted) => document.activeElement?.matches(wanted) ?? false, selector);
+
+test("the five controls of FQ-F13 show their keyboard focus, reached with Tab and with Shift+Tab", async ({
+  browserName,
+}) => {
+  test.setTimeout(240_000);
+  findings.focus = {};
+  const tabSelector = '[data-testid="group"] [role="tab"]';
+  // From the first control of the page, as in the walk above: Tab entering a terminal stays there.
+  const fromTheStart = () =>
+    page.evaluate(() =>
+      (
+        document.querySelector(
+          'a[href], button:not([disabled]), input:not([disabled]), select, textarea, [tabindex]:not([tabindex="-1"])',
+        ) as HTMLElement | null
+      )?.focus(),
+    );
+  // A terminal's tab, reached forwards, then backwards from the control after it.
+  await fromTheStart();
+  expect(await tabTo(active(tabSelector), 60)).toBe(true);
+  await expectVisibleFocus("terminal tab (Tab)", browserName);
+  await fromTheStart();
+  expect(await tabTo(active(tabSelector), 60)).toBe(true);
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Shift+Tab");
+  expect(await active(tabSelector)()).toBe(true);
+  await expectVisibleFocus("terminal tab (Shift+Tab)", browserName);
+
+  // A row of the supervision table.
+  await page.keyboard.press("ControlOrMeta+Alt+O");
+  await expect(page.getByTestId("supervision-view")).toBeVisible();
+  expect(await tabTo(active('[data-testid="supervision-row"]'), 40)).toBe(true);
+  await expectVisibleFocus("supervision row", browserName);
+  await page.keyboard.press("ControlOrMeta+Alt+O");
+  await expect(page.getByTestId("supervision-view")).toBeHidden();
+
+  // A changed file and a commit in the Git panel.
+  writeFileSync(join(projectPath, "notes.txt"), "a change for the Git panel\n");
+  await page.keyboard.press("ControlOrMeta+Shift+P");
+  await page.keyboard.type("Show or hide the Git panel");
+  await page.keyboard.press("Enter");
+  const panel = page.getByTestId("git-panel");
+  await expect(panel).toBeVisible();
+  await expect(panel.locator("button[data-path]").first()).toBeVisible();
+  await panel.locator("button[data-path]").first().focus();
+  await page.keyboard.press("Shift+Tab");
+  expect(await tabTo(active("button[data-path]"), 20)).toBe(true);
+  await expectVisibleFocus("Git change", browserName);
+  await panel.getByRole("tab", { name: "History" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(panel.locator("button[data-oid]").first()).toBeVisible();
+  expect(await tabTo(active("button[data-oid]"), 20)).toBe(true);
+  await expectVisibleFocus("Git commit", browserName);
+  await page.keyboard.press("ControlOrMeta+Shift+P");
+  await page.keyboard.type("Show or hide the Git panel");
+  await page.keyboard.press("Enter");
+  await expect(panel).toBeHidden();
+
+  // A folder in the folder browser of the import dialog.
+  mkdirSync(mkdtempSync(join(state().home, "keyboard-folder-")), { recursive: true });
+  await page.getByRole("button", { name: "Add project" }).focus();
+  await page.keyboard.press("Enter");
+  await page.getByRole("menuitem", { name: "Import local repository" }).focus();
+  await page.keyboard.press("Enter");
+  const dialog = page.getByRole("dialog", { name: "Import a local repository" });
+  await expect(dialog).toBeVisible();
+  const folder = dialog.locator("li.group > button").first();
+  await expect(folder).toBeVisible();
+  expect(await tabTo(active("li.group > button"), 20)).toBe(true);
+  await expectVisibleFocus("folder", browserName);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
 });

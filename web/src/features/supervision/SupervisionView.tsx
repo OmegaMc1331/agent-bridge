@@ -249,7 +249,7 @@ function SessionTable({ rows }: { rows: SupervisionRow[] }) {
               data-testid="supervision-row"
               onClick={() => select(row.session_id)}
               onKeyDown={(event) => onKey(event, row, index)}
-              className={`cursor-pointer border-b border-line outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent ${
+              className={`cursor-pointer border-b border-line outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-accent ${
                 isSelected ? "bg-hover" : "hover:bg-hover/60"
               }`}
             >

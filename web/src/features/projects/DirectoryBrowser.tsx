@@ -109,7 +109,7 @@ export function DirectoryBrowser({ initialPath, onNavigate, onChooseRepository }
               <button
                 type="button"
                 onClick={() => load(entry.path)}
-                className="flex min-w-0 flex-1 items-center gap-2 px-3 py-1.5 text-left text-[13px] hover:bg-hover focus-visible:bg-hover focus-visible:outline-none"
+                className="flex min-w-0 flex-1 items-center gap-2 px-3 py-1.5 text-left text-[13px] hover:bg-hover focus-visible:bg-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
               >
                 {entry.repository ? (
                   <FolderGit2 size={15} className="shrink-0 text-accent" />
