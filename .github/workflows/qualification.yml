@@ -775,6 +775,9 @@ jobs:
             done
             rm "sdk-$version/SHA256SUMS"
           done
+      - name: The TypeScript compiler the consumer checks use
+        working-directory: sdk/typescript
+        run: npm ci
       - name: Package the candidate's SDKs
         if: ${{ inputs.release == '' }}
         run: |
@@ -783,7 +786,7 @@ jobs:
           mkdir -p sdk-candidate
           cargo package -p agent-bridge-sdk --locked --no-verify
           cp "target/package/agent-bridge-sdk-${version}.crate" sdk-candidate/
-          (cd sdk/typescript && npm ci && npm run build && npm pack --pack-destination ../../sdk-candidate)
+          (cd sdk/typescript && npm run build && npm pack --pack-destination ../../sdk-candidate)
           ls sdk-candidate
       - name: Each SDK against each release
         run: |
