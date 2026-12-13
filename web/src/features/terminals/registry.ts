@@ -58,18 +58,31 @@ export interface TerminalDiagnostics {
   phase: ConnectionState["phase"] | null;
   connection: ConnectionDiagnostics | null;
   /** Kept only when a test reads screens (synthetic sessions): the terminal's state after each batch of
-   * output it parsed and after each resize, with where the output stood. */
+   * output it parsed, after each resize and after each change of one of its options, with where the
+   * output stood. */
   parsed?: ParsedState[];
 }
 
 export interface ParsedState {
-  why: "parsed" | "resized";
+  why: "parsed" | "resized" | "option";
   at: number | null;
   cols: number;
   rows: number;
   buffer: "normal" | "alternate";
   wraps: boolean;
+  /** The scrolling region of the active buffer, rows counted from 1. */
+  region: string | null;
+  /** For a change of option: its name and new value. */
+  option?: string;
   first: string;
+}
+
+/** What xterm.js keeps out of its public interface and the parse log reads (tests only). */
+interface CoreState {
+  _core?: {
+    buffer?: { scrollTop?: number; scrollBottom?: number };
+    optionsService?: { onOptionChange?: (listener: (name: string) => void) => unknown };
+  };
 }
 
 const PARSED_KEPT = 300;
@@ -355,8 +368,10 @@ export class TerminalHandle {
     if (window.agentBridgeReadScreens === true) {
       const parsed: ParsedState[] = [];
       this.parsed = parsed;
-      const note = (why: ParsedState["why"]) => {
+      const core = (term as unknown as CoreState)._core;
+      const note = (why: ParsedState["why"], option?: string) => {
         const buffer = term.buffer.active;
+        const region = core?.buffer;
         parsed.push({
           why,
           at: connection.diagnostics().applied,
@@ -364,12 +379,21 @@ export class TerminalHandle {
           rows: term.rows,
           buffer: buffer.type,
           wraps: term.modes.wraparoundMode,
+          region:
+            typeof region?.scrollTop === "number" && typeof region.scrollBottom === "number"
+              ? `${String(region.scrollTop + 1)}-${String(region.scrollBottom + 1)}`
+              : null,
+          ...(option === undefined ? {} : { option }),
           first: (buffer.getLine(buffer.viewportY)?.translateToString(true) ?? "").trimEnd(),
         });
         if (parsed.length > PARSED_KEPT) parsed.shift();
       };
       term.onWriteParsed(() => note("parsed"));
       term.onResize(() => note("resized"));
+      core?.optionsService?.onOptionChange?.((name) => {
+        const value: unknown = term.options[name as keyof ITerminalOptions];
+        note("option", `${name}=${name === "theme" ? "…" : JSON.stringify(value)}`);
+      });
     }
     term.onRender(() => {
       this.counters.renders += 1;

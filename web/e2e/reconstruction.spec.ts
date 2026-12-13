@@ -30,6 +30,8 @@ interface Diagnosed {
       rows: number;
       buffer: string;
       wraps: boolean;
+      region: string | null;
+      option?: string;
       first: string;
     }[];
   }[];
@@ -267,7 +269,7 @@ async function whereTheViewWentWrong(name: Name): Promise<string> {
       // Each batch the view's terminal parsed and each resize, with where the output stood.
       parsed: (log ?? []).map(
         (entry) =>
-          `${entry.why} at ${String(entry.at)}: ${String(entry.cols)}x${String(entry.rows)} ${entry.buffer}${entry.wraps ? "" : " without autowrap"}, first row ${JSON.stringify(entry.first.slice(0, 64))}`,
+          `${entry.why}${entry.option ? ` ${entry.option}` : ""} at ${String(entry.at)}: ${String(entry.cols)}x${String(entry.rows)} ${entry.buffer} rows ${entry.region ?? "?"}${entry.wraps ? "" : " without autowrap"}, first row ${JSON.stringify(entry.first.slice(0, 64))}`,
       ),
     };
   }, sessions[name]);
