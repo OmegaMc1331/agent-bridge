@@ -21,7 +21,7 @@ on:
         description: How many times the whole suite runs in WebKit on Apple silicon
         default: "5"
       jobs:
-        description: n07, n07x (N-07 on Linux in Chromium, Firefox and WebKit), renderer, suite, safari, or all
+        description: n07, n07x (N-07 in the other engines, on Linux and the Macs), renderer, suite, safari, or all
         default: all
 
 permissions:
@@ -85,15 +85,20 @@ jobs:
           retention-days: 30
 
   # The same repetitions on Linux in the three engines, to tell whether N-07 belongs to WebKit, to
-  # macOS, or to neither.
+  # macOS, or to neither; and in Chromium on Apple silicon and Firefox on Intel, so that every engine
+  # is moved on each Mac.
   n07x:
     name: N-07 in other engines (${{ matrix.os }}, ${{ matrix.browser }})
     if: ${{ inputs.jobs == 'all' || contains(format(',{0},', inputs.jobs), ',n07x,') }}
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest]
-        browser: [chromium, firefox, webkit]
+        include:
+          - { os: ubuntu-latest, browser: chromium }
+          - { os: ubuntu-latest, browser: firefox }
+          - { os: ubuntu-latest, browser: webkit }
+          - { os: macos-latest, browser: chromium }
+          - { os: macos-15-intel, browser: firefox }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 340
     env:
