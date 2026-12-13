@@ -6,29 +6,35 @@ Updated as the work goes on, so that it can be resumed from here.
 |---|---|
 | Branch | `final-qualification` |
 | Product qualified | v1.0.0-rc.2: published binaries; product code of `aba9b36` |
-| Milestone in progress | Waiting for the macOS runners (N-07, the renderer, Safari, the WebKit suite, macOS jobs of the qualification); then the readiness decision |
-| Milestones done | Real agents on Windows (Claude Code, Codex, OpenCode, Antigravity); native agents on the five targets; upgrades and installers on the five targets; SDK matrix on Ubuntu and Windows |
+| Milestone in progress | The last runs: N-07 with output offsets, N-07 on Linux, S-15 on macOS Intel again; then the readiness decision |
+| Milestones done | Real agents on Windows (Claude Code, Codex, OpenCode, Antigravity); native agents on the five targets; upgrades and installers on the five targets; SDK matrix on three systems; S-14 and S-15 on the five targets; performance against v0.5.1 and rc.1; the renderer, the WebKit suite, Safari |
 
 ## Runs started
 
 | Run | Workflow | Ref | Inputs | State |
 |---|---|---|---|---|
-| [49043140755](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49043140755) | Runtime qualification | `6d3318b` | `release=v1.0.0-rc.2`, `jobs=all` | Running, macOS jobs last; S-14 passed on four targets, S-15 on Linux ARM64, Git operations on five; only failures: the SDK matrix (FQ-F01), passed in 49044319186 |
-| [49044319186](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49044319186) | Runtime qualification | `2b1b509` | `release=v1.0.0-rc.2`, `jobs=sdk-matrix` | Ubuntu and Windows pass; macOS queued |
+| [49043140755](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49043140755) | Runtime qualification | `6d3318b` | `release=v1.0.0-rc.2`, `jobs=all` | Done: 57 of 63 jobs passed; failed: the SDK matrix on three systems (FQ-F01, passed in 49044319186), the suite in WebKit on both Macs (FQ-F16, FQ-F18), S-15 on macOS Intel (FQ-F17) |
+| [49044319186](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49044319186) | Runtime qualification | `2b1b509` | `release=v1.0.0-rc.2`, `jobs=sdk-matrix` | Ubuntu, Windows and macOS pass |
 | [49043471035](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49043471035) | Native agents | `22c7783` | `release=v1.0.0-rc.2` | Done; the interface check stopped on a harness defect (FQ-F02) |
 | [49044760039](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49044760039) | Native agents | `f7a0161` | `release=v1.0.0-rc.2` | Cancelled before it started, replaced by the next |
 | [49045374768](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49045374768) | Native agents | `8c7284f` | `release=v1.0.0-rc.2` | Four targets done (Gemini CLI exit 41 under `CI`); cancelled before macOS Apple silicon, replaced by the next |
 | [49047152525](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49047152525) | Native agents | `21729bb` | `release=v1.0.0-rc.2` | Five targets pass |
 | [49045844406](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49045844406) | Browser engines | `5aa8829` | 100 repetitions, 20 rounds, 5 suite runs | N-07 jobs ran the harness wrongly (one Playwright run for all repetitions, FQ-F11); renderer jobs on the first version of the test (FQ-F07); cancelled before the suite ran |
 | [49046996940](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49046996940) | Browser engines | `a21cc36` | `jobs=renderer` | Linux Firefox pass; Linux Chromium failed on the test (FQ-F12); macOS queued |
-| [49048034817](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49048034817) | Browser engines | `cfe4992` | `jobs=n07`, 100 repetitions | macOS Apple silicon: 100 run, the N-07 failure in 12 (FQ-F16); macOS Intel running |
+| [49048034817](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49048034817) | Browser engines | `cfe4992` | `jobs=n07`, 100 repetitions | macOS Apple silicon: the N-07 failure in 12 of 100 (FQ-F16); macOS Intel: in 36 of 99, one repetition out of time before the test |
 | [49049656470](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49049656470) | Browser engines | `491a20e` | `jobs=renderer`, 20 rounds | Linux Chromium and Firefox pass; on macOS Apple silicon the three browsers ran out of the test's time (FQ-F15); cancelled before macOS Intel |
-| [49063140098](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49063140098) | Browser engines | `2c14acf` | `jobs=renderer`, 20 rounds | Queued |
+| [49063140098](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49063140098) | Browser engines | `2c14acf` | `jobs=renderer`, 20 rounds | Pass but WebKit on Apple silicon, which failed on WebGL console messages only (FQ-F18) |
 | [49052763559](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49052763559) | Browser engines | `b840a77` | `jobs=safari` | macOS Intel: Safari 27.2 started, the interface not seen within 20 s, nothing recorded about why; macOS Apple silicon cancelled while queued, replaced by the next with diagnostics |
 | [49065330210](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49065330210) | Browser engines | `eaba13a` | `jobs=safari` | macOS Intel: Safari showed the interface signed in, but safaridriver's element search found nothing (the check's fault); cancelled before macOS Apple silicon |
-| [49066562793](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49066562793) | Browser engines | `6b046c9` | `jobs=safari` | Queued |
-| [49066469838](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49066469838) | Browser engines | `d999139` | `jobs=n07x`, 100 repetitions | Running: N-07 on Linux in Chromium, Firefox and WebKit |
-| [49052959599](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49052959599) | Browser engines | `b840a77` | `jobs=suite`, 5 runs | Queued |
+| [49066562793](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49066562793) | Browser engines | `6b046c9` | `jobs=safari` | Both Macs: Safari showed the interface signed in; the check read element references under a mistyped key (FQ-F19) |
+| [49066469838](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49066469838) | Browser engines | `d999139` | `jobs=n07x`, 100 repetitions | Chromium and Firefox 100 of 100; WebKit could not start (the test passed Chromium's switches to it), fixed and run again in 49103182710 |
+| [49052959599](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49052959599) | Browser engines | `b840a77` | `jobs=suite`, 5 runs | Five suites in WebKit on Apple silicon: no "out of memory"; failures FQ-F18 (2), FQ-F16 (1), tests out of time on a slow runner (4) |
+| [49103182710](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49103182710) | Browser engines | `102e8ba` | `jobs=n07x`, 100 repetitions | Running: N-07 on Linux in Chromium, Firefox and WebKit |
+| [49103364952](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49103364952) | Runtime qualification | `79fe7c1` | `jobs=extended-endurance`, `extended_targets=macos-15-intel` | Running: S-15 on macOS Intel again, with the Git process diagnostics (FQ-F17) |
+| [49104799735](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49104799735) | Browser engines | `15f4b50` | `jobs=n07`, 30 repetitions | Running: N-07 on both Macs with the output offsets reported |
+| [49104940963](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49104940963) | Browser engines | `e9580f5` | `jobs=safari` | Both Macs: up to the resize, then the check read the size from fields the API does not have (FQ-F19) |
+| [49105254168](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49105254168) | Browser engines | `e0eb79c` | `jobs=safari` | The same, with the window's and terminal's sizes measured: both changed |
+| [49105560088](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49105560088) | Browser engines | `f7e3f13` | `jobs=safari` | Both Macs pass |
 | [49054126587](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49054126587) | Runtime qualification | `1772091` | `release=v1.0.0-rc.2`, `baseline=v1.0.0-rc.1`, `jobs=performance,integrations` | Linux x64, Linux ARM64 and Windows done; the macOS jobs cancelled while queued, to leave the runners to S-15, Safari and WebKit |
 | [49046078161](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49046078161) | Upgrades of a published release | `b5f2c37` | 4 sources × 5 targets | 20 of 20 pass |
 | [49046104581](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49046104581) | Published release | `b5f2c37` | `v1.0.0-rc.2` | 5 of 5 targets pass |
@@ -49,7 +55,7 @@ All on Windows 11 with the published rc.2 binary, one agent at a time, with `scr
 
 | Campaign | Where | State |
 |---|---|---|
-| S-14, S-15 on the five targets | Runtime qualification 49043140755 | Running on GitHub; nothing runs on the local machine |
+| S-14, S-15 on the five targets | Runtime qualification 49043140755 | Done: S-14 passed on five; S-15 on four, macOS Intel failed one check (FQ-F17), running again in 49103364952 |
 | S-16, 24 hours continuous | — | BLOCKED by decision: no machine for it in this phase |
 
 ## Resuming
