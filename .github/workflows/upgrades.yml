@@ -1,0 +1,68 @@
+name: Upgrades of a published release
+
+# The published archives of a release, installed by install.sh and install.ps1 over each earlier
+# published release with data written by it: the update keeps every piece of user data, a second
+# install says so, a downgrade is refused unless asked for, and then done; the release is
+# uninstalled and installed again without losing data (tests/installers/upgrade.test.mjs).
+on:
+  workflow_dispatch:
+    inputs:
+      release:
+        description: The published release to install
+        default: v1.0.0-rc.2
+
+permissions:
+  contents: read
+
+jobs:
+  upgrade:
+    name: ${{ matrix.from }} to ${{ inputs.release }} (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest, ubuntu-24.04-arm, macos-latest, macos-15-intel]
+        from: [v0.4.0, v0.5.0, v0.5.1, v1.0.0-rc.1]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    env:
+      INSTALLER_CANDIDATE_DIR: ${{ github.workspace }}/candidate
+      INSTALLER_PREVIOUS_DIR: ${{ github.workspace }}/previous
+      RELEASE: ${{ inputs.release }}
+      FROM: ${{ matrix.from }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 24
+      - name: The published archives
+        run: |
+          set -euo pipefail
+          target="$(rustc -vV | sed -n 's/^host: //p')"
+          bash scripts/fetch-release.sh "$RELEASE" "$target" candidate
+          bash scripts/fetch-release.sh "$FROM" "$target" previous
+          for folder in candidate previous; do
+            for file in "$folder"/agent-bridge-v*; do
+              if command -v sha256sum > /dev/null; then sum=$(sha256sum "$file" | cut -d ' ' -f 1); else sum=$(shasum -a 256 "$file" | cut -d ' ' -f 1); fi
+              echo "$file $sum"
+            done
+          done
+      - name: install.sh
+        if: runner.os != 'Windows'
+        env:
+          INSTALLER: sh
+        run: node --test --test-concurrency=1 --test-reporter=spec tests/installers/upgrade.test.mjs
+      - name: install.ps1 on Windows PowerShell 5.1
+        if: runner.os == 'Windows'
+        env:
+          INSTALLER: powershell
+        run: node --test --test-concurrency=1 --test-reporter=spec tests/installers/upgrade.test.mjs
+      - name: install.ps1 on PowerShell 7
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        env:
+          INSTALLER: pwsh
+        run: node --test --test-concurrency=1 --test-reporter=spec tests/installers/upgrade.test.mjs
