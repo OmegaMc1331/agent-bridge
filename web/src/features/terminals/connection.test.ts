@@ -253,6 +253,14 @@ describe("TerminalConnection", () => {
       backlog: 0,
       largestBacklog: 26,
       lastFrameAt: expect.any(Number) as number,
+      queued: 53,
+      applied: 53,
+      lastAppliedAt: expect.any(Number) as number,
+      pending: 0,
+      held: 0,
+      snapshotAt: 40,
+      resizes: 0,
+      lastResize: null,
     });
   });
 

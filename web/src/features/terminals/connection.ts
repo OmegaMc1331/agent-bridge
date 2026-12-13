@@ -46,6 +46,18 @@ export interface ConnectionDiagnostics {
   backlog: number;
   largestBacklog: number;
   lastFrameAt: number | null;
+  /** Where the output stands once everything handed to the terminal so far has been written. */
+  queued: number | null;
+  /** Where the output stands in what the terminal has finished writing. */
+  applied: number | null;
+  lastAppliedAt: number | null;
+  /** Writes handed to the terminal and not yet finished, and writes held behind a reset or resize. */
+  pending: number;
+  held: number;
+  /** The output's position at the last snapshot, and at the last resize with the size it gave. */
+  snapshotAt: number | null;
+  resizes: number;
+  lastResize: { at: number | null; cols: number; rows: number } | null;
 }
 
 export interface ConnectionOptions {
@@ -57,6 +69,8 @@ interface QueuedWrite {
   data: Uint8Array;
   after?: () => void;
   step: boolean;
+  /** The output's position once this write is done, when it carries output. */
+  end?: number;
 }
 
 const EMPTY = new Uint8Array(0);
@@ -88,6 +102,9 @@ export class TerminalConnection {
   private resyncRequested = false;
   private held: QueuedWrite[] | null = null;
   private requestedSize: { cols: number; rows: number } | null = null;
+  private queued: number | null = null;
+  private applied: number | null = null;
+  private pending = 0;
   private visible: boolean | null = null;
   private reportedVisible: boolean | null = null;
   private hideTimer: ReturnType<typeof setTimeout> | null = null;
@@ -102,6 +119,10 @@ export class TerminalConnection {
     resyncRequests: 0,
     largestBacklog: 0,
     lastFrameAt: null as number | null,
+    lastAppliedAt: null as number | null,
+    snapshotAt: null as number | null,
+    resizes: 0,
+    lastResize: null as { at: number | null; cols: number; rows: number } | null,
   };
 
   constructor(
@@ -132,7 +153,16 @@ export class TerminalConnection {
   }
 
   diagnostics(): ConnectionDiagnostics {
-    return { ...this.counters, stage: this.stage, offset: this.sequencer.expected, backlog: this.backlog };
+    return {
+      ...this.counters,
+      stage: this.stage,
+      offset: this.sequencer.expected,
+      backlog: this.backlog,
+      queued: this.queued,
+      applied: this.applied,
+      pending: this.pending,
+      held: this.held?.length ?? 0,
+    };
   }
 
   start(): void {
@@ -354,15 +384,19 @@ export class TerminalConnection {
         this.requestedSize = null;
         this.update({ controller: message.controller });
         break;
-      case "resize":
+      case "resize": {
         this.requestedSize = null;
+        const at = this.queued;
         this.enqueueStep(() => {
+          this.counters.resizes += 1;
+          this.counters.lastResize = { at, cols: message.cols, rows: message.rows };
           if (this.sink.cols !== message.cols || this.sink.rows !== message.rows) {
             this.sink.resize(message.cols, message.rows);
           }
         });
         this.update({ cols: message.cols, rows: message.rows });
         break;
+      }
       case "status":
         this.update({ status: message.status });
         break;
@@ -407,9 +441,14 @@ export class TerminalConnection {
       });
       const size = data.byteLength;
       this.snapshotBacklog += size;
-      this.enqueue(data, () => {
-        this.snapshotBacklog -= size;
-      });
+      this.counters.snapshotAt = frame.sequence;
+      this.enqueue(
+        data,
+        () => {
+          this.snapshotBacklog -= size;
+        },
+        frame.sequence,
+      );
       this.update({ cols, rows, restored: true });
       return;
     }
@@ -420,7 +459,7 @@ export class TerminalConnection {
         this.skipAhead();
         return;
       }
-      this.enqueue(accepted.data);
+      this.enqueue(accepted.data, undefined, this.sequencer.expected ?? undefined);
     } else if (accepted.kind === "gap") {
       this.skipAhead();
     }
@@ -445,10 +484,11 @@ export class TerminalConnection {
     this.sendText({ type: "resync" });
   }
 
-  private enqueue(data: Uint8Array, after?: () => void): void {
+  private enqueue(data: Uint8Array, after?: () => void, end?: number): void {
     this.backlog += data.byteLength;
     this.counters.largestBacklog = Math.max(this.counters.largestBacklog, this.backlog);
-    this.push({ data, after, step: false });
+    if (end !== undefined) this.queued = end;
+    this.push({ data, after, step: false, end });
   }
 
   private enqueueStep(step: () => void): void {
@@ -463,8 +503,14 @@ export class TerminalConnection {
   private write(write: QueuedWrite): void {
     if (write.step) this.held = [];
     const size = write.data.byteLength;
+    this.pending += 1;
     this.sink.write(write.data, () => {
+      this.pending -= 1;
       this.backlog -= size;
+      if (write.end !== undefined) {
+        this.applied = write.end;
+        this.counters.lastAppliedAt = performance.now();
+      }
       write.after?.();
       if (write.step) this.release();
       this.requestResyncWhenDrained();

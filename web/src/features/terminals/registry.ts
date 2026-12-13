@@ -40,9 +40,21 @@ export interface ViewState {
 
 export interface TerminalDiagnostics {
   sessionId: string;
+  /** Which terminal this page made for the session, counting every terminal it made. */
+  instance: number | null;
+  mounts: number;
+  unmounts: number;
   mounted: boolean;
   visible: boolean;
   renderer: ViewState["renderer"];
+  cols: number | null;
+  rows: number | null;
+  buffer: "normal" | "alternate" | null;
+  /** How often the terminal drew, when it last did, and whether xterm.js holds its drawing back because it
+   * believes the terminal is off screen. */
+  renders: number;
+  lastRenderAt: number | null;
+  drawingPaused: boolean | null;
   phase: ConnectionState["phase"] | null;
   connection: ConnectionDiagnostics | null;
 }
@@ -50,8 +62,17 @@ export interface TerminalDiagnostics {
 declare global {
   interface Window {
     agentBridgeTerminals?: () => TerminalDiagnostics[];
+    /** Set by tests before the page loads, to read what a terminal holds (synthetic sessions only). */
+    agentBridgeReadScreens?: boolean;
+    agentBridgeTerminalScreen?: (sessionId: string) => string[] | null;
   }
 }
+
+interface RenderServiceState {
+  _core?: { _renderService?: { _isPaused?: boolean } };
+}
+
+let instances = 0;
 
 let preferences: () => TerminalPreferences = () => DEFAULT_TERMINAL_PREFERENCES;
 
@@ -82,6 +103,8 @@ export class TerminalHandle {
   private disposed = false;
   private visible = false;
   private view: ViewState = { connection: null, hint: false, renderer: "webgl", resized: 0 };
+  private instance: number | null = null;
+  private readonly counters = { mounts: 0, unmounts: 0, renders: 0, lastRenderAt: null as number | null };
   lastShown = 0;
 
   constructor(sessionId: string, size: { cols: number; rows: number }) {
@@ -104,14 +127,34 @@ export class TerminalHandle {
   }
 
   diagnostics(): TerminalDiagnostics {
+    const term = this.term;
+    const paused = (term as unknown as RenderServiceState | null)?._core?._renderService?._isPaused;
     return {
       sessionId: this.sessionId,
+      instance: this.instance,
+      ...this.counters,
       mounted: this.mounted,
       visible: this.visible,
       renderer: this.view.renderer,
+      cols: term?.cols ?? null,
+      rows: term?.rows ?? null,
+      buffer: term?.buffer.active.type ?? null,
+      drawingPaused: typeof paused === "boolean" ? paused : null,
       phase: this.connection?.snapshot.phase ?? null,
       connection: this.connection?.diagnostics() ?? null,
     };
+  }
+
+  /** The rows on the terminal's screen as the terminal holds them, whatever it has drawn. */
+  screen(): string[] | null {
+    const term = this.term;
+    if (!term) return null;
+    const buffer = term.buffer.active;
+    const rows: string[] = [];
+    for (let index = 0; index < term.rows; index++) {
+      rows.push((buffer.getLine(buffer.viewportY + index)?.translateToString(true) ?? "").trimEnd());
+    }
+    return rows;
   }
 
   subscribe(listener: (state: ViewState) => void): () => void {
@@ -121,12 +164,14 @@ export class TerminalHandle {
 
   mount(host: HTMLElement): void {
     if (this.disposed) return;
+    this.counters.mounts += 1;
     if (this.element.parentElement !== host) host.appendChild(this.element);
     this.lastShown = Date.now();
     if (!this.term) this.create();
   }
 
   unmount(host: HTMLElement): void {
+    this.counters.unmounts += 1;
     if (this.element.parentElement === host) this.element.remove();
     this.setVisible(false);
     this.lastShown = Date.now();
@@ -290,10 +335,16 @@ export class TerminalHandle {
       return true;
     });
     term.onResize(() => this.emit({ resized: this.view.resized + 1 }));
+    term.onRender(() => {
+      this.counters.renders += 1;
+      this.counters.lastRenderAt = performance.now();
+    });
     term.onData((input) => connection.sendInput(input));
     term.onBinary((input) => connection.sendBinary(input));
     this.term = term;
     this.connection = connection;
+    instances += 1;
+    this.instance = instances;
     connection.start();
   }
 }
@@ -362,3 +413,6 @@ class Registry {
 export const registry = new Registry();
 
 window.agentBridgeTerminals = () => registry.diagnostics();
+if (window.agentBridgeReadScreens === true) {
+  window.agentBridgeTerminalScreen = (sessionId) => registry.get(sessionId)?.screen() ?? null;
+}
