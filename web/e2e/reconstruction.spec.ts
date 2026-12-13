@@ -628,6 +628,39 @@ test("every view rebuilt after reconnecting with several sessions running matche
   await search("history", "LINE later 0000", "1 of 1");
 });
 
+// FQ-F16: xterm.js puts the scrolling region back to the whole screen when the scrollback changes; a
+// view must keep the region the program set (tmux keeps its status line out of it), in the browser's
+// own build of xterm.js.
+test("a change of the scrollback keeps the scrolling region a program set", async () => {
+  // Measured on Windows 11: through ConPTY the view never received tmux's region (rows 1-45 only).
+  test.skip(process.platform === "win32", "ConPTY does not pass a program's scrolling region on");
+  await tab("tmux").click();
+  await expectFaithful("tmux");
+  const regions = (option: string | null) =>
+    page.evaluate(
+      ({ id, option }) => {
+        const view = (window as unknown as Diagnosed)
+          .agentBridgeTerminals?.()
+          .find((terminal) => terminal.sessionId === id);
+        return (view?.parsed ?? [])
+          .filter((entry) => (option === null ? entry.why !== "option" : entry.option === option))
+          .map(
+            (entry) =>
+              `${String(entry.cols)}x${String(entry.rows)} ${entry.buffer} rows ${entry.region ?? "?"}`,
+          );
+      },
+      { id: sessions.tmux, option },
+    );
+  const seen = await regions(null);
+  const before = seen.at(-1);
+  expect(before, `the region tmux set, before the change (seen: ${[...new Set(seen)].join(", ")})`).toMatch(
+    /^(\d+)x(\d+) alternate rows 1-(?!\2$)\d+$/,
+  );
+  await setTerminal({ scrollback_lines: 3_000 });
+  await expect.poll(() => regions("scrollback=3000")).toEqual([before]);
+  await expectFaithful("tmux");
+});
+
 test("the reconstruction pages logged no errors", () => {
   expect(pageErrors).toEqual([]);
 });

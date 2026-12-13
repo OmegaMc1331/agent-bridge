@@ -396,7 +396,9 @@ export class TerminalHandle {
       term.onResize(() => note("resized"));
       core?.optionsService?.onOptionChange?.((name) => {
         const value: unknown = term.options[name as keyof ITerminalOptions];
-        note("option", `${name}=${name === "theme" ? "…" : JSON.stringify(value)}`);
+        // Noted once the code that changed the option has finished: the state it leaves, not a moment
+        // inside the change (setScrollback puts back what xterm.js resets).
+        queueMicrotask(() => note("option", `${name}=${name === "theme" ? "…" : JSON.stringify(value)}`));
       });
     }
     term.onRender(() => {
