@@ -172,10 +172,12 @@ fn main() -> ExitCode {
         Some(Command::Data(command)) => data::run(command),
         // An agent waits for these: they always succeed and print nothing.
         Some(Command::Adapter(AdapterCommand::Hook { adapter })) => {
+            adapter::end_by_the_deadline();
             adapter::hook(&adapter);
             return ExitCode::SUCCESS;
         }
         Some(Command::Adapter(AdapterCommand::Notify { adapter, payload })) => {
+            adapter::end_by_the_deadline();
             adapter::notify(&adapter, payload.as_deref());
             return ExitCode::SUCCESS;
         }

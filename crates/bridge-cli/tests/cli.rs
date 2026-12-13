@@ -1207,6 +1207,174 @@ fn http(status: &str, body: &str) -> String {
     )
 }
 
+/// Answers every connection with `response` once `delay` has passed, or closes it without a word.
+fn answering_after(delay: Duration, response: Option<String>) -> u16 {
+    use std::io::{Read, Write};
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+    let port = listener.local_addr().expect("address").port();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { break };
+            let response = response.clone();
+            std::thread::spawn(move || {
+                let mut request = [0u8; 16 * 1024];
+                let _ = stream.read(&mut request);
+                std::thread::sleep(delay);
+                if let Some(response) = response {
+                    let _ = stream.write_all(response.as_bytes());
+                }
+            });
+        }
+    });
+    port
+}
+
+impl Home {
+    /// Runs the command with `input` on its standard input, which is left open until the command ends
+    /// or `limit` passes.
+    fn run_input_left_open(
+        &self,
+        args: &[&str],
+        environment: &[(&str, &str)],
+        input: &[u8],
+        limit: Duration,
+    ) -> (Option<i32>, Duration) {
+        use std::io::Write as _;
+        let started = Instant::now();
+        let mut child = Command::new(env!("CARGO_BIN_EXE_agent-bridge"))
+            .args(args)
+            .env("AGENT_BRIDGE_HOME", self.data())
+            .env_remove("AGENT_BRIDGE_PORT")
+            .envs(environment.iter().copied())
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("agent-bridge runs");
+        let mut stdin = child.stdin.take().expect("stdin");
+        stdin.write_all(input).expect("input written");
+        stdin.flush().expect("input flushed");
+        loop {
+            if let Some(status) = child.try_wait().expect("status") {
+                drop(stdin);
+                return (status.code(), started.elapsed());
+            }
+            if started.elapsed() > limit {
+                let _ = child.kill();
+                let _ = child.wait();
+                drop(stdin);
+                return (None, started.elapsed());
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+}
+
+// RC3-14 (FQ-F06): Claude Code stops a hook after 10 seconds and reports it as failed, with no
+// output. Whatever the agent's pipe or Agent Bridge does, the hook ends well before, with success.
+#[test]
+fn rc3_14_a_hook_ends_with_success_in_time_however_its_input_and_agent_bridge_behave() {
+    let home = Home::new();
+    let session = uuid::Uuid::new_v4().to_string();
+    let execution = uuid::Uuid::new_v4().to_string();
+    let credential = format!("aba_{}", "0".repeat(64));
+    let accepted = http(
+        "202 Accepted",
+        r#"{"status":"accepted","event_id":"e","state":"turn_completed"}"#,
+    );
+    let environment = |port: u16, adapter: &'static str| {
+        vec![
+            ("AGENT_BRIDGE_URL", format!("http://127.0.0.1:{port}")),
+            ("AGENT_BRIDGE_ADAPTER_TOKEN", credential.clone()),
+            ("AGENT_BRIDGE_ADAPTER", adapter.to_owned()),
+            ("AGENT_BRIDGE_SESSION_ID", session.clone()),
+            ("AGENT_BRIDGE_EXECUTION_ID", execution.clone()),
+        ]
+    };
+    let stop = br#"{"hook_event_name":"Stop","session_id":"private"}"#;
+
+    for (case, port) in [
+        (
+            "answers after 5 seconds",
+            answering_after(Duration::from_secs(5), Some(accepted.clone())),
+        ),
+        (
+            "closes the connection without answering",
+            answering_after(Duration::from_millis(50), None),
+        ),
+    ] {
+        let pairs = environment(port, "claude-code");
+        let pairs: Vec<(&str, &str)> = pairs
+            .iter()
+            .map(|(name, value)| (*name, value.as_str()))
+            .collect();
+        let run = home.run_input(&["adapter", "hook", "claude-code"], &pairs, stop);
+        assert_eq!(run.code(), 0, "the hook when Agent Bridge {case}");
+        assert!(
+            run.stdout().is_empty() && run.stderr().is_empty(),
+            "the hook printed when Agent Bridge {case}"
+        );
+        assert!(
+            run.elapsed < Duration::from_secs(4),
+            "the hook took {:?} when Agent Bridge {case}",
+            run.elapsed
+        );
+
+        let pairs = environment(port, "codex");
+        let pairs: Vec<(&str, &str)> = pairs
+            .iter()
+            .map(|(name, value)| (*name, value.as_str()))
+            .collect();
+        let run = home.run_with(
+            &[
+                "adapter",
+                "notify",
+                "codex",
+                r#"{"type":"agent-turn-complete"}"#,
+            ],
+            &pairs,
+        );
+        assert_eq!(run.code(), 0, "notify when Agent Bridge {case}");
+        assert!(
+            run.elapsed < Duration::from_secs(4),
+            "notify took {:?} when Agent Bridge {case}",
+            run.elapsed
+        );
+    }
+
+    // The agent writes its JSON and keeps its end of the pipe open: the hook sends at once and ends.
+    let port = answering_after(Duration::ZERO, Some(accepted));
+    let pairs = environment(port, "claude-code");
+    let pairs: Vec<(&str, &str)> = pairs
+        .iter()
+        .map(|(name, value)| (*name, value.as_str()))
+        .collect();
+    let (code, elapsed) = home.run_input_left_open(
+        &["adapter", "hook", "claude-code"],
+        &pairs,
+        stop,
+        Duration::from_secs(10),
+    );
+    assert_eq!(code, Some(0), "the hook with its input left open");
+    assert!(
+        elapsed < Duration::from_secs(3),
+        "the hook with its input left open took {elapsed:?}"
+    );
+
+    // The agent writes nothing and keeps the pipe open: the hook gives up by its deadline, with success.
+    let (code, elapsed) = home.run_input_left_open(
+        &["adapter", "hook", "claude-code"],
+        &pairs,
+        b"",
+        Duration::from_secs(10),
+    );
+    assert_eq!(code, Some(0), "the hook with no input");
+    assert!(
+        elapsed >= Duration::from_secs(3) && elapsed < Duration::from_secs(7),
+        "the hook with no input ended after {elapsed:?}"
+    );
+}
+
 #[test]
 fn ext25_a_hook_never_fails_or_holds_up_its_agent_whatever_agent_bridge_does() {
     let home = Home::new();

@@ -4,12 +4,26 @@
 //! They print nothing, never fail the agent, and give up after two seconds.
 
 use std::io::Read;
+use std::time::Duration;
 
 use agent_bridge_sdk::{AdapterClient, AgentEvent};
+use serde::Deserialize;
 use serde_json::Value;
 
-/// More than any hook input; the rest is read and dropped unparsed.
+/// More than any hook input; a longer one is not read.
 const MAX_INPUT: u64 = 1024 * 1024;
+
+/// However the agent or Agent Bridge behaves, the command ends by then, with success: Claude Code
+/// stops a hook after 10 seconds and reports it as failed.
+pub const DEADLINE: Duration = Duration::from_secs(4);
+
+/// Ends the process with success once [`DEADLINE`] has passed, whatever it is waiting for.
+pub fn end_by_the_deadline() {
+    std::thread::spawn(|| {
+        std::thread::sleep(DEADLINE);
+        std::process::exit(0);
+    });
+}
 
 fn one_of(value: Option<&str>, allowed: &[&str]) -> Option<String> {
     value
@@ -91,20 +105,12 @@ fn send(adapter: &str, event: Option<AgentEvent>) {
 }
 
 pub fn hook(adapter: &str) {
-    let mut input = Vec::new();
-    let mut stdin = std::io::stdin().lock();
-    if (&mut stdin)
-        .take(MAX_INPUT)
-        .read_to_end(&mut input)
-        .is_err()
-    {
-        return;
-    }
-    let _ = std::io::copy(&mut stdin, &mut std::io::sink());
-    let Ok(value) = serde_json::from_slice::<Value>(&input) else {
+    // One JSON value is read, without waiting for the end of the input: an agent that kept its end of
+    // the pipe open would otherwise hold the hook until it is stopped.
+    let stdin = std::io::stdin().lock().take(MAX_INPUT);
+    let Ok(value) = Value::deserialize(&mut serde_json::Deserializer::from_reader(stdin)) else {
         return;
     };
-    drop(input);
     let event = match adapter {
         "claude-code" => claude_code(&value),
         _ => None,
