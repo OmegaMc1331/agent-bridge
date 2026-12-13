@@ -52,7 +52,7 @@ Measured with `scripts/sdk-matrix.mjs`: each SDK package as published (checked a
 | v1.0.0-rc.1 | scoped pass; one project pass | same | same |
 | v1.0.0-rc.2 | scoped pass; one project pass | same | same |
 
-The same twelve results on Ubuntu (job 150876832527) and Windows (job 150876832514). The macOS job had not run when this was written.
+The same twelve results on Ubuntu (job 150876832527), Windows (job 150876832514) and macOS Apple silicon (job 150876832504).
 
 ## OpenAPI against real answers
 
