@@ -51,6 +51,11 @@ const NETWORK_REPORTS = [
   /The connection to ws:\/\/.* was interrupted/i,
   /can.t establish a connection to the server/i,
 ];
+// WebKit's report of a request to the daemon that the test's own reload cut short (as in
+// e2e/reconnect.spec.ts): accepted only while the page reloads.
+const CUT_REQUEST =
+  /^Fetch API cannot load http:\/\/localhost:\d+\/api\/v1\/\S+ due to access control checks\.$/;
+let reloading = false;
 
 let browser: Browser;
 let context: BrowserContext;
@@ -62,10 +67,14 @@ const observers = {} as Record<Name, Observer>;
 const pageErrors: string[] = [];
 
 function watch(target: Page): Page {
-  target.on("pageerror", (error) => pageErrors.push(errorReport(error)));
+  target.on("pageerror", (error) => {
+    if (reloading && CUT_REQUEST.test(error.stack?.split("\n")[0] ?? "")) return;
+    pageErrors.push(errorReport(error));
+  });
   target.on("console", (message) => {
     if (message.type() !== "error") return;
     if (NETWORK_REPORTS.some((report) => report.test(message.text()))) return;
+    if (reloading && CUT_REQUEST.test(message.text())) return;
     if (!isWebglLostReport(message)) pageErrors.push(consoleReport(message));
   });
   return target;
@@ -574,8 +583,13 @@ test("every view rebuilt after reconnecting with several sessions running matche
     });
   }
   await expectFaithful("tmux");
-  await page.reload();
-  await expect(page.getByTestId("group")).toHaveCount(2);
+  reloading = true;
+  try {
+    await page.reload();
+    await expect(page.getByTestId("group")).toHaveCount(2);
+  } finally {
+    reloading = false;
+  }
   await expectFaithful("history", "tmux");
   await tab("vim").click();
   await tab("less").click();
