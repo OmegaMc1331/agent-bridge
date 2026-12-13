@@ -27,16 +27,16 @@ run() {
 
 case "$job" in
   n07)
+    # One Playwright run per repetition: the reconstruction scenarios set up their repository and
+    # daemon once per run, so --repeat-each would not repeat them.
     total="${REPETITIONS:-100}"
-    done_runs=0
-    chunk=0
-    while [ "$done_runs" -lt "$total" ] && [ "$(date +%s)" -lt "$deadline" ]; do
-      chunk=$((chunk + 1))
-      size=$(( total - done_runs < 10 ? total - done_runs : 10 ))
-      run "n07-$label-$chunk" e2e/reconstruction.spec.ts --repeat-each="$size" || true
-      done_runs=$((done_runs + size))
-      echo "N-07: $done_runs of $total repetitions started"
+    started=0
+    while [ "$started" -lt "$total" ] && [ "$(date +%s)" -lt "$deadline" ]; do
+      started=$((started + 1))
+      run "n07-$label-$(printf '%03d' "$started")" e2e/reconstruction.spec.ts || true
+      [ $((started % 10)) -eq 0 ] && echo "N-07: $started of $total repetitions run"
     done
+    echo "N-07: $started repetitions run in all"
     ;;
   renderer)
     AGENT_BRIDGE_E2E_RENDERER=1 run "renderer-$label-$browser" e2e/renderer.spec.ts || true
