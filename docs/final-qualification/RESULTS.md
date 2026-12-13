@@ -257,6 +257,6 @@ No change is both flagged and stable: every flagged change is on a measure whose
 | Linux x64 | 63 | 0 | Two medians worse by more than 10 %: the information read p50 0.48 → 0.54 ms and the load's slowest request 14.0 → 15.7 ms, the pairs overlapping for the first |
 | Linux ARM64 | 63 | 0 | Eleven worse by more than 10 %, all under 4.5 ms: revocation of a subscription p95 2.87 → 3.53 ms (pairs 2.63–3.92 against 3.11–4.00), the adapter's answers p50 0.78 → 0.87 ms; the answer to a duplicate event p99 1.09 → 1.62 ms with the pairs apart (0.94–1.24 against 1.27–1.76) |
 | Windows x64 | 63 | 1: stop with 20 sessions 219 → 319 ms; every stop takes about 219 or about 320 ms in both builds (rc.1: 219, 321, 218, 320, 219; rc.2: 319, 319, 319, 218, 320), as found for rc.1; not stable | Two worse by more than 10 %, both maximums or p99 of a few ms with the pairs overlapping; three better by the same kind of margin |
-| macOS Apple silicon, macOS Intel | Queued | | Queued |
+| macOS Apple silicon, macOS Intel | Not run | | Not run: cancelled while queued, to leave the macOS runners to S-15, Safari and WebKit; the comparison with v0.5.1 covers macOS |
 
 The ARM64 figure whose pairs do not overlap, half a millisecond at the 99th percentile of the adapter's answer to a duplicate event, is on code that is the same in both builds; it is recorded, not explained, and not claimed as a regression.

@@ -13,7 +13,7 @@ Updated as the work goes on, so that it can be resumed from here.
 
 | Run | Workflow | Ref | Inputs | State |
 |---|---|---|---|---|
-| [49043140755](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49043140755) | Runtime qualification | `6d3318b` | `release=v1.0.0-rc.2`, `jobs=all` | Running; only failures so far: the SDK matrix (FQ-F01) |
+| [49043140755](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49043140755) | Runtime qualification | `6d3318b` | `release=v1.0.0-rc.2`, `jobs=all` | Running, macOS jobs last; S-14 passed on four targets, S-15 on Linux ARM64, Git operations on five; only failures: the SDK matrix (FQ-F01), passed in 49044319186 |
 | [49044319186](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49044319186) | Runtime qualification | `2b1b509` | `release=v1.0.0-rc.2`, `jobs=sdk-matrix` | Ubuntu and Windows pass; macOS queued |
 | [49043471035](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49043471035) | Native agents | `22c7783` | `release=v1.0.0-rc.2` | Done; the interface check stopped on a harness defect (FQ-F02) |
 | [49044760039](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49044760039) | Native agents | `f7a0161` | `release=v1.0.0-rc.2` | Cancelled before it started, replaced by the next |
@@ -21,10 +21,11 @@ Updated as the work goes on, so that it can be resumed from here.
 | [49047152525](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49047152525) | Native agents | `21729bb` | `release=v1.0.0-rc.2` | Five targets pass |
 | [49045844406](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49045844406) | Browser engines | `5aa8829` | 100 repetitions, 20 rounds, 5 suite runs | N-07 jobs ran the harness wrongly (one Playwright run for all repetitions, FQ-F11); renderer jobs on the first version of the test (FQ-F07); cancelled before the suite ran |
 | [49046996940](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49046996940) | Browser engines | `a21cc36` | `jobs=renderer` | Linux Firefox pass; Linux Chromium failed on the test (FQ-F12); macOS queued |
-| [49048034817](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49048034817) | Browser engines | `cfe4992` | `jobs=n07`, 100 repetitions | Queued (both Macs) |
+| [49048034817](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49048034817) | Browser engines | `cfe4992` | `jobs=n07`, 100 repetitions | Running (both Macs) |
 | [49049656470](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49049656470) | Browser engines | `491a20e` | `jobs=renderer`, 20 rounds | Linux Chromium and Firefox pass; macOS queued |
 | [49052763559](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49052763559) | Browser engines | `b840a77` | `jobs=safari` | Queued (both Macs) |
 | [49052959599](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49052959599) | Browser engines | `b840a77` | `jobs=suite`, 5 runs | Queued |
+| [49054126587](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49054126587) | Runtime qualification | `1772091` | `release=v1.0.0-rc.2`, `baseline=v1.0.0-rc.1`, `jobs=performance,integration` | Linux x64, Linux ARM64 and Windows done; the macOS jobs cancelled while queued, to leave the runners to S-15, Safari and WebKit |
 | [49046078161](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49046078161) | Upgrades of a published release | `b5f2c37` | 4 sources × 5 targets | 20 of 20 pass |
 | [49046104581](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49046104581) | Published release | `b5f2c37` | `v1.0.0-rc.2` | 5 of 5 targets pass |
 
