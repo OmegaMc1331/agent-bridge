@@ -488,6 +488,86 @@ mod tests {
         assert!(niceness >= NICENESS, "{niceness}");
     }
 
+    // RC3-17 (FQ-F17): a read that outlives its deadline, or whose caller gives up (a client gone,
+    // a request cut short), gives its slot back at once, and its Git process is killed with it.
+    const PAUSE: [&str; 3] = ["-c", "alias.pause=!sleep 5", "pause"];
+
+    #[tokio::test]
+    async fn a_read_past_its_deadline_frees_its_slot() {
+        let git = Git::locate().unwrap().with_priority(Priority::Background);
+        let started = Instant::now();
+        let result = git
+            .run(None, &PAUSE, Limits::read(Duration::from_millis(300), 1024))
+            .await;
+        assert!(
+            matches!(result, Err(GitError::Timeout)),
+            "{:?}",
+            result.as_ref().err()
+        );
+        assert!(
+            started.elapsed() < Duration::from_secs(3),
+            "{:?}",
+            started.elapsed()
+        );
+        assert_eq!(git.running(), 0);
+        assert_eq!(git.stats().background.started, 1);
+    }
+
+    #[tokio::test]
+    async fn a_read_given_up_by_its_caller_frees_its_slot() {
+        let git = Git::locate().unwrap().with_priority(Priority::Background);
+        let reading = tokio::spawn({
+            let git = git.clone();
+            async move {
+                git.run(None, &PAUSE, Limits::read(Duration::from_secs(30), 1024))
+                    .await
+            }
+        });
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while git.running() == 0 {
+            assert!(Instant::now() < deadline, "the read never started");
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        reading.abort();
+        assert!(reading.await.is_err_and(|error| error.is_cancelled()));
+        assert_eq!(git.running(), 0);
+    }
+
+    #[tokio::test]
+    async fn a_read_that_finds_every_slot_taken_gives_up_at_its_deadline() {
+        let git = Git::locate().unwrap().with_priority(Priority::Background);
+        let mut held = Vec::new();
+        for _ in 0..MAX_BACKGROUND_READS {
+            held.push(git.pool.admit(Priority::Background).await.unwrap());
+        }
+        let result = git
+            .run(
+                None,
+                &["--version"],
+                Limits::read(Duration::from_millis(200), 1024),
+            )
+            .await;
+        assert!(
+            matches!(result, Err(GitError::Busy)),
+            "{:?}",
+            result.as_ref().err()
+        );
+        let stats = git.stats();
+        assert_eq!((stats.background.refused, stats.background.started), (1, 0));
+        held.clear();
+        assert_eq!(git.running(), 0);
+        assert!(
+            git.run(
+                None,
+                &["--version"],
+                Limits::read(Duration::from_secs(10), 1024)
+            )
+            .await
+            .is_ok_and(|output| output.success)
+        );
+        assert_eq!(git.running(), 0);
+    }
+
     #[tokio::test]
     async fn output_is_cut_at_the_limit() {
         let data = [b'x'; 100];

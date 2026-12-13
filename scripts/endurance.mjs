@@ -1016,7 +1016,30 @@ async function main() {
   }
   results.lost = lost;
 
-  await sleep(IDLE_MS);
+  // Diagnostics only (FQ-F17): what Git did while no client was connected. A session that prints has
+  // its working tree's status read again now and then, at background priority, client or not.
+  const gitActivity = async () => {
+    const activity = await retried(() => api("GET", "/api/v1/git/activity"));
+    const processes = activity.processes;
+    return {
+      at: elapsed(),
+      running: processes?.running ?? null,
+      started: processes ? { background: processes.background.started, interactive: processes.interactive.started, mutation: processes.mutation.started } : null,
+    };
+  };
+  const gitDuringIdle = [];
+  const idleEnds = Date.now() + IDLE_MS;
+  while (Date.now() < idleEnds) {
+    gitDuringIdle.push(await gitActivity());
+    await sleep(Math.min(5_000, Math.max(0, idleEnds - Date.now())));
+  }
+  gitDuringIdle.push(await gitActivity());
+  results.gitDuringIdle = gitDuringIdle;
+  {
+    const [first, last] = [gitDuringIdle[0], gitDuringIdle.at(-1)];
+    const startedDuring = (kind) => (first.started && last.started ? last.started[kind] - first.started[kind] : null);
+    console.log(`git during idle ${JSON.stringify({ samples: gitDuringIdle.length, mostRunning: Math.max(...gitDuringIdle.map((a) => a.running ?? 0)), startedDuring: { background: startedDuring("background"), interactive: startedDuring("interactive"), mutation: startedDuring("mutation") } })}`);
+  }
   // One request lets the rate limiter forget the buckets that refilled.
   await call(allToken.secret, "GET", `${API}/info`);
   const idle = await sample("idle");
