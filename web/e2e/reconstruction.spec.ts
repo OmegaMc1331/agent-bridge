@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -71,6 +72,36 @@ let project: Project;
 const sessions = {} as Record<Name, string>;
 const observers = {} as Record<Name, Observer>;
 const pageErrors: string[] = [];
+
+// The first load of the page went unanswered for 90 s, rarely, in WebKit on macOS Intel, with rc.2 as with
+// rc.3. When it takes more than 20 s, this asks the daemon for the same page from here, at each loopback
+// address, and lists what listens on and connects to its port, so that a recurrence says whether the daemon
+// answers.
+async function diagnoseSlowLoad(): Promise<void> {
+  const { port } = state();
+  const answers = await Promise.all(
+    ["127.0.0.1", "[::1]", "localhost"].map(async (host) => {
+      const began = Date.now();
+      try {
+        const response = await fetch(`http://${host}:${String(port)}/`, {
+          signal: AbortSignal.timeout(5_000),
+        });
+        return `${host}: ${String(response.status)} after ${String(Date.now() - began)} ms`;
+      } catch (error) {
+        return `${host}: ${String(error)} after ${String(Date.now() - began)} ms`;
+      }
+    }),
+  );
+  let sockets: string;
+  try {
+    sockets = execFileSync("lsof", ["-nP", `-iTCP:${String(port)}`], { encoding: "utf8", timeout: 5_000 });
+  } catch (error) {
+    sockets = String(error);
+  }
+  console.log(
+    `the page took more than 20 s to load; the daemon asked from the test:\n${answers.join("\n")}\nsockets on its port:\n${sockets}`,
+  );
+}
 
 function watch(target: Page): Page {
   target.on("pageerror", (error) => {
@@ -465,7 +496,12 @@ test.beforeAll(async ({ playwright, browserName }) => {
     });
   }
   page = watch(await context.newPage());
-  await page.goto(signInLink());
+  const slow = setTimeout(() => void diagnoseSlowLoad(), 20_000);
+  try {
+    await page.goto(signInLink());
+  } finally {
+    clearTimeout(slow);
+  }
   await expect(page.getByTestId("welcome")).toBeVisible();
   token = await browserToken(page);
   const path = join(state().home, `reconstruction-${browserName}`);
