@@ -37,6 +37,17 @@ const pageErrors: string[] = [];
 const lossReports: string[] = [];
 let losing = false;
 const findings: Record<string, unknown> = {};
+// WebKit keeps at most 16 WebGL contexts on a page and counts a lost one until it is collected: making
+// one more takes back the oldest, with a warning, and with an INVALID_OPERATION when that one was lost
+// already (FQ-F18). Both are reported at the call that made the new context, xterm.js's for a new
+// terminal. They are counted, and there can be no more of them than contexts made beyond the limit.
+const WEBKIT_CONTEXTS = 16;
+const TOO_MANY = "There are too many active WebGL contexts on this page, the oldest context will be lost.";
+const ALREADY_LOST = "WebGL: INVALID_OPERATION: loseContext: context already lost";
+const takenBack = { tooMany: 0, alreadyLost: 0 };
+interface Counted {
+  webglContextsMade?: number;
+}
 
 function terminalOf(session: Session) {
   return page.locator(`[data-testid="terminal"][data-session="${session.id}"]`);
@@ -113,6 +124,22 @@ test.beforeAll(async ({ browser, browserName }) => {
   // renderer's name is reported as a processor-less one, the same for every browser, for the WebGL path
   // to be taken where the browser gives the page a working context at all.
   await context.addInitScript(() => {
+    const made = new WeakSet<object>();
+    const counted = window as Counted;
+    counted.webglContextsMade = 0;
+    const getContext = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, ...args: unknown[]) {
+      const result = (
+        getContext as (this: HTMLCanvasElement, ...args: unknown[]) => RenderingContext | null
+      ).apply(this, args);
+      if (result && (args[0] === "webgl2" || args[0] === "webgl") && !made.has(result)) {
+        made.add(result);
+        counted.webglContextsMade = (counted.webglContextsMade ?? 0) + 1;
+      }
+      return result;
+    } as typeof getContext;
+  });
+  await context.addInitScript(() => {
     const patch = (prototype: WebGLRenderingContext | WebGL2RenderingContext) => {
       const original = prototype.getParameter;
       prototype.getParameter = function (this: WebGLRenderingContext, name: number) {
@@ -127,6 +154,14 @@ test.beforeAll(async ({ browser, browserName }) => {
   page.on("pageerror", (error) => pageErrors.push(errorReport(error)));
   page.on("console", (message) => {
     if (message.type() !== "error" || isWebglLostReport(message)) return;
+    if (message.text() === TOO_MANY) {
+      takenBack.tooMany += 1;
+      return;
+    }
+    if (message.text() === ALREADY_LOST) {
+      takenBack.alreadyLost += 1;
+      return;
+    }
     if (losing && /webgl|context/i.test(message.text())) lossReports.push(consoleReport(message));
     else pageErrors.push(consoleReport(message));
   });
@@ -194,7 +229,7 @@ test("a terminal whose WebGL context is lost is drawn without it and keeps worki
         for (const canvas of Array.from(element.querySelectorAll("canvas"))) {
           const gl = canvas.getContext("webgl2");
           const extension = gl?.getExtension("WEBGL_lose_context");
-          if (extension) {
+          if (extension && !gl?.isContextLost()) {
             extension.loseContext();
             count += 1;
           }
@@ -237,6 +272,14 @@ test("many terminals at once each keep drawing and taking input", async () => {
   for (const { session } of sessions) await remove(session);
 });
 
-test("the renderer pages logged no errors", () => {
+test("the renderer pages logged no errors", async () => {
+  const made = await page.evaluate(() => (window as Counted).webglContextsMade ?? 0);
+  findings.contexts = { made, limit: WEBKIT_CONTEXTS, ...takenBack };
   expect(pageErrors).toEqual([]);
+  expect(takenBack.tooMany, "WebKit takes a context back only beyond its limit").toBeLessThanOrEqual(
+    Math.max(0, made - WEBKIT_CONTEXTS),
+  );
+  expect(takenBack.alreadyLost, "only a context taken back can be lost already").toBeLessThanOrEqual(
+    takenBack.tooMany,
+  );
 });
