@@ -1,0 +1,104 @@
+name: Native agents
+
+# Each built-in agent's own executable, installed from its official package for this job only and
+# started by a published Agent Bridge, without an account: no sign-in, no prompt, no model. The scripts
+# type no Enter, so every agent stays at its first screen (a sign-in, theme or trust question).
+on:
+  workflow_dispatch:
+    inputs:
+      release:
+        description: The published release whose binary starts the agents
+        default: v1.0.0-rc.2
+
+permissions:
+  contents: read
+
+jobs:
+  agents:
+    name: Agents without an account (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest, ubuntu-24.04-arm, macos-latest, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    env:
+      RELEASE: ${{ inputs.release }}
+      RUNNER_LABEL: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable branch
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: The published binary
+        run: |
+          set -euo pipefail
+          binary=$(bash scripts/use-published-binary.sh "$RELEASE" "$RUNNER_TEMP/published")
+          echo "AGENT_BRIDGE_BIN=$binary" >> "$GITHUB_ENV"
+      - name: The terminal emulator and the browser of the checks
+        working-directory: web
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+      - name: The agents' official packages
+        run: |
+          set -euo pipefail
+          npm install -g --no-fund --no-audit @openai/codex @anthropic-ai/claude-code opencode-ai @google/gemini-cli
+          if [ "$RUNNER_OS" = Windows ]; then
+            powershell -NoProfile -Command "irm https://antigravity.google/cli/install.ps1 | iex"
+            echo "$LOCALAPPDATA\\agy\\bin" >> "$GITHUB_PATH"
+          else
+            curl -fsSL https://antigravity.google/cli/install.sh | bash
+            echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          fi
+      - name: Versions
+        run: |
+          mkdir -p agents
+          for command in codex claude opencode gemini agy; do
+            echo "$command: $(timeout 60 "$command" --version 2>&1 | head -n 1)"
+          done | tee "agents/versions-$RUNNER_LABEL.txt"
+      - name: Each agent in a project and a working tree, under supervision
+        run: |
+          node scripts/real-agents.mjs --worktrees --supervision --isolated --settle 12 \
+            --out "agents/real-agents-$RUNNER_LABEL.json" > /dev/null
+      - name: Each agent through the interface
+        if: ${{ !cancelled() }}
+        run: |
+          for agent in codex claude-code opencode gemini-cli antigravity; do
+            work="$RUNNER_TEMP/browser-$agent"
+            mkdir -p "$work"
+            node scripts/agent-browser-check.mjs --work "$work" --agent "$agent" \
+              --out "agents/browser-$agent-$RUNNER_LABEL.json" > /dev/null || echo "$agent: the check stopped with an error"
+          done
+      - name: Summary
+        if: ${{ !cancelled() }}
+        run: |
+          node -e '
+            const fs = require("fs");
+            const label = process.env.RUNNER_LABEL;
+            const file = `agents/real-agents-${label}.json`;
+            if (fs.existsSync(file)) {
+              for (const r of JSON.parse(fs.readFileSync(file, "utf8")).results)
+                console.log(`${r.agent}: ${r.outcome}; in working tree ${r.worktree?.sessionInWorktree}; state ${r.supervision?.whileRunning?.agentState}; left ${r.leftoverProcesses}`);
+            }
+            for (const agent of ["codex", "claude-code", "opencode", "gemini-cli", "antigravity"]) {
+              const path = `agents/browser-${agent}-${label}.json`;
+              if (!fs.existsSync(path)) { console.log(`${agent} in the interface: no result`); continue; }
+              const b = JSON.parse(fs.readFileSync(path, "utf8"));
+              console.log(`${agent} in the interface: ${b.first?.status}; keys ${b.first?.keys?.changed}; browser closed ${b.first?.browserClosed?.runningWithoutBrowser}; second in working tree ${b.second?.inWorktree}; stopped ${b.second?.stopped?.status}`);
+            }
+          '
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: ${{ !cancelled() }}
+        with:
+          name: agents-${{ matrix.os }}
+          path: agents
+          retention-days: 30
