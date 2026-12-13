@@ -156,9 +156,22 @@ Workflow "Browser engines" (`webkit.yml`, `scripts/engine-runs.sh`), on the publ
 | macOS Apple silicon, Chromium, Firefox, WebKit (first run) | A working WebGL 2 context in each | Chromium and WebKit 18 rounds WebGL → DOM, Firefox 20, then out of the test's time ([FQ-F15](FINDINGS.md#fq-f15-the-renderer-test-ran-out-of-time-on-macos-apple-silicon)) | Not run | — | [49049656470](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49049656470) |
 | macOS Apple silicon, Chromium (run again) | A working WebGL 2 context | 20 × WebGL → DOM, input kept | Pass (drawn with WebGL) | None | [49063140098](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49063140098) |
 | macOS Intel, WebKit (run again) | A context lost from the start (no usable graphics processor) | 20 × DOM from the start, input kept | Pass (DOM) | None | [49063140098](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49063140098) |
-| macOS Apple silicon, Firefox, WebKit (run again) | Pending | | | | [49063140098](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49063140098) |
+| macOS Apple silicon, Firefox (run again) | A working WebGL 2 context | 20 × WebGL → DOM, input kept | Pass (drawn with WebGL) | None | [49063140098](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49063140098) |
+| macOS Apple silicon, WebKit (run again) | A working WebGL 2 context | 20 × WebGL → DOM, input kept | Pass (drawn with WebGL) | **81 WebGL messages** from WebKit ([FQ-F18](FINDINGS.md#fq-f18-webgl-errors-logged-by-webkit)): the test fails on them | [49063140098](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49063140098) |
 
-**The whole suite again and again in WebKit on Apple silicon** (where N-12 was seen), five times, counting "out of memory" lines: run [49052959599](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49052959599), pending at the time of writing.
+Every terminal went on drawing and taking input after each loss, in every browser; WebGL "out of memory" (N-12) was not seen. The one failure is WebKit's console on Apple silicon: with 20 terminals open it took back the oldest WebGL contexts ("too many active WebGL contexts", 17 times), and the interface then released contexts and objects WebKit had already taken (64 `INVALID_OPERATION` messages). Nothing was drawn wrong.
+
+**The whole suite again and again in WebKit on Apple silicon** (where N-12 was seen), five times in a row on one runner, counting "out of memory" lines: run [49052959599](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49052959599).
+
+| Run | Passed | Failed or out of time | Skipped after a failure | Minutes | "Out of memory" lines |
+|---|---|---|---|---|---|
+| 1 | 53 | 1: WebGL messages on the reconnect pages (FQ-F18) | 2 | 8.2 | 0 |
+| 2 | 50 | 2: WebGL messages (FQ-F18); "sessions and projects can be deleted" out of its 90 s | 4 | 9.8 | 0 |
+| 3 | 40 | 4: N-07 (FQ-F16); three tests out of their time (integrations, control between two browsers, a second tab read-only) | 12 | 13.0 | 0 |
+| 4 | 52 | 1: "control moves between two browsers" out of its 90 s | 3 | 8.2 | 0 |
+| 5 | 54 | 0 | 2 (by design) | 8.2 | 0 |
+
+N-12 was not seen in five suites, nor in the renderer test. The tests that ran out of time did so because each step was slow, not because one waited for something that never came: in "control moves between two browsers" every click took 5 to 9 s and typing a line 21 s (Playwright's trace), in WebKit only, on this runner; the same tests pass in Chromium and Firefox on the same runners, and once each in WebKit in run 5 and in the Runtime qualification. A slowdown of WebKit on these virtual machines, or of the page there, cannot be told apart from these runs.
 
 ## FQ-Q07 Native Safari
 
