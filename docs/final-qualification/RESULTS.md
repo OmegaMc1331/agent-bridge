@@ -110,7 +110,7 @@ Real agent, Claude Code 2.1.346 (Windows build), the maintainer's own sign-in; t
 | Native sign-in | Ready for a task 6.5 s after the start, nothing asked | Same |
 | `agent_connected` from `SessionStart`, for run 1 | Yes | Same |
 | Task: create `qualification.txt` with a random marker | File written with exactly the marker; no other change in the working tree; main checkout unchanged | Run 2: same file result |
-| Turn events | `agent_turn_started`, `agent_turn_completed`; state "turn completed", source adapter | Run 1 (manual mode by a launch option): `agent_turn_started`, `agent_approval_requested`, state "waiting for approval". Run 2: `agent_turn_started`, then `agent_input_requested` a minute later, **no `turn_completed`** ([FQ-F06](FINDINGS.md#fq-f06-a-claude-code-turn-without-turn_completed)). Two diagnostic runs: `turn_started`, `turn_completed` |
+| Turn events | `agent_turn_started`, `agent_turn_completed`; state "turn completed", source adapter | Run 1 (manual mode by a launch option): `agent_turn_started`, `agent_approval_requested`, state "waiting for approval". Run 2: `agent_turn_started`, then `agent_input_requested` a minute later, **no `turn_completed`** ([FQ-F06](FINDINGS.md#fq-f06-a-claude-code-turn-without-turn_completed)). The 17 other turns with tools (diagnostic runs, then ten in a row): `turn_started`, `turn_completed` |
 | Interrupted turn (Esc after 6 s) | `agent_turn_started` only; state stays "turn running" (Claude Code runs no hook on an interruption) | — |
 | Terminal closed and opened again | The agent kept running; the screen rebuilt from the daemon was the same | — |
 | End of the run | Stopped by Agent Bridge after `/exit` was typed into a restored prompt (harness, fixed); run 1 ended `user_stop` | Run 2: `/exit` gave `agent_disconnected` and exit code 0 |
@@ -119,7 +119,7 @@ Real agent, Claude Code 2.1.346 (Windows build), the maintainer's own sign-in; t
 | Adapter turned off while the agent runs | Exit 0; state "unknown" at once; no credential active; the second run's credential `401 credential_expired`; the adapter's files removed | Runs 1 and 2: same |
 | `~/.claude/settings.json` | Byte for byte the same | Same in every run |
 
-Claude Code's hook log (`--debug=hooks --debug-file`, for that session only, into the test's folder) in run 3 and the diagnostic runs: every Agent Bridge hook "finished with status 0", in 120 to 740 ms.
+Claude Code's hook log (`--debug=hooks --debug-file`, for that session only, into the test's folder) in the 19 runs that had it (run 3, 17 other turns with tools, one reply without): every Agent Bridge hook "finished with status 0", in 119 to 1,132 ms. In all, one turn in 19 that used tools gave no `turn_completed` (run 2, without a hook log); see [FQ-F06](FINDINGS.md#fq-f06-a-claude-code-turn-without-turn_completed).
 
 ## FQ-Q05 Native agents across systems
 

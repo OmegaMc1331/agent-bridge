@@ -21,7 +21,7 @@ The working documents, with every piece of evidence, are in [final-qualification
 1.0.0 cannot be declared ready on this evidence:
 
 - **The continuous 24-hour run (FQ-AC06, critical) was not made.** By the maintainer's decision there was no machine for it in this phase; the hosted runners stop a job after six hours. S-16 is defined, with its command, its load, its pass criteria and the machine it needs ([runtime-qualification.md](runtime-qualification.md#s-16-continuous-stable-release-endurance)). It must run on the final candidate.
-- **The stable Claude Code adapter lost one end of turn** in nine turns that used tools (FQ-F06): Claude Code reported Agent Bridge's `Stop` hook as failed, and no `turn_completed` arrived. Eight later turns with Claude Code's hook log on all delivered it; the cause is not known. A stable adapter needs that understood, or the limit stated, before 1.0.0.
+- **The stable Claude Code adapter lost one end of turn** in 19 turns that used tools (FQ-F06): Claude Code reported Agent Bridge's `Stop` hook as failed, and no `turn_completed` arrived. The 18 others, all with Claude Code's hook log on, delivered it, every hook finishing with status 0; the failing turn had no log and the cause is not known. A stable adapter needs that understood, or the limit stated with a rate, before 1.0.0.
 - **Two defects should be fixed in the final candidate** (a product change, so a new release candidate, which this phase may not publish): the keyboard focus is invisible on a terminal's tab and on four other controls (FQ-F13, accessibility, Medium), and the lock file pins four crate versions crates.io has yanked (FQ-F14, Low). Neither stops a workflow or exposes data; both are small.
 
 Everything else that was measured holds: real agents on Windows did what their documentation says, with the exceptions recorded; the five agents start and are supervised on the five targets; upgrades from four releases and the way back pass on the five targets; the published files' checksums and build attestations verify; no vulnerability was found; the SDKs work across releases in both directions; no performance change is both above the threshold and steady.
@@ -34,7 +34,7 @@ Everything else that was measured holds: real agents on Windows did what their d
 | FQ-Q02 Codex CLI, signed in | Real turns with Codex 0.175.0 on Windows: the 16 steps pass; a turn that fails is reported as completed (FQ-F09); no turn start, approval or failure notice exists through `notify`. **Stays Experimental** | [RESULTS.md](final-qualification/RESULTS.md#fq-q02-codex-cli-authenticated) |
 | FQ-Q03 OpenCode, signed in | Real turns with OpenCode 1.19.4 and its free model: turn start, idle as `unknown` (never a success), approval asked and answered, interruption (shown as failed, FQ-F10), end, new run; packages documented. **Stays Experimental** | [RESULTS.md](final-qualification/RESULTS.md#fq-q03-opencode-authenticated) |
 | FQ-Q04 Antigravity CLI, signed in | Antigravity 1.5.30 from its native profile and Google sign-in: the 17 steps pass, including a real answer, a second instance in another working tree and the native configuration kept | [RESULTS.md](final-qualification/RESULTS.md#fq-q04-antigravity-cli-authenticated) |
-| Claude Code regression | Claude Code 2.1.346: every step right in a complete run; one lost end of turn in nine (FQ-F06); an interrupted turn stays "turn running" (FQ-F08, documented) | [RESULTS.md](final-qualification/RESULTS.md#claude-code-regression-fq-ac14) |
+| Claude Code regression | Claude Code 2.1.346: every step right in a complete run; one lost end of turn in 19 turns with tools (FQ-F06); an interrupted turn stays "turn running" (FQ-F08, documented) | [RESULTS.md](final-qualification/RESULTS.md#claude-code-regression-fq-ac14) |
 | FQ-Q05 Agents × systems | Codex, Claude Code, OpenCode, Gemini CLI and Antigravity started by their profiles on the five targets, without an account: all pass | [RESULTS.md](final-qualification/RESULTS.md#fq-q05-native-agents-across-systems) |
 | FQ-Q06 WebKit N-07, N-12 | See [RESULTS.md](final-qualification/RESULTS.md#fq-q06-webkit-n-07-and-n-12) | |
 | FQ-Q07 Safari | See [RESULTS.md](final-qualification/RESULTS.md#fq-q07-native-safari) | |
@@ -63,7 +63,7 @@ Not exercised: a signed-in agent on Linux or macOS (no account on the hosted run
 ## What remains before 1.0.0
 
 1. Fix FQ-F13 (`outline-hidden` instead of `outline-none` on the five elements, with `web/e2e/keyboard.spec.ts` as the test) and FQ-F14 (move the yanked crates), in a new release candidate. Decide whether FQ-F09 is fixed (Codex leaving Experimental) or stays a documented limit.
-2. Establish FQ-F06: run Claude Code turns with its hook log on until the failure is seen again or a number of turns large enough to bound it is reached, and document the result.
+2. Establish FQ-F06: none in 18 logged turns bounds the rate only below about one in six; run Claude Code turns with its hook log on until the failure is seen again with a log, or enough turns to state a useful bound, and document the result.
 3. Run S-16 for 24 hours on the final candidate, on a machine that meets [its needs](runtime-qualification.md#s-16-continuous-stable-release-endurance).
 4. Repeat on the final candidate what its changes touch; screen readers if a stable claim about them is wanted.
 
