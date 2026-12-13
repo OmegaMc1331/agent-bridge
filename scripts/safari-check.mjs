@@ -42,7 +42,7 @@ mkdirSync(work, { recursive: true });
 const env = { ...process.env, AGENT_BRIDGE_HOME: join(work, "data") };
 delete env.AGENT_BRIDGE_PORT;
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
-const ENTER = "";
+const ENTER = "\uE007";
 
 function cli(...args) {
   const result = spawnSync(bridge, args, { env, encoding: "utf8" });
@@ -249,6 +249,45 @@ async function main() {
   await api(token, "DELETE", `/api/v1/projects/${project.id}?stop_sessions=true`).catch(() => undefined);
 }
 
+// What Safari showed when a step failed: its address, title and page, a screenshot next to the report,
+// and whether the daemon answered the same address from outside Safari.
+async function diagnose() {
+  const found = {};
+  const attempt = async (name, get) => {
+    try {
+      found[name] = await get();
+    } catch (error) {
+      found[name] = `unavailable: ${String(error?.message ?? error).slice(0, 200)}`;
+    }
+  };
+  if (sessionUrl) {
+    await attempt("url", async () => (await webdriver("GET", "/url")).replace(/#launch=[0-9a-f]+/, "#launch=<code>"));
+    await attempt("title", () => webdriver("GET", "/title"));
+    await attempt("page", () =>
+      run(`return {
+        readyState: document.readyState,
+        text: (document.body?.innerText ?? "").slice(0, 400),
+        root: document.getElementById("root")?.children.length ?? null,
+        scripts: [...document.scripts].map((script) => script.src.replace(location.origin, "")),
+        errors: window.__qualification ?? null,
+      };`),
+    );
+    await attempt("screenshot", async () => {
+      const file = options.out.replace(/\.json$/, "") + ".png";
+      writeFileSync(file, Buffer.from(await webdriver("GET", "/screenshot"), "base64"));
+      return file;
+    });
+  }
+  for (const host of ["localhost", "127.0.0.1"]) {
+    await attempt(`fetch ${host}`, async () => {
+      const response = await fetch(`http://${host}:${port}/`);
+      return `${response.status} ${response.headers.get("content-type")}`;
+    });
+  }
+  await attempt("status", () => cli("status").trim().slice(0, 300));
+  return found;
+}
+
 try {
   await main();
   report.result = Object.keys(report.steps).length && (report.steps.pageErrors ?? []).length === 0 ? "pass" : "fail";
@@ -256,6 +295,8 @@ try {
   report.result = "fail";
   report.error = String(error?.message ?? error);
   console.error(report.error);
+  report.diagnostics = await diagnose();
+  console.error(`diagnostics: ${JSON.stringify(report.diagnostics)}`);
 } finally {
   if (sessionUrl) await webdriver("DELETE", "").catch(() => undefined);
   spawnSync(bridge, ["stop", "--yes"], { env });
