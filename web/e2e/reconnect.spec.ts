@@ -6,7 +6,13 @@ import { type BrowserContext, type Page, expect, test } from "@playwright/test";
 import { api, git, processAlive, signInLink, state } from "./env";
 import { type Sample, caughtUp, followOutput, sample } from "./progress";
 import { browserToken, screenText, waitForScreen } from "./terminal";
-import { consoleReport, errorReport, isWebglLostReport } from "./report";
+import {
+  STALE_DELETE_REPORT,
+  consoleReport,
+  countWebglRestorations,
+  errorReport,
+  isWebglLostReport,
+} from "./report";
 
 test.describe.configure({ mode: "serial" });
 
@@ -44,6 +50,8 @@ let project: Project | null = null;
 let burst: Session;
 let echo: Session;
 const pageErrors: string[] = [];
+let restorations = { restored: 0, reportsAccountedFor: 0 };
+let staleDeletes = 0;
 
 function sessionItem(target: Page, name: string) {
   return target
@@ -95,6 +103,7 @@ async function expectSearch(
 
 test.beforeAll(async ({ browser, browserName }) => {
   context = await browser.newContext({ viewport: { width: 1400, height: 900 } });
+  restorations = await countWebglRestorations(context);
   page = await context.newPage();
   page.on("pageerror", (error) => {
     if (CUT_REQUEST.test(error.stack?.split("\n")[0] ?? "")) return;
@@ -103,6 +112,10 @@ test.beforeAll(async ({ browser, browserName }) => {
   page.on("console", (message) => {
     if (message.type() !== "error") return;
     if (NETWORK_REPORTS.some((report) => report.test(message.text()))) return;
+    if (message.text() === STALE_DELETE_REPORT) {
+      staleDeletes += 1;
+      return;
+    }
     if (!isWebglLostReport(message)) pageErrors.push(consoleReport(message));
   });
   await page.goto(signInLink());
@@ -358,5 +371,11 @@ test("control moves between two browsers and a reload does not take it back", as
 });
 
 test("the reconnect pages logged no errors", () => {
+  console.log(
+    `WebGL contexts restored: ${String(restorations.restored)}, deletions reported: ${String(staleDeletes)}`,
+  );
   expect(pageErrors).toEqual([]);
+  expect(staleDeletes, "deletion reports beyond those of restored WebGL contexts").toBeLessThanOrEqual(
+    restorations.reportsAccountedFor,
+  );
 });
