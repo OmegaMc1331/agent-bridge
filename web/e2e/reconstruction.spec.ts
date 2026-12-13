@@ -216,12 +216,16 @@ async function whereTheViewWentWrong(name: Name): Promise<string> {
     );
   const fresh = await observe(token, sessions[name]);
   let daemon: string[] = [];
+  let offsets: string;
   try {
     await expect
       .poll(async () => (await fresh.viewport()).some((row) => row !== ""), { timeout: 5_000 })
       .toBe(true);
     await new Promise((resolve) => setTimeout(resolve, 500));
     daemon = await fresh.viewport();
+    // Where the output stands: for the terminal that never reconnected and for the new connection
+    // (the view's own position is in its counters below).
+    offsets = `the output's offset: ${String(observers[name].offset())} for the terminal that never reconnected, ${String(fresh.offset())} for a new connection`;
   } finally {
     fresh.close();
   }
@@ -242,6 +246,7 @@ async function whereTheViewWentWrong(name: Name): Promise<string> {
     `${String(differing.length)} rows differ:`,
     ...lines,
     verdict,
+    offsets,
     `the view's terminal: ${counters}`,
   ].join("\n");
 }

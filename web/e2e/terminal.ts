@@ -109,6 +109,8 @@ export async function typeInto(token: string, sessionId: string, text: string): 
 
 export interface Observer {
   readonly size: () => { cols: number; rows: number };
+  /** Where the session's output stands for this connection: the offset after the last byte received. */
+  readonly offset: () => number;
   readonly quietSince: () => number;
   readonly viewport: () => Promise<string[]>;
   readonly type: (text: string) => void;
@@ -125,6 +127,7 @@ export async function observe(token: string, sessionId: string): Promise<Observe
   const terminal = new Terminal({ cols: 80, rows: 24, scrollback: 100_000, allowProposedApi: true });
   let pending: Promise<void> = Promise.resolve();
   let lastOutput = Date.now();
+  let end = 0;
   const queue = (step: (done: () => void) => void) => {
     pending = pending.then(() => new Promise<void>((done) => step(done)));
   };
@@ -157,15 +160,18 @@ export async function observe(token: string, sessionId: string): Promise<Observe
       const view = new DataView(event.data as ArrayBuffer);
       const type = view.getUint8(0);
       if (type === 2) {
+        end = Math.max(end, Number(view.getBigUint64(1)));
         resize(view.getUint16(9), view.getUint16(11), true);
         write(new Uint8Array(event.data as ArrayBuffer, 13));
       } else if (type === 1) {
+        end = Math.max(end, Number(view.getBigUint64(1)) + view.byteLength - 9);
         write(new Uint8Array(event.data as ArrayBuffer, 9));
       }
     };
   });
   return {
     size: () => ({ cols: terminal.cols, rows: terminal.rows }),
+    offset: () => end,
     quietSince: () => lastOutput,
     viewport: async () => {
       await pending;
