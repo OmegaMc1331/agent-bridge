@@ -173,4 +173,31 @@ Pending: Runtime qualification 49043140755.
 
 ## FQ-Q11 Published artifacts
 
-Pending: Upgrades 49046078161, Published release 49046104581.
+**Identities.** The tag `v1.0.0-rc.2` (object `7cfd537`, commit `aba9b36`) and the seven files and `SHA256SUMS` of its release have the sizes and SHA-256 of [BASELINE.md](BASELINE.md); every workflow of this qualification downloads the binary it tests from the release, checks it against `SHA256SUMS` and prints its digest (`scripts/use-published-binary.sh`, `fetch-release.sh`). `v1.0.0-rc.1`'s tag and its seven files are as recorded at its publication (sizes and SHA-256 compared with the table of its delivery report, `a7bf592`). Both are still pre-releases; `releases/latest` is v0.5.1.
+
+**Upgrades.** Workflow "Upgrades of a published release", run [49046078161](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49046078161): `tests/installers/upgrade.test.mjs` with the published archives of both releases (their SHA-256 printed and checked), the installer of the candidate (`install.sh`, or `install.ps1` under Windows PowerShell 5.1 and PowerShell 7): the older release installed and given data (projects, profiles, a session, layouts, preferences and, from the releases that have them, integration tokens), the candidate installed over it, all of it kept (tokens with their scopes, resources and expiry, and still working), the candidate installed again, then the older release installed back (the downgrade) and everything uninstalled.
+
+| From \ on | Windows x64 | Linux x64 | Linux ARM64 | macOS Intel | macOS Apple silicon |
+|---|---|---|---|---|---|
+| v0.4.0 | Pass | Pass | Pass | Pass | Pass |
+| v0.5.0 | Pass | Pass | Pass | Pass | Pass |
+| v0.5.1 | Pass | Pass | Pass | Pass | Pass |
+| v1.0.0-rc.1 | Pass | Pass | Pass | Pass | Pass |
+
+20 of 20 jobs. In each, the second test of the file, from a release older than the one under test, is skipped by design (`INSTALLER_OLDER_DIR` not set). The downgrade to v0.5.1 is the last part of each v0.5.1 job.
+
+**Public installers.** Workflow "Published release", run [49046104581](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49046104581), `tag=v1.0.0-rc.2`, `previous=v1.0.0-rc.1`: the documented one-line commands, from GitHub, as a person runs them. The default command installs the latest stable release, v0.5.1 (checksum verified); a pre-release is installed only by naming it; v1.0.0-rc.1 by version, then v1.0.0-rc.2 over it; asking for 0.5.1 over 1.0.0-rc.2 says "0.5.1 is older" and that a database upgraded by a newer version may not open in an older one. Pass on Windows (PowerShell 5.1 and 7), Linux x64, Linux ARM64 and macOS Intel; macOS Apple silicon had not run when this was written.
+
+## Performance
+
+The candidate's published binary against the published v0.5.1, five interleaved pairs per system, in three loads (alone, while an agent uses Git, with 20 sessions), 21 measures each (`scripts/compare-measurements.mjs`, threshold 10 %; a change is "flagged" when the median is worse by more than 10 % and by more than the measure's absolute noise; "stable" when the coefficient of variation of both sides is at most 10 %). Runtime qualification 49043140755, jobs "v0.5.1 against the candidate".
+
+| System | Measures compared | Flagged | Flagged and stable |
+|---|---|---|---|
+| Windows x64 (Xeon 8370C, 4 cores) | 63 | 0 | 0 |
+| Linux x64 (EPYC 7763, 4 cores) | 63 | 1: keystroke to echo p99, 0.53 → 0.61 ms (variation 12–13 %) | 0 |
+| Linux ARM64 | 63 | 4: full snapshot p50 three times (0.32–0.40 → 0.46–0.47 ms) and create/stop/delete p95 (8.4 → 9.4 ms), variation 11–31 % | 0 |
+| macOS Intel | 63 | 9: stop with sessions (130 → 165 ms; 142 → 201 ms), keystroke to echo p95/p99 (0.82 → 0.92 ms; 0.93 → 1.12 ms), and five with 20 sessions (startup, reconnection, bursts, create/stop/delete), variation 9–45 % | 0 |
+| macOS Apple silicon | — | Not run yet | — |
+
+No change is both flagged and stable: every flagged change is on a measure whose runs varied by more than the threshold on these shared runners. Memory is within ±2 % everywhere (idle 16.4–16.5 MiB on Linux and Windows). A comparison with v1.0.0-rc.1 as the baseline is in run [49054126587](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49054126587).
