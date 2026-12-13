@@ -123,3 +123,17 @@ The capture of the agent picker with Antigravity, taken from the interface durin
 ## Stable release readiness
 
 **ADDITIONAL QUALIFICATION REQUIRED**, as for v1.0.0-rc.1: the continuous 24-hour run and real agents on Linux and macOS remain, now for Antigravity CLI too, with a real exchange where one is authorised. They belong to the final qualification, on the final candidate.
+
+## Final qualification (2026-12-13)
+
+The published v1.0.0-rc.2 was qualified for a 1.0.0 stable release on the branch `final-qualification`, without changing the product or publishing anything: report in [docs/FINAL_QUALIFICATION.md](docs/FINAL_QUALIFICATION.md), evidence in [docs/final-qualification/](docs/final-qualification/).
+
+- **Real agents, signed in, on Windows 11:** Claude Code 2.1.346, Codex CLI 0.175.0, OpenCode 1.19.4 and Antigravity CLI 1.5.30, each driven through Agent Bridge in a synthetic repository and a working tree it created, with real prompts, interruptions, closed and reopened terminals, new runs and the adapters turned off. Codex reports a failed turn as completed (FQ-F09) and stays Experimental; OpenCode never reports a success from its idle event and stays Experimental; Antigravity passed its 17 steps; Claude Code lost one end of turn in nine (FQ-F06, cause unknown).
+- **Agents on the five targets** without an account: all five start, draw, take keys, survive a closed browser and stop cleanly.
+- **Published files:** checksums and build attestations of the seven files verified; upgrades from v0.4.0, v0.5.0, v0.5.1 and v1.0.0-rc.1 and the way back pass on the five targets; the public installers still install v0.5.1 by default.
+- **Contracts:** every public contract classified; SDKs from v0.5.0 to v1.0.0-rc.2 work against daemons from v0.5.1 to v1.0.0-rc.2 as documented.
+- **Accessibility:** keyboard-only workflows pass; the focus of a terminal's tab is not visible (FQ-F13); screen readers not tested.
+- **Security:** no vulnerability in the Rust or npm dependencies; four yanked crate versions in the lock file (FQ-F14).
+- **Not done:** the continuous 24-hour run (no machine in this phase, by decision); signed-in agents on Linux and macOS.
+
+**Stable release readiness: ADDITIONAL QUALIFICATION REQUIRED.** The 24-hour run on the final candidate, an explanation or a bound for FQ-F06, and a final candidate with FQ-F13 and FQ-F14 fixed are what remain; the 45 criteria are in [RELEASE-READINESS.md](docs/final-qualification/RELEASE-READINESS.md). v1.0.0 and v1.0.0-rc.3 were not published.
