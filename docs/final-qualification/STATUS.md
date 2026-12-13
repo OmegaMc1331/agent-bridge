@@ -13,7 +13,19 @@ Updated as the work goes on, so that it can be resumed from here.
 
 | Run | Workflow | Ref | Inputs | State |
 |---|---|---|---|---|
-| [49043140755](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49043140755) | Runtime qualification | `final-qualification` at `6d3318b` | `release=v1.0.0-rc.2`, `jobs=all` | Running |
+| [49043140755](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49043140755) | Runtime qualification | `6d3318b` | `release=v1.0.0-rc.2`, `jobs=all` | Running; the SDK matrix failed on a harness defect (FQ-F01) |
+| [49044319186](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49044319186) | Runtime qualification | `2b1b509` | `release=v1.0.0-rc.2`, `jobs=sdk-matrix` | Queued: the SDK matrix after the fix of FQ-F01 |
+| [49043471035](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49043471035) | Native agents | `22c7783` | `release=v1.0.0-rc.2` | Running; the interface check stopped on a harness defect (FQ-F02) |
+| [49044760039](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49044760039) | Native agents | `f7a0161` | `release=v1.0.0-rc.2` | Cancelled before it started, replaced by the next |
+| [49045374768](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49045374768) | Native agents | `8c7284f` | `release=v1.0.0-rc.2` | Queued: after FQ-F02, and without `CI` set (Gemini CLI) |
+| [49045844406](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49045844406) | Browser engines | `5aa8829` | `release=v1.0.0-rc.2`, 100 repetitions, 20 rounds, 5 suite runs | Queued |
+
+## Local runs
+
+| Run | What | State |
+|---|---|---|
+| Claude Code 1 | `scripts/agent-turns.mjs --agent claude-code`, published rc.2 binary | Done; the harness could not answer the approval question (fixed); product behaviour recorded |
+| Claude Code 2 | The same, after the fix | Running |
 
 ## Long campaigns
 

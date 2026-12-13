@@ -164,6 +164,26 @@ It records what S-14 records, plus sockets and threads on Linux, how long a view
 
 The results of the release candidate are in its [qualification](v1.0.0-rc.1-qualification.md#s-15): four hours on Windows, Linux x64 and macOS Apple silicon and two hours on Linux ARM64 and macOS Intel passed. A continuous 24-hour run has not been completed yet.
 
+## S-16 continuous stable release endurance
+
+S-16 is S-15's load, unreduced, for at least 24 hours without a break, on the published binary of the release candidate:
+
+```sh
+AGENT_BRIDGE_BIN=<published agent-bridge> node scripts/endurance.mjs --scenario S-16 --minutes 1440 \
+  --sessions 12 --worktrees 4 --projects 3 --tickers 6 --viewers 12 --readers 20 --subscriptions 90 \
+  --restarts 4 --session-cycle-minutes 7 --progress s16/progress.jsonl --out s16/s16.json
+```
+
+**The load, fixed before the run.** Eighteen to twenty sessions at once, all of them the deterministic test fixture: twelve that echo what they are sent, in four working trees, and six that print on their own, in bursts and silences, over three projects and their repositories; one of the printing sessions stopped and started every seven minutes, and the sessions S-14 creates and deletes; twenty Git readers; ninety event subscriptions, some of them slow readers; twelve terminal viewers that reconnect, read slowly or never speak; integration tokens created, revoked and left to expire; notifications and the events they persist, with the journal's retention removing the oldest; the daemon stopped twice and killed twice, at each fifth of the run. No agent and no model is used.
+
+**What is recorded,** every ten seconds in `--progress` (one JSON line per sample, written as the run goes, so a run that is stopped keeps what it measured), and summed up in `--out`: the time since the start; the daemon's processor time, resident and private memory, handles (Windows), sockets and threads (Linux), sessions, subscriptions, requests in flight, Git processes, adapter credentials and database size; the harness's own memory (`process.memoryUsage()`); the machine's free and total memory and whether it was busy; the latency of terminal input to its echo, of a revocation, of an expiry, of releasing a frozen viewer and of attaching one, as histograms with bounded memory; the events expected and received; errors. The harness's memory is bounded except for the samples themselves, about 3.5 MB a day. Not recorded: the memory of a browser (the viewers are protocol clients, not browsers), the system's committed memory, the daemon's internal task count and queue sizes, which no interface exposes. No terminal content is kept.
+
+**Pass criteria,** as in S-14 and S-15, plus: the whole duration reached in one run, without a break; memory of each of the five lives of the daemon judged for growth that does not level off; no leftover process after the run.
+
+**Where it can run.** Not on the hosted runners, which stop a job after six hours. It needs a machine used for nothing else for the whole day, with enough memory that nothing on it stops the run: S-15 peaked at 129 MiB for the daemon on the runners; the harness, at under 100 MiB; at least 8 GiB of memory with 4 GiB free throughout, four processor cores, 10 GB of free disk, and a power plan that never sleeps. Run it detached from any interactive session (a service, `nohup`, or a scheduled task), so that nothing that ends the session ends the run, and keep the machine's own logs of the period to tell a harness stop from a machine event.
+
+**State.** Not run for v1.0.0-rc.2: no such machine was available in the final qualification ([FQ-Q01](final-qualification/RESULTS.md)).
+
 ## Session activity
 
 A session is **unread** when it produced output while none of its clients was on screen. The guarantees, checked by the activity tests and the end-to-end scenario:
