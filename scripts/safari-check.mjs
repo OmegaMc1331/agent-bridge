@@ -122,9 +122,11 @@ async function webdriver(method, path, body) {
 }
 const ELEMENT = "element-6066-11e4-a52e-4f735466cecc";
 const run = (script, ...args) => webdriver("POST", "/execute/sync", { script, args });
+// Elements are looked up by a script in the page, which returns them as WebDriver references: in the
+// first runs, safaridriver's own element search found nothing on a page that showed them.
 const find = async (css) => {
-  const found = await webdriver("POST", "/elements", { using: "css selector", value: css });
-  return found[0]?.[ELEMENT] ?? null;
+  const element = await run("return document.querySelector(arguments[0]);", css);
+  return element?.[ELEMENT] ?? null;
 };
 const click = (element) => webdriver("POST", `/element/${element}/click`, {});
 // Keys pressed into whatever has the focus, as a person types: the terminal's input element is
@@ -271,6 +273,9 @@ async function diagnose() {
         scripts: [...document.scripts].map((script) => script.src.replace(location.origin, "")),
         errors: window.__qualification ?? null,
       };`),
+    );
+    await attempt("element search", async () =>
+      JSON.stringify(await webdriver("POST", "/elements", { using: "css selector", value: '[aria-label="Projects"]' })).slice(0, 300),
     );
     await attempt("screenshot", async () => {
       const file = options.out.replace(/\.json$/, "") + ".png";
