@@ -656,8 +656,8 @@ test("a change of the scrollback keeps the scrolling region a program set", asyn
   expect(before, `the region tmux set, before the change (seen: ${[...new Set(seen)].join(", ")})`).toMatch(
     /^(\d+)x(\d+) alternate rows 1-(?!\2$)\d+$/,
   );
-  await setTerminal({ scrollback_lines: 3_000 });
-  await expect.poll(() => regions("scrollback=3000")).toEqual([before]);
+  await setTerminal({ scrollback_lines: 25_000 });
+  await expect.poll(() => regions("scrollback=25000")).toEqual([before]);
   await expectFaithful("tmux");
 });
 
