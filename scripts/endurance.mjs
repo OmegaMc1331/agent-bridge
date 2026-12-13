@@ -1043,6 +1043,29 @@ async function main() {
     adapterCredentials: integrations.adapter_credentials.active,
   };
   results.heldAfterIdle = held;
+  // Diagnostics only: the check stays on the sample above. When Git processes are still counted
+  // after the idle period, whether they end within the next minute (a refresh that was running) or
+  // stay (a process that does not end), and which programs the daemon is running.
+  if (held.gitProcesses > 0) {
+    if (process.platform !== "win32") {
+      const { pid } = daemonInfo();
+      const rows = spawnSync("ps", ["-A", "-o", "pid=,ppid=,etime=,command="], { encoding: "utf8" }).stdout ?? "";
+      results.gitProgramsAfterIdle = rows
+        .split("\n")
+        .map((row) => row.trim())
+        .filter((row) => /\bgit\b/.test(row) && row.split(/\s+/)[1] === String(pid))
+        .map((row) => row.slice(0, 300));
+    }
+    const after = [];
+    for (let index = 0; index < 12; index += 1) {
+      await sleep(5_000);
+      const status = await retried(() => api("GET", "/api/v1/status"));
+      after.push({ at: elapsed(), gitProcesses: status.git.processes });
+    }
+    results.gitProcessesAfterIdle = after;
+    console.log(`git after idle ${JSON.stringify({ programs: results.gitProgramsAfterIdle ?? null, counts: after.map((a) => a.gitProcesses) })}`);
+  }
+
   results.memory = {
     baselineRssMiB: mib(baseline.rss),
     idleRssMiB: mib(idle.rss),
