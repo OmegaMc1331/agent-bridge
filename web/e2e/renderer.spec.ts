@@ -84,7 +84,21 @@ async function typeAndSee(session: Session, text: string) {
   await page.keyboard.type(text);
   await page.keyboard.press("Enter");
   await waitForScreen(token, session.id, (screen) => screen.includes(`LINE ${text}`));
-  // What the page itself shows, whichever renderer draws it.
+  if ((await terminal.getAttribute("data-renderer")) === "webgl") {
+    // WebGL draws the text into a canvas, which the page cannot read back as text: the canvas is
+    // checked to be there and drawn at the terminal's size, and the line to have reached the session.
+    await expect
+      .poll(() =>
+        terminal.evaluate((element) =>
+          Array.from(element.querySelectorAll("canvas")).some(
+            (canvas) => canvas.width > 0 && canvas.height > 0,
+          ),
+        ),
+      )
+      .toBe(true);
+    return;
+  }
+  // What the page itself shows when the DOM draws it.
   await expect
     .poll(() => terminal.evaluate((element) => element.textContent ?? ""), { timeout: 15_000 })
     .toContain(`LINE ${text}`);
