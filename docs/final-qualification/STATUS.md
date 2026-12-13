@@ -7,7 +7,7 @@ Updated as the work goes on, so that it can be resumed from here.
 | Branch | `final-qualification` |
 | Product qualified | v1.0.0-rc.2: published binaries; product code of `aba9b36` |
 | Milestone in progress | Waiting for the macOS runners (N-07, the renderer, Safari, the WebKit suite, macOS jobs of the qualification); then the readiness decision |
-| Milestones done | Real agents on Windows (Claude Code, Codex, OpenCode, Antigravity); native agents on the five targets; upgrades and installers on four of five; SDK matrix on Ubuntu and Windows |
+| Milestones done | Real agents on Windows (Claude Code, Codex, OpenCode, Antigravity); native agents on the five targets; upgrades and installers on the five targets; SDK matrix on Ubuntu and Windows |
 
 ## Runs started
 
@@ -25,8 +25,8 @@ Updated as the work goes on, so that it can be resumed from here.
 | [49049656470](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49049656470) | Browser engines | `491a20e` | `jobs=renderer`, 20 rounds | Linux Chromium and Firefox pass; macOS queued |
 | [49052763559](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49052763559) | Browser engines | `b840a77` | `jobs=safari` | Queued (both Macs) |
 | [49052959599](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49052959599) | Browser engines | `b840a77` | `jobs=suite`, 5 runs | Queued |
-| [49046078161](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49046078161) | Upgrades of a published release | `b5f2c37` | 4 sources × 5 targets | 19 of 20 pass; one queued |
-| [49046104581](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49046104581) | Published release | `b5f2c37` | `v1.0.0-rc.2` | 4 of 5 targets pass; one queued |
+| [49046078161](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49046078161) | Upgrades of a published release | `b5f2c37` | 4 sources × 5 targets | 20 of 20 pass |
+| [49046104581](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49046104581) | Published release | `b5f2c37` | `v1.0.0-rc.2` | 5 of 5 targets pass |
 
 ## Local runs
 

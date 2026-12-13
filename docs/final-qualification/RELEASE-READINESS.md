@@ -39,10 +39,10 @@ The 45 acceptance criteria of the final qualification, worded as given, with the
 | FQ-AC33 | Git safety and worktree protection remain effective. | Yes | Pending | |
 | FQ-AC34 | Data maintenance, deletion and recovery preserve unrelated user data. | Yes | Pending | |
 | FQ-AC35 | Published binary checksums and provenance are verified. | Yes | PASS | All seven files and `SHA256SUMS` downloaded again on 2026-12-13: `sha256sum -c` OK, `SHA256SUMS` itself as in [BASELINE.md](BASELINE.md); `gh attestation verify` for each of the seven: SLSA provenance v1 from `release.yml@refs/tags/v1.0.0-rc.2`, commit `aba9b36` |
-| FQ-AC36 | Installation and upgrades are qualified on the five distribution targets. | Yes | Pending | |
+| FQ-AC36 | Installation and upgrades are qualified on the five distribution targets. | Yes | PASS | Upgrades from four releases with the candidate's installers, 20 of 20 (run 49046078161); the documented one-line installers from GitHub, 5 of 5 (run 49046104581): stable by default, pre-releases by name, rc.1 then rc.2, the downgrade warning ([RESULTS.md](RESULTS.md#fq-q11-published-artifacts)) |
 | FQ-AC37 | Historical data migration and the documented downgrade procedure remain functional. | Yes | PASS | Upgrades from v0.4.0, v0.5.0, v0.5.1 and v1.0.0-rc.1 keep every piece of data (database upgraded), then the downgrade by installing the older release, on five targets: 20 of 20 (run 49046078161) |
 | FQ-AC38 | Published SDK packages are usable from external consumer projects. | Yes | PASS | The SDK matrix builds the Rust and TypeScript consumers of `examples/sdk-consumers` from the published `.crate` and `.tgz` and runs them against published daemons (run 49044319186) |
-| FQ-AC39 | The default public installers still select v0.5.1 rather than a prerelease. | Yes | Pending | |
+| FQ-AC39 | The default public installers still select v0.5.1 rather than a prerelease. | Yes | PASS | Run 49046104581 on the five targets: the documented command installed v0.5.1 (checksum verified), a pre-release only when named |
 | FQ-AC40 | Performance differences are investigated and accurately documented. | Yes | Pending | |
 | FQ-AC41 | No unresolved release-blocking product defect remains in the advertised stable support scope. | Yes | Pending | |
 | FQ-AC42 | Platform and agent support statements match the available evidence. | Yes | Pending | |

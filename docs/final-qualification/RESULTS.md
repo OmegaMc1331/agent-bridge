@@ -208,7 +208,7 @@ See [PUBLIC-CONTRACT-FREEZE.md](PUBLIC-CONTRACT-FREEZE.md). Pending.
 
 20 of 20 jobs. In each, the second test of the file, from a release older than the one under test, is skipped by design (`INSTALLER_OLDER_DIR` not set). The downgrade to v0.5.1 is the last part of each v0.5.1 job.
 
-**Public installers.** Workflow "Published release", run [49046104581](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49046104581), `tag=v1.0.0-rc.2`, `previous=v1.0.0-rc.1`: the documented one-line commands, from GitHub, as a person runs them. The default command installs the latest stable release, v0.5.1 (checksum verified); a pre-release is installed only by naming it; v1.0.0-rc.1 by version, then v1.0.0-rc.2 over it; asking for 0.5.1 over 1.0.0-rc.2 says "0.5.1 is older" and that a database upgraded by a newer version may not open in an older one. Pass on Windows (PowerShell 5.1 and 7), Linux x64, Linux ARM64 and macOS Intel; macOS Apple silicon had not run when this was written.
+**Public installers.** Workflow "Published release", run [49046104581](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49046104581), `tag=v1.0.0-rc.2`, `previous=v1.0.0-rc.1`: the documented one-line commands, from GitHub, as a person runs them. The default command installs the latest stable release, v0.5.1 (checksum verified); a pre-release is installed only by naming it; v1.0.0-rc.1 by version, then v1.0.0-rc.2 over it; asking for 0.5.1 over 1.0.0-rc.2 says "0.5.1 is older" and that a database upgraded by a newer version may not open in an older one. Pass on the five targets: Windows (PowerShell 5.1 and 7), Linux x64, Linux ARM64, macOS Intel and macOS Apple silicon.
 
 ## Performance
 
