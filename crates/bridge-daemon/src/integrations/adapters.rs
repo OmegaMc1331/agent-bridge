@@ -894,6 +894,65 @@ mod tests {
         }
     }
 
+    // RC3-08 (FQ-F08): a state no event has confirmed for 15 minutes is reported as stale, with
+    // the state and the event it came from left as they were: silence is never turned into an
+    // interruption, an end or a new state.
+    #[test]
+    fn a_state_turns_stale_after_fifteen_minutes_and_stays_what_it_was() {
+        let received_at = 1_000_000;
+        let run = RunState {
+            adapter: "codex".to_owned(),
+            session_id: Uuid::new_v4(),
+            state: AgentState::TurnRunning,
+            last_event: Some(AgentEventType::TurnStarted),
+            received_at,
+            reported_at: None,
+            last_sequence: None,
+            receipts: VecDeque::new(),
+            seen: HashSet::new(),
+        };
+        let execution = Uuid::new_v4();
+        let at = |now| {
+            let report = run.report(execution, now).expect("reported");
+            (
+                report.state,
+                report.last_event,
+                report.valid_until,
+                report.freshness,
+            )
+        };
+        let until = received_at + STALE_AFTER_MS;
+        assert_eq!(
+            at(until - 1),
+            (
+                AgentState::TurnRunning,
+                AgentEventType::TurnStarted,
+                until,
+                "fresh"
+            )
+        );
+        for now in [until, until + 24 * 60 * 60 * 1000] {
+            assert_eq!(
+                at(now),
+                (
+                    AgentState::TurnRunning,
+                    AgentEventType::TurnStarted,
+                    until,
+                    "stale"
+                )
+            );
+        }
+        let unseen = RunState {
+            last_event: None,
+            state: AgentState::Unknown,
+            ..run
+        };
+        assert!(
+            unseen.report(execution, until).is_none(),
+            "no event, no report"
+        );
+    }
+
     #[test]
     fn duplicates_stale_events_and_unchanged_states_are_not_recorded() {
         let credentials = Credentials::default();
