@@ -86,7 +86,7 @@ Afterwards, the journal, notifications, runs, integrations and logs held none of
 
 ![The Supervision view during step 7: the Claude Code session running and quiet, its agent state "Waiting for approval" reported by the Claude Code adapter 10 seconds earlier, with a note that Agent Bridge shows what the agent says, does not check it, and that the answer belongs in the agent's terminal](images/agent-state.png)
 
-**Tested with:** Claude Code 2.1.337, 2.1.339, 2.1.340, 2.1.346 on Windows 11; 2.1.346 started without an account on Linux x64 and ARM64 ([final qualification](final-qualification/RESULTS.md)).
+**Tested with:** Claude Code 2.1.337, 2.1.339, 2.1.340, 2.1.346 on Windows 11; 2.1.346 started without an account, with the adapter off, on the hosted runners of the five targets ([final qualification](final-qualification/RESULTS.md#fq-q05-native-agents-across-systems)).
 
 **Limitations.** Only the Windows build of Claude Code was used. `turn_failed` and `input_requested` were never caused by a real prompt. The hooks run Agent Bridge's own executable; if you move or reinstall it while a session runs, that session's hooks fail silently until it is restarted. A hook takes at most about two seconds when Agent Bridge does not answer; the settings file gives each hook 10 seconds before Claude Code stops waiting for it. Claude Code runs no hook when you interrupt a turn, so after an interruption the state stays "turn running" until the next event (a new prompt, an idle notice, the end of the run) or is marked stale after 15 minutes; it is never shown as completed. Once in the final qualification of v1.0.0-rc.2, Claude Code 2.1.346 reported the `Stop` hook as failed and no `turn_completed` arrived for that turn; it did not happen again in eight turns with Claude Code's hook log on, and the cause is not known (FQ-F06 in the [findings](final-qualification/FINDINGS.md)).
 
@@ -122,7 +122,7 @@ Codex reports only completed turns through `notify`; its hooks, which could repo
 
 Codex has no turn start, approval or failure notice through `notify`. **A turn that ends in an error runs `notify` like a completed one**, so it is shown as "Turn completed" (seen with a model refused by the account; [FQ-F09](final-qualification/FINDINGS.md)). The terminal shows the error.
 
-**Tested with:** Codex CLI 0.174.0 (launch settings and the notify conflict check only) and 0.175.0 (real turns, above) on Windows 11.
+**Tested with:** Codex CLI 0.174.0 (launch settings and the notify conflict check only) and 0.175.0 (real turns, above) on Windows 11; 0.177.4 started without an account, with the adapter off, on the hosted runners of the five targets ([final qualification](final-qualification/RESULTS.md#fq-q05-native-agents-across-systems)).
 
 **Status.** Experimental: one real event, the completed turn, observed; a failed turn is reported as completed. Remove the `notify` line from your `config.toml` (or move it to a profile Agent Bridge does not launch) to use it, and expect only completed turns.
 
@@ -173,7 +173,7 @@ Codex has no turn start, approval or failure notice through `notify`. **A turn t
 - `/exit` ended the run with code 0 and no `agent_disconnected`, as in v0.5.1. The terminal closed and opened again showed the same screen; the run's credential was refused once the run ended, while a second run used a new one, and after the adapter was turned off; turning it off removed the plugin and left the packages. `~/.config/opencode` was unchanged.
 - A provider error was not observed with the plugin able to report it.
 
-**Tested with:** OpenCode 1.19.4 on Windows 11 (startup, turns with a free model, approvals, interruption, end of run).
+**Tested with:** OpenCode 1.19.4 on Windows 11 (startup, turns with a free model, approvals, interruption, end of run); 1.19.6 started with the adapter off on the hosted runners of the five targets ([final qualification](final-qualification/RESULTS.md#fq-q05-native-agents-across-systems)).
 
 **Status.** Experimental: turn start, approvals, interruption (as `turn_failed`) and the end of a turn (as `unknown`) observed with a real model; no question (`input_requested`) or provider error observed; no disconnection is reported, since OpenCode 1.19.4 tells plugins nothing at exit.
 
