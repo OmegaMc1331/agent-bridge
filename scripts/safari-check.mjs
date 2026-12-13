@@ -110,6 +110,7 @@ async function until(what, check, ms = 20_000) {
 
 // A small WebDriver client: the W3C protocol safaridriver speaks.
 let sessionUrl = null;
+let sizes = null;
 async function webdriver(method, path, body) {
   const response = await fetch(`${sessionUrl ?? options.driver}${path}`, {
     method,
@@ -216,13 +217,27 @@ async function main() {
   step("live", { phase: await attribute(terminal, "data-phase") });
   step("typed", await typeLine(token, first.id, terminal, "typed in safari"));
 
+  // The window's size as Safari reports it and the terminal's box in the page, before and after: when
+  // the program's size does not change, whether the window or the page did.
+  const measure = async () => ({
+    window: await webdriver("GET", "/window/rect"),
+    viewport: await run("return [window.innerWidth, window.innerHeight];"),
+    terminal: await run("const box = document.querySelector(arguments[0]).getBoundingClientRect(); return [Math.round(box.width), Math.round(box.height)];", terminal),
+    controller: await attribute(terminal, "data-controller"),
+  });
   const before = await api(token, "GET", `/api/v1/sessions/${first.id}`);
-  await webdriver("POST", "/window/rect", { width: 1000, height: 700 });
+  const beforePage = await measure();
+  const asked = await webdriver("POST", "/window/rect", { width: 1000, height: 700 });
+  sizes = { before: `${before.cols}x${before.rows}`, beforePage, asked };
   const after = await until("the new size at the program", async () => {
     const session = await api(token, "GET", `/api/v1/sessions/${first.id}`);
     return session.cols !== before.cols || session.rows !== before.rows ? session : null;
+  }).catch(async (error) => {
+    const session = await api(token, "GET", `/api/v1/sessions/${first.id}`);
+    sizes = { ...sizes, afterPage: await measure(), atTheEnd: `${session.cols}x${session.rows}` };
+    throw error;
   });
-  step("resized", { before: `${before.cols}x${before.rows}`, after: `${after.cols}x${after.rows}` });
+  step("resized", { before: `${before.cols}x${before.rows}`, after: `${after.cols}x${after.rows}`, beforePage, afterPage: await measure() });
   await webdriver("POST", "/window/rect", { width: 1400, height: 900 });
 
   // The page left and opened again, as when a tab is closed: the terminal is rebuilt by the daemon.
@@ -301,6 +316,7 @@ try {
   report.error = String(error?.message ?? error);
   console.error(report.error);
   report.diagnostics = await diagnose();
+  if (sizes) report.diagnostics.sizes = sizes;
   console.error(`diagnostics: ${JSON.stringify(report.diagnostics)}`);
 } finally {
   if (sessionUrl) await webdriver("DELETE", "").catch(() => undefined);
