@@ -3,7 +3,8 @@ name: Browser engines
 # WebKit's open questions of v1.0.0-rc.1, on a published release's binary: N-07 (a moved tmux view that
 # showed an earlier screen) repeated at least 100 times on both Macs; N-12 (WebGL out of memory) and how
 # terminals are drawn when WebGL is missing, lost or exhausted, in every engine on the Macs and Linux;
-# and the whole suite again and again in WebKit on Apple silicon, where N-12 was seen.
+# and the whole suite again and again in WebKit on Apple silicon, where N-12 was seen. And the interface
+# in Safari itself, through safaridriver (FQ-Q07 of the final qualification).
 on:
   workflow_dispatch:
     inputs:
@@ -20,7 +21,7 @@ on:
         description: How many times the whole suite runs in WebKit on Apple silicon
         default: "5"
       jobs:
-        description: n07, renderer, suite, or all
+        description: n07, renderer, suite, safari, or all
         default: all
 
 permissions:
@@ -111,3 +112,62 @@ jobs:
       SUITE_RUNS: ${{ inputs.suite_runs }}
       LABEL: ${{ matrix.os }}
     steps: *setup-and-run
+
+  safari:
+    name: Native Safari (${{ matrix.os }})
+    if: ${{ inputs.jobs == 'all' || contains(format(',{0},', inputs.jobs), ',safari,') }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    env:
+      RELEASE: ${{ inputs.release }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable branch
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: The test fixture
+        run: cargo build --locked --release -p bridge-fixture
+      - name: The published binary
+        shell: bash
+        run: |
+          set -euo pipefail
+          binary=$(bash scripts/use-published-binary.sh "$RELEASE" "$RUNNER_TEMP/published" 2> published-binary.txt)
+          cat published-binary.txt
+          echo "AGENT_BRIDGE_BIN=$binary" >> "$GITHUB_ENV"
+      - name: The terminal emulator the check reads screens with
+        working-directory: web
+        run: npm ci
+      - name: safaridriver
+        shell: bash
+        run: |
+          set -euo pipefail
+          sw_vers
+          /usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" /Applications/Safari.app/Contents/Info.plist
+          sudo safaridriver --enable
+          safaridriver -p 4444 > "$RUNNER_TEMP/safaridriver.log" 2>&1 &
+          for attempt in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:4444/status; then echo; exit 0; fi
+            sleep 1
+          done
+          cat "$RUNNER_TEMP/safaridriver.log"
+          exit 1
+      - name: Run
+        shell: bash
+        run: |
+          mkdir -p engine
+          BRIDGE_FIXTURE_BIN="$PWD/target/release/bridge-fixture" node scripts/safari-check.mjs --work "$RUNNER_TEMP/safari" --out "engine/safari-${{ matrix.os }}.json"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: ${{ !cancelled() }}
+        with:
+          name: safari-${{ matrix.os }}
+          path: engine
+          retention-days: 30
