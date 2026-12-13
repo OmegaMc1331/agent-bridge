@@ -171,7 +171,7 @@ Every terminal went on drawing and taking input after each loss, in every browse
 | 4 | 52 | 1: "control moves between two browsers" out of its 90 s | 3 | 8.2 | 0 |
 | 5 | 54 | 0 | 2 (by design) | 8.2 | 0 |
 
-N-12 was not seen in five suites, nor in the renderer test. The tests that ran out of time did so because each step was slow, not because one waited for something that never came: in "control moves between two browsers" every click took 5 to 9 s and typing a line 21 s (Playwright's trace), in WebKit only, on this runner; the same tests pass in Chromium and Firefox on the same runners, and once each in WebKit in run 5 and in the Runtime qualification. A slowdown of WebKit on these virtual machines, or of the page there, cannot be told apart from these runs.
+N-12 was not seen in five suites, nor in the renderer test. The tests that ran out of time did so because each step was slow, not because one waited for something that never came: in "control moves between two browsers" every click took 5 to 9 s and typing a line 21 s (Playwright's trace), in WebKit only, on this runner; each of these tests passed in WebKit in the other runs (run 5 passed them all) and in Chromium and Firefox on the same runners. A slowdown of WebKit on these virtual machines, or of the page there, cannot be told apart from these runs.
 
 ## FQ-Q07 Native Safari
 
