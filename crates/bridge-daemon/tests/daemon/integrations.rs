@@ -2218,6 +2218,7 @@ fn rc23_opencode_reports_the_end_of_a_turn_as_unknown_never_as_completed() {
     assert_eq!(entry("agent_state_changed")["supported"], true);
     assert_eq!(entry("turn_started")["observed"], true);
     assert_eq!(entry("turn_failed")["observed"], false);
+    assert_eq!(entry("turn_interrupted")["supported"], true);
     assert!(
         detail["limitations"]
             .as_str()
@@ -2265,6 +2266,20 @@ fn rc23_opencode_reports_the_end_of_a_turn_as_unknown_never_as_completed() {
     until("the failed turn", WAIT, || {
         (state() == "turn_failed").then_some(())
     });
+    // An answer stopped by the person: OpenCode names its error MessageAbortedError.
+    let aborted = json!({"type": "session.error", "properties": {"error": {"name": "MessageAbortedError", "data": {"message": "private"}}}});
+    run_opencode_plugin(&plugin, &env, &json!([busy, aborted, idle]));
+    until("the interrupted turn", WAIT, || {
+        (state() == "interrupted").then_some(())
+    });
+    run_opencode_plugin(
+        &plugin,
+        &env,
+        &json!([busy, {"type": "session.error", "properties": {"error": {"name": "UnknownError"}}}, idle]),
+    );
+    until("a failure after the interruption", WAIT, || {
+        (state() == "turn_failed").then_some(())
+    });
 
     let kinds = agent_kinds(&daemon, &owner, &session);
     assert!(
@@ -2273,6 +2288,10 @@ fn rc23_opencode_reports_the_end_of_a_turn_as_unknown_never_as_completed() {
             &["agent_connected", "agent_turn_started", "agent_turn_failed"]
         ),
         "an idle after a failure leaves the failure: {kinds:?}"
+    );
+    assert!(
+        kinds.contains(&"agent_turn_interrupted".to_owned()),
+        "an aborted answer is an interruption: {kinds:?}"
     );
     assert!(
         !kinds.contains(&"agent_turn_completed".to_owned()),

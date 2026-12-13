@@ -526,6 +526,10 @@ const OPENCODE_CAPABILITIES: &[Support] = &[
         "session.idle event, reported as unknown",
     ),
     declared(AgentEventType::TurnFailed, "session.error event"),
+    seen(
+        AgentEventType::TurnInterrupted,
+        "session.error event naming MessageAbortedError",
+    ),
     declared(AgentEventType::InputRequested, "question.asked event"),
     declared(AgentEventType::ApprovalRequested, "permission.asked event"),
     declared(AgentEventType::ApprovalResolved, "permission.replied event"),
@@ -571,14 +575,14 @@ pub const BUILT_IN: &[BuiltIn] = &[
         programs: &["opencode"],
         description: "Reports what OpenCode is doing through a plugin loaded for the sessions Agent Bridge launches.",
         stability: Stability::Experimental,
-        tested_versions: "1.19.4 (startup, turn start and turn end; no answer from a model)",
+        tested_versions: "1.19.4 (startup, turns with a free model, approvals, interruption, end of run)",
         tested_platforms: "Windows 11",
         mechanism: "Sessions launched by Agent Bridge get OPENCODE_CONFIG_DIR pointing to a folder in Agent Bridge's data folder that holds one plugin file. OpenCode adds that folder to your configuration for that session only; your files are not changed. No OpenCode server is started.",
         capabilities: OPENCODE_CAPABILITIES,
         received: "The plugin runs inside OpenCode and sees the events OpenCode gives plugins, which can include message and tool details.",
         sent: "Only the event kind, mapped to a closed list. Messages, tools, arguments and paths are never read into what is sent.",
         disable: "Turn the adapter off here. Sessions started afterwards no longer get OPENCODE_CONFIG_DIR, running sessions stop being able to report at once, and the plugin file Agent Bridge wrote is removed.",
-        limitations: "OpenCode sends the same event when a turn ends with an answer and when you interrupt it, so the end of a turn shows as an unknown state, never as a completed turn. OpenCode 1.19.4 tells plugins nothing when it exits; the state returns to unknown when its process ends. At the first start OpenCode installs about 62 MB of packages into the adapter's folder, which stay there when the adapter is turned off.",
+        limitations: "OpenCode sends the same event when a turn ends with an answer and when you interrupt it, so the end of a turn shows as an unknown state, never as a completed turn; an answer you stop shows as interrupted, from the error OpenCode names for it. Other errors show as failed turns. OpenCode 1.19.4 tells plugins nothing when it exits; the state returns to unknown when its process ends. At the first start OpenCode installs about 62 MB of packages into the adapter's folder, which stay there when the adapter is turned off.",
     },
 ];
 
@@ -831,7 +835,10 @@ export const AgentBridge = async () => {
           break;
         case "session.error":
           busy = false;
-          await send("turn_failed", "other");
+          // OpenCode names the error of an answer that was stopped MessageAbortedError, as its own
+          // interface does to show "Session aborted"; any other error is a failure.
+          if (event.properties?.error?.name === "MessageAbortedError") await send("turn_interrupted");
+          else await send("turn_failed", "other");
           break;
         case "question.asked":
           await send("input_requested", "question");

@@ -146,7 +146,8 @@ Codex has no turn start, approval or failure notice through `notify`, and the en
 | `agent_disconnected` | `server.instance.disposed` |
 | `turn_started` | `session.status` (busy) |
 | `agent_state_changed`, state `unknown` | `session.idle`, while a turn is running |
-| `turn_failed` | `session.error` |
+| `turn_interrupted` | `session.error` naming `MessageAbortedError` (an answer you stopped) |
+| `turn_failed` | `session.error`, any other error |
 | `input_requested` | `question.asked` |
 | `approval_requested` | `permission.asked` |
 | `approval_resolved` | `permission.replied` |
@@ -183,9 +184,17 @@ Codex has no turn start, approval or failure notice through `notify`, and the en
 - `/exit` ended the run with code 0 and no `agent_disconnected`, as in v0.5.1. The terminal closed and opened again showed the same screen; the run's credential was refused once the run ended, while a second run used a new one, and after the adapter was turned off; turning it off removed the plugin and left the packages. `~/.config/opencode` was unchanged.
 - A provider error was not observed with the plugin able to report it.
 
-**Tested with:** OpenCode 1.19.4 on Windows 11 (startup, turns with a free model, approvals, interruption, end of run); 1.19.6 started with the adapter off on the hosted runners of the five targets ([final qualification](final-qualification/RESULTS.md#fq-q05-native-agents-across-systems)).
+**Why an interruption is `turn_interrupted` since v1.0.0-rc.3.** When you stop an answer, OpenCode 1.19.4 sends `session.error` with an error named `MessageAbortedError`, the name its own interface uses to show "Session aborted". The plugin reports that error as `turn_interrupted` and any other error as `turn_failed`. It reads only the error's name, never its message. Before v1.0.0-rc.3 every `session.error` was `turn_failed`.
 
-**Status.** Experimental: turn start, approvals, interruption (as `turn_failed`) and the end of a turn (as `unknown`) observed with a real model; no question (`input_requested`) or provider error observed; no disconnection is reported, since OpenCode 1.19.4 tells plugins nothing at exit.
+**Release candidate v1.0.0-rc.3** (2026-12-13, a Windows release build of the candidate, OpenCode 1.19.4 with the same configuration, free model and precautions as above):
+
+- `agent_connected` for run 1 and run 2. The task wrote exactly `qualification.txt`; `turn_started` 3.1 seconds after the prompt, then the state `unknown` (`session.idle`) at 31.2 seconds, never `turn_completed`.
+- An answer interrupted with Esc twice gave `turn_started`, then `turn_interrupted` 8.4 seconds after the prompt; the state shown was "Interrupted", from the adapter, no longer "Turn failed".
+- `/exit` ended the run with code 0; the terminal closed and opened again showed the same screen; the run's credential was refused once the run ended, a second run used a new one, and turning the adapter off made the state unknown at once, removed the plugin and left OpenCode's packages (`package.json`, `package-lock.json`, `.gitignore`). `~/.config/opencode` was unchanged.
+
+**Tested with:** OpenCode 1.19.4 (startup, turns with a free model, approvals, interruption, end of run) on Windows 11. 1.19.6 was also started with the adapter off on the hosted runners of the five targets ([final qualification](final-qualification/RESULTS.md#fq-q05-native-agents-across-systems)).
+
+**Status.** Experimental: turn start, approvals, interruption (as `turn_interrupted` since v1.0.0-rc.3, `turn_failed` before) and the end of a turn (as `unknown`) observed with a real model; no question (`input_requested`) or provider error observed; no disconnection is reported, since OpenCode 1.19.4 tells plugins nothing at exit.
 
 ## Gemini CLI
 
