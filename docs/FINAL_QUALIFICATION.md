@@ -22,7 +22,7 @@ The working documents, with every piece of evidence, are in [final-qualification
 
 - **The continuous 24-hour run (FQ-AC06, critical) was not made.** By the maintainer's decision there was no machine for it in this phase; the hosted runners stop a job after six hours. S-16 is defined, with its command, its load, its pass criteria and the machine it needs ([runtime-qualification.md](runtime-qualification.md#s-16-continuous-stable-release-endurance)). It must run on the final candidate.
 - **The stable Claude Code adapter lost one end of turn** in 19 turns that used tools (FQ-F06): Claude Code reported Agent Bridge's `Stop` hook as failed, and no `turn_completed` arrived. The 18 others, all with Claude Code's hook log on, delivered it, every hook finishing with status 0; the failing turn had no log and the cause is not known. A stable adapter needs that understood, or the limit stated with a rate, before 1.0.0.
-- **Two defects should be fixed in the final candidate** (a product change, so a new release candidate, which this phase may not publish): the keyboard focus is invisible on a terminal's tab and on four other controls (FQ-F13, accessibility, Medium), and the lock file pins four crate versions crates.io has yanked (FQ-F14, Low). Neither stops a workflow or exposes data; both are small.
+- **A defect should be fixed in the final candidate** (a product change, so a new release candidate, which this phase may not publish): the keyboard focus is invisible on a terminal's tab and on four other controls (FQ-F13, accessibility, Medium). It stops no workflow and exposes no data.
 
 Everything else that was measured holds: real agents on Windows did what their documentation says, with the exceptions recorded; the five agents start and are supervised on the five targets; upgrades from four releases and the way back pass on the five targets; the published files' checksums and build attestations verify; no vulnerability was found; the SDKs work across releases in both directions; no performance change is both above the threshold and steady.
 
@@ -40,7 +40,7 @@ Everything else that was measured holds: real agents on Windows did what their d
 | FQ-Q07 Safari | See [RESULTS.md](final-qualification/RESULTS.md#fq-q07-native-safari) | |
 | FQ-Q08 Accessibility | Keyboard-only workflows pass in Chromium and Firefox; the focus of a terminal's tab is invisible (FQ-F13); axe passes in the suite; **screen readers NOT TESTED** | [RESULTS.md](final-qualification/RESULTS.md#fq-q08-accessibility) |
 | FQ-Q09 Public contracts | Every contract classified; the adapter protocol is stable 1.0; OpenAPI agrees with the daemon; SDKs 0.5.0 to rc.2 against daemons 0.5.1 to rc.2, Rust and TypeScript: as expected | [PUBLIC-CONTRACT-FREEZE.md](final-qualification/PUBLIC-CONTRACT-FREEZE.md) |
-| FQ-Q10 Regression, security | CI on the release commit: 25 of 25; the Runtime qualification on the published binaries: see RESULTS; `cargo audit` and `npm audit` find nothing; yanked crates (FQ-F14) | [RESULTS.md](final-qualification/RESULTS.md#fq-q10-regression-and-security) |
+| FQ-Q10 Regression, security | CI on the release commit: 25 of 25; the Runtime qualification on the published binaries: see RESULTS; `cargo audit` and `npm audit` find nothing, no yanked crate (FQ-F14 withdrawn) | [RESULTS.md](final-qualification/RESULTS.md#fq-q10-regression-and-security) |
 | FQ-Q11 Published artifacts | Seven files and `SHA256SUMS` verified, with their build attestations; upgrades from v0.4.0, v0.5.0, v0.5.1, v1.0.0-rc.1 and back: 20 of 20; the public installers still install v0.5.1 by default | [RESULTS.md](final-qualification/RESULTS.md#fq-q11-published-artifacts) |
 | Performance | Against v0.5.1 on four systems: no change both above 10 % and steady | [RESULTS.md](final-qualification/RESULTS.md#performance) |
 
@@ -62,7 +62,7 @@ Not exercised: a signed-in agent on Linux or macOS (no account on the hosted run
 
 ## What remains before 1.0.0
 
-1. Fix FQ-F13 (`outline-hidden` instead of `outline-none` on the five elements, with `web/e2e/keyboard.spec.ts` as the test) and FQ-F14 (move the yanked crates), in a new release candidate. Decide whether FQ-F09 is fixed (Codex leaving Experimental) or stays a documented limit.
+1. Fix FQ-F13 (`outline-hidden` instead of `outline-none` on the five elements, with `web/e2e/keyboard.spec.ts` as the test) in a new release candidate. Decide whether FQ-F09 is fixed (Codex leaving Experimental) or stays a documented limit.
 2. Establish FQ-F06: none in 18 logged turns bounds the rate only below about one in six; run Claude Code turns with its hook log on until the failure is seen again with a log, or enough turns to state a useful bound, and document the result.
 3. Run S-16 for 24 hours on the final candidate, on a machine that meets [its needs](runtime-qualification.md#s-16-continuous-stable-release-endurance).
 4. Repeat on the final candidate what its changes touch; screen readers if a stable claim about them is wanted.
