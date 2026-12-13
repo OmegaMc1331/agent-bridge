@@ -21,8 +21,21 @@ type Name = (typeof RECORDINGS)[number] | "history";
 /** What the page offers tests about its terminals. */
 interface Diagnosed {
   agentBridgeReadScreens?: boolean;
-  agentBridgeTerminals?: () => { sessionId: string }[];
+  agentBridgeTerminals?: () => {
+    sessionId: string;
+    parsed?: {
+      why: string;
+      at: number | null;
+      cols: number;
+      rows: number;
+      buffer: string;
+      wraps: boolean;
+      first: string;
+    }[];
+  }[];
   agentBridgeTerminalScreen?: (sessionId: string) => string[] | null;
+  /** Where the keyboard focus went and where typed text landed, kept by the test for FQ-F20. */
+  agentBridgeFocusTrail?: { at: number; what: string }[];
 }
 
 interface Project {
@@ -243,12 +256,19 @@ async function whereTheViewWentWrong(name: Name): Promise<string> {
     : same(expected)
       ? "a new connection's snapshot shows what the live terminal shows"
       : "a new connection's snapshot matches neither";
-  const { counters, held } = await page.evaluate((id) => {
+  const { counters, held, parsed } = await page.evaluate((id) => {
     const diagnosed = window as unknown as Diagnosed;
     const all = diagnosed.agentBridgeTerminals?.();
+    const terminal = all?.find((candidate) => candidate.sessionId === id) ?? null;
+    const { parsed: log, ...rest } = terminal ?? { parsed: undefined };
     return {
-      counters: JSON.stringify(all?.find((terminal) => terminal.sessionId === id) ?? null),
+      counters: JSON.stringify(terminal ? rest : null),
       held: diagnosed.agentBridgeTerminalScreen?.(id) ?? null,
+      // Each batch the view's terminal parsed and each resize, with where the output stood.
+      parsed: (log ?? []).map(
+        (entry) =>
+          `${entry.why} at ${String(entry.at)}: ${String(entry.cols)}x${String(entry.rows)} ${entry.buffer}${entry.wraps ? "" : " without autowrap"}, first row ${JSON.stringify(entry.first.slice(0, 64))}`,
+      ),
     };
   }, sessions[name]);
   const holds = !held
@@ -272,6 +292,8 @@ async function whereTheViewWentWrong(name: Name): Promise<string> {
     offsets,
     `resizes the terminal that never reconnected was told of: ${JSON.stringify(observers[name].resizes())}`,
     `the view's terminal: ${counters}`,
+    "what the view's terminal parsed:",
+    ...parsed.map((entry) => `  ${entry}`),
   ].join("\n");
 }
 
@@ -294,8 +316,31 @@ async function search(name: Name, text: string, count: string) {
   await terminalOf(name).click();
   await page.keyboard.press("ControlOrMeta+Shift+F");
   const bar = page.getByTestId("terminal-search");
-  await bar.getByRole("textbox", { name: "Find in terminal" }).fill(text);
-  await expect(bar.getByTestId("search-count")).toHaveText(count);
+  const field = bar.getByRole("textbox", { name: "Find in terminal" });
+  const opened = await page.evaluate(() => Math.round(performance.now()));
+  await field.fill(text);
+  try {
+    await expect(bar.getByTestId("search-count")).toHaveText(count);
+  } catch (error) {
+    const seen = await page.evaluate((since) => {
+      const focused = document.activeElement;
+      return {
+        field:
+          (document.querySelector('[aria-label="Find in terminal"] input') as HTMLInputElement | null)
+            ?.value ?? null,
+        focused: focused?.classList.contains("xterm-helper-textarea")
+          ? "a terminal's input"
+          : `${focused?.tagName.toLowerCase() ?? "none"} ${focused?.getAttribute("aria-label") ?? ""}`.trim(),
+        trail: ((window as unknown as Diagnosed).agentBridgeFocusTrail ?? [])
+          .filter((entry) => entry.at >= since - 500)
+          .map((entry) => `${String(entry.at - since)} ms: ${entry.what}`),
+      };
+    }, opened);
+    throw new Error(
+      `${(error as Error).message}\nThe search field holds ${JSON.stringify(seen.field)}; the focus is on ${seen.focused}; since the bar was opened:\n  ${seen.trail.join("\n  ")}`,
+      { cause: error },
+    );
+  }
   await bar.getByRole("textbox", { name: "Find in terminal" }).press("Escape");
   await expect(bar).toBeHidden();
 }
@@ -334,6 +379,32 @@ test.beforeAll(async ({ playwright, browserName }) => {
   // The fixtures are synthetic: the page may show what its terminals hold, to tell it from what they draw.
   await context.addInitScript(() => {
     (window as unknown as Diagnosed).agentBridgeReadScreens = true;
+  });
+  // FQ-F20: once, in WebKit, the text typed into the search field was gone 5 ms later. Each focus
+  // change and each insertion is noted, with the element it reached, to say where it went if it recurs.
+  await context.addInitScript(() => {
+    const trail: { at: number; what: string }[] = [];
+    (window as unknown as Diagnosed).agentBridgeFocusTrail = trail;
+    const name = (target: EventTarget | null) => {
+      if (!(target instanceof Element)) return "none";
+      if (target.classList.contains("xterm-helper-textarea")) return "a terminal's input";
+      const label = target.getAttribute("aria-label");
+      return `${target.tagName.toLowerCase()}${label ? ` "${label}"` : ""}`;
+    };
+    const note = (what: string) => {
+      trail.push({ at: Math.round(performance.now()), what });
+      if (trail.length > 40) trail.shift();
+    };
+    document.addEventListener("focusin", (event) => note(`focus → ${name(event.target)}`), true);
+    document.addEventListener(
+      "input",
+      (event) => {
+        const field = event.target as HTMLInputElement | HTMLTextAreaElement | null;
+        const kind = (event as Partial<InputEvent>).inputType ?? "input";
+        note(`${kind} into ${name(event.target)}, ${String(field?.value?.length ?? 0)} characters in it`);
+      },
+      true,
+    );
   });
   if (browserName === "webkit") {
     // WebKit has no switch to turn WebGL off: without a context, the terminals draw with the DOM.

@@ -57,7 +57,22 @@ export interface TerminalDiagnostics {
   drawingPaused: boolean | null;
   phase: ConnectionState["phase"] | null;
   connection: ConnectionDiagnostics | null;
+  /** Kept only when a test reads screens (synthetic sessions): the terminal's state after each batch of
+   * output it parsed and after each resize, with where the output stood. */
+  parsed?: ParsedState[];
 }
+
+export interface ParsedState {
+  why: "parsed" | "resized";
+  at: number | null;
+  cols: number;
+  rows: number;
+  buffer: "normal" | "alternate";
+  wraps: boolean;
+  first: string;
+}
+
+const PARSED_KEPT = 300;
 
 declare global {
   interface Window {
@@ -105,6 +120,7 @@ export class TerminalHandle {
   private view: ViewState = { connection: null, hint: false, renderer: "webgl", resized: 0 };
   private instance: number | null = null;
   private readonly counters = { mounts: 0, unmounts: 0, renders: 0, lastRenderAt: null as number | null };
+  private parsed: ParsedState[] | null = null;
   lastShown = 0;
 
   constructor(sessionId: string, size: { cols: number; rows: number }) {
@@ -142,6 +158,7 @@ export class TerminalHandle {
       drawingPaused: typeof paused === "boolean" ? paused : null,
       phase: this.connection?.snapshot.phase ?? null,
       connection: this.connection?.diagnostics() ?? null,
+      ...(this.parsed ? { parsed: [...this.parsed] } : {}),
     };
   }
 
@@ -335,6 +352,25 @@ export class TerminalHandle {
       return true;
     });
     term.onResize(() => this.emit({ resized: this.view.resized + 1 }));
+    if (window.agentBridgeReadScreens === true) {
+      const parsed: ParsedState[] = [];
+      this.parsed = parsed;
+      const note = (why: ParsedState["why"]) => {
+        const buffer = term.buffer.active;
+        parsed.push({
+          why,
+          at: connection.diagnostics().applied,
+          cols: term.cols,
+          rows: term.rows,
+          buffer: buffer.type,
+          wraps: term.modes.wraparoundMode,
+          first: (buffer.getLine(buffer.viewportY)?.translateToString(true) ?? "").trimEnd(),
+        });
+        if (parsed.length > PARSED_KEPT) parsed.shift();
+      };
+      term.onWriteParsed(() => note("parsed"));
+      term.onResize(() => note("resized"));
+    }
     term.onRender(() => {
       this.counters.renders += 1;
       this.counters.lastRenderAt = performance.now();
