@@ -66,11 +66,16 @@ jobs:
             echo "$command: $(timeout 60 "$command" --version 2>&1 | head -n 1)"
           done | tee "agents/versions-$RUNNER_LABEL.txt"
       - name: Each agent in a project and a working tree, under supervision
+        # As in a person's terminal: Gemini CLI does not start its interface when CI is set.
+        env:
+          CI: "false"
         run: |
           node scripts/real-agents.mjs --worktrees --supervision --isolated --settle 12 \
             --out "agents/real-agents-$RUNNER_LABEL.json" > /dev/null
       - name: Each agent through the interface
         if: ${{ !cancelled() }}
+        env:
+          CI: "false"
         run: |
           for agent in codex claude-code opencode gemini-cli antigravity; do
             work="$RUNNER_TEMP/browser-$agent"
