@@ -196,7 +196,7 @@ See [PUBLIC-CONTRACT-FREEZE.md](PUBLIC-CONTRACT-FREEZE.md). Pending.
 | Linux ARM64 | 30 | Pass, every check | 0 of 4,062 | 0 | 20.5 → 65.2 / 64.9 / 66.2 MiB | 80 → 81 | 11.1 → 125 → 20.6 MiB; 131 ms |
 | macOS Intel | 30 | Pass, every check | 0 of 4,030 | 0 | 17.7 → 66.5 / 67.4 / 65.1 MiB | 81 → 82 | 11.5 → 143.9 → 20.9 MiB; 960 ms |
 | Linux x64 | 120 | Pass, every check | 0 of 16,041 (two clients) | 0 | 21.9 → 66.8 / 71.2 / 74.7 MiB; each life levels off, and each starts and peaks a few MiB higher than the one before | 80 → 81 | 11.6 → 251.6 → 48 MiB; 90 ms |
-| macOS Apple silicon | 120 | Queued | | | | | |
+| macOS Apple silicon | 120 | Pass, every check | 0 of 15,829 | 0 | 20.5 → 80.3 / 80 / 80.3 MiB | 82 → 83 | 11.3 → 144.5 → 42.4 MiB; 373 ms; the runner's free memory fell to 67 MiB |
 
 In every finished S-14 (the checks of `scripts/endurance.mjs`): no daemon relaunched by itself; the tokens made during the run all gone at the end, none back after a restart (`tokensBounded`); subscriptions, running requests, rate buckets, Git processes and adapter credentials released after the idle period; each daemon life's memory levels off (second-half peak within the larger of 4 MiB and a quarter of the first half's growth); handles within 200 of the start; no process left behind. The database grows with the events kept (7 → 17 MiB in two hours on Windows, 6 → 17 MiB on Linux x64); keeping them is the documented retention, which S-15 checks. On Linux x64 the peak of each daemon life is higher than the last (66.8, 71.2, 74.7 MiB) while the database grows; this matches the documented behaviour of the Linux build, whose memory rises for two to three hours under sustained load before it levels off ([platform support](../platform-support.md#linux)); two hours do not show the level.
 
@@ -205,10 +205,12 @@ S-15 adds to S-14's load 6 tickers, 12 terminal viewers and sessions replaced ev
 | S-15 | Minutes | Result | Events lost | Errors | Daemon memory: each life's peak (five lives, four restarts) | Handles at start → after idle | Harness heap: first → peak → last; longest pause | RC-35 |
 |---|---|---|---|---|---|---|---|---|
 | Linux ARM64 | 120 | Pass, every check | 0 of 16,323 and 16,204 (two clients) | 0 | 105.1 / 112.7 / 107.4 / 111.3 / 114.1 MiB (start 24.2 MiB) | 120 → 121 | 13.3 → 244.3 → 48.3 MiB; 180 ms | Pass |
-| Windows x64 | 240 | Running | | | | | | |
-| Linux x64 | 240 | Running | | | | | | |
-| macOS Apple silicon | 240 | Queued | | | | | | |
-| macOS Intel | 120 | Queued | | | | | | |
+| Windows x64| 240 | Pass, every check | 0 of 31,762 and 31,588 | 0 | 86.2 / 90.3 / 89.9 / 91.5 / 90.2 MiB (start 31.4 MiB) | 341 → 314 | 9.3 → 346.4 → 68 MiB; one pause of 4.0 s | Pass |
+| Linux x64 | 240 | Pass, every check | 0 of 32,398 and 32,224 | 0 | 113.1 / 121.4 / 118.6 / 122.2 / 121.6 MiB (start 25.7 MiB) | 120 → 121 | 12.4 → 360.2 → 68.8 MiB; 96 ms | Pass |
+| macOS Apple silicon | 240 | Pass, every check | 0 of 31,989 and 31,815 | 0 | 122.1 / 116.6 / 120.8 / 116.7 / 120.6 MiB (start 25 MiB) | 122 → 123 | 11.7 → 156.4 → 75.5 MiB; 399 ms; the runner's free memory fell to 66 MiB | Pass |
+| macOS Intel | 120 | **Fail, one check**: 3 Git processes counted at the one sample after the idle period (`resourcesReleased`); every other check passed | 0 of 15,965 and 15,846 | 0 | 103 / 106.1 / 105 / 104.1 / 106.1 MiB (start 22.3 MiB) | 121 → 122 | 553 ms | Pass |
+
+The S-15 failure on macOS Intel: during the load the daemon counted up to 3 Git processes at a time (32 samples) and none in the last 2 minutes of it; the single sample taken after the 7-minute idle period counted 3, with every session still running and no client. One sample cannot tell a status refresh that happened to be running from processes that never end. The harness now lists the Git programs and counts them every 5 seconds for a minute when this happens (diagnostics only; the check is unchanged), and S-15 was started again on macOS Intel: run [49103364952](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49103364952) ([FQ-F17](FINDINGS.md#fq-f17-git-processes-counted-after-s-15s-idle-period-on-macos-intel)).
 
 During S-15 on Linux ARM64 the database grew from 9 to 19 MiB with the events kept; one token revocation was refused while the daemon was killed (counted as tolerated during a restart, as the scenario defines).
 
