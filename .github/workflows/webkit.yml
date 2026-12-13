@@ -21,7 +21,7 @@ on:
         description: How many times the whole suite runs in WebKit on Apple silicon
         default: "5"
       jobs:
-        description: n07, renderer, suite, safari, or all
+        description: n07, n07x (N-07 on Linux in Chromium, Firefox and WebKit), renderer, suite, safari, or all
         default: all
 
 permissions:
@@ -76,6 +76,24 @@ jobs:
           name: ${{ github.job }}-${{ matrix.os }}-${{ matrix.browser || 'webkit' }}
           path: engine
           retention-days: 30
+
+  # The same repetitions on Linux in the three engines, to tell whether N-07 belongs to WebKit, to
+  # macOS, or to neither.
+  n07x:
+    name: N-07 in other engines (${{ matrix.os }}, ${{ matrix.browser }})
+    if: ${{ inputs.jobs == 'all' || contains(format(',{0},', inputs.jobs), ',n07x,') }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest]
+        browser: [chromium, firefox, webkit]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 340
+    env:
+      RELEASE: ${{ inputs.release }}
+      REPETITIONS: ${{ inputs.repetitions }}
+      LABEL: ${{ matrix.os }}-${{ matrix.browser }}
+    steps: *setup-and-run
 
   renderer:
     name: N-12, drawing without WebGL (${{ matrix.os }}, ${{ matrix.browser }})

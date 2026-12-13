@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The runs of the Browser engines workflow (.github/workflows/webkit.yml), from web/.
-#   engine-runs.sh n07|renderer|suite <browser>
+#   engine-runs.sh n07|n07x|renderer|suite <browser>
 # Each Playwright run writes a JSON report into ../engine; scripts/engine-summary.mjs counts what
 # passed and failed in all of them. Repetitions stop being started once DEADLINE_MINUTES have passed,
 # and the summary says how many ran.
@@ -26,7 +26,7 @@ run() {
 }
 
 case "$job" in
-  n07)
+  n07 | n07x)
     # One Playwright run per repetition: the reconstruction scenarios set up their repository and
     # daemon once per run, so --repeat-each would not repeat them.
     total="${REPETITIONS:-100}"
