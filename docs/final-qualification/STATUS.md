@@ -34,7 +34,7 @@ All on Windows 11 with the published rc.2 binary, one agent at a time, with `scr
 
 | Run | What | State |
 |---|---|---|
-| Claude Code 1 to 3, and 6 short trials | The full scenario; hook logs | Done ([RESULTS.md](RESULTS.md#claude-code-regression-fq-ac14)) |
+| Claude Code 1 to 3, two that stop once ready, and 8 short trials | The full scenario; hook logs | Done ([RESULTS.md](RESULTS.md#claude-code-regression-fq-ac14)) |
 | Claude Code, ten turns in a row | FQ-F06: the file task with Claude Code's hook log on, a new session each time | Done: ten of ten delivered `turn_completed` ([FQ-F06](FINDINGS.md#fq-f06-a-claude-code-turn-without-turn_completed)) |
 | Codex 1 to 3 | The full scenario; a refused model; a failed turn alone | Done ([RESULTS.md](RESULTS.md#fq-q02-codex-cli-authenticated)) |
 | OpenCode 1 to 6 | The full scenario; an approval; failure attempts | Done ([RESULTS.md](RESULTS.md#fq-q03-opencode-authenticated)) |
