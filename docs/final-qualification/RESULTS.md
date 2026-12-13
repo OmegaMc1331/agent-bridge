@@ -197,10 +197,17 @@ See [PUBLIC-CONTRACT-FREEZE.md](PUBLIC-CONTRACT-FREEZE.md). Pending.
 
 In every finished S-14 (the checks of `scripts/endurance.mjs`): no daemon relaunched by itself; the tokens made during the run all gone at the end, none back after a restart (`tokensBounded`); subscriptions, running requests, rate buckets, Git processes and adapter credentials released after the idle period; each daemon life's memory levels off (second-half peak within the larger of 4 MiB and a quarter of the first half's growth); handles within 200 of the start; no process left behind. The database grows with the events kept (7 → 17 MiB in Windows's two hours); keeping them is the documented retention, which S-15 checks.
 
-| S-15 | Minutes | Result |
-|---|---|---|
-| Windows x64, Linux x64, macOS Apple silicon | 240 | Running or queued |
-| Linux ARM64, macOS Intel | 120 | Running or queued |
+S-15 adds to S-14's load 6 tickers, 12 terminal viewers and sessions replaced every 7 minutes; RC-35 (recovery after interrupted token management) runs first in the same job.
+
+| S-15 | Minutes | Result | Events lost | Errors | Daemon memory: each life's peak (five lives, four restarts) | Handles at start → after idle | Harness heap: first → peak → last; longest pause | RC-35 |
+|---|---|---|---|---|---|---|---|---|
+| Linux ARM64 | 120 | Pass, every check | 0 of 16,323 and 16,204 (two clients) | 0 | 105.1 / 112.7 / 107.4 / 111.3 / 114.1 MiB (start 24.2 MiB) | 120 → 121 | 13.3 → 244.3 → 48.3 MiB; 180 ms | Pass |
+| Windows x64 | 240 | Running | | | | | | |
+| Linux x64 | 240 | Running | | | | | | |
+| macOS Apple silicon | 240 | Queued | | | | | | |
+| macOS Intel | 120 | Queued | | | | | | |
+
+During S-15 on Linux ARM64 the database grew from 9 to 19 MiB with the events kept; one token revocation was refused while the daemon was killed (counted as tolerated during a restart, as the scenario defines).
 
 **Security.**
 
