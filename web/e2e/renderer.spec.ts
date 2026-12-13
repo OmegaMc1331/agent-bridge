@@ -23,6 +23,9 @@ type Workspace = Record<string, unknown> & { revision: number };
 const PROFILE = "echo-renderer";
 const ROUNDS = Number(process.env.RENDERER_ROUNDS ?? "10");
 const MANY = 20;
+// A round or a terminal takes about 5 seconds on the slowest runner (macOS Apple silicon); each test
+// gets 15 seconds for each, so that the configuration's 90 seconds do not cut a run short.
+const PER_STEP_MS = 15_000;
 
 let context: BrowserContext;
 let page: Page;
@@ -177,6 +180,7 @@ test.afterAll(async () => {
 });
 
 test("a terminal whose WebGL context is lost is drawn without it and keeps working", async () => {
+  test.setTimeout(30_000 + ROUNDS * PER_STEP_MS);
   const outcomes: string[] = [];
   for (let round = 1; round <= ROUNDS; round += 1) {
     const name = `renderer round ${String(round).padStart(2, "0")}`;
@@ -211,6 +215,7 @@ test("a terminal whose WebGL context is lost is drawn without it and keeps worki
 });
 
 test("many terminals at once each keep drawing and taking input", async () => {
+  test.setTimeout(30_000 + MANY * PER_STEP_MS);
   const sessions: { session: Session; name: string }[] = [];
   for (let index = 1; index <= MANY; index += 1) {
     const name = `renderer many ${String(index).padStart(2, "0")}`;

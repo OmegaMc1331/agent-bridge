@@ -18,6 +18,7 @@ Every defect, limitation and surprise met during the final qualification, with i
 | FQ-F12 | Low | harness | The renderer test read terminal text from the page when WebGL drew it into a canvas | Fixed in the test |
 | FQ-F13 | Medium | web interface (accessibility) | A terminal's tab shows no focus indicator when reached with the keyboard; four other controls use the same classes | Open; product frozen |
 | FQ-F14 | Low | dependencies | `Cargo.lock` of the release pins four crate versions that crates.io has since yanked | Open; product frozen |
+| FQ-F15 | Low | harness | The renderer test of N-12 had the configuration's 90 seconds for all its rounds, which the macOS Apple silicon runner needs more than | Fixed in the test |
 
 ## FQ-F01: the SDK matrix failed every combination on a published release
 
@@ -113,3 +114,10 @@ Every defect, limitation and surprise met during the final qualification, with i
 - **What:** cargo reported `serde` 1.0.229, `serde_core` 1.0.229, `serde_derive` 1.0.229 and `pin-project-lite` 0.2.17 as yanked on crates.io. `cargo audit` (1,641 advisories, 259 crates) found no vulnerability; its one warning, `unsafe-libyaml` unmaintained (RUSTSEC-2024-0449), is allowed and comes from `serde_yaml`, a development dependency only, not in the binaries. `npm audit` of the web interface (290 packages) and of the TypeScript SDK found nothing.
 - **Effect:** none known on the published binaries: a yanked version keeps working and builds from a lock file that names it. A crate is usually yanked for a defect, so the versions should be moved before a stable release; anyone building the crate without its lock file gets other versions.
 - **Not fixed:** the product and its lock file are frozen in this phase.
+
+## FQ-F15: the renderer test ran out of time on macOS Apple silicon
+
+- **Where:** "Browser engines" run [49049656470](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49049656470), `e2e/renderer.spec.ts`, macOS Apple silicon, Chromium, Firefox and WebKit.
+- **What:** each browser was given a working WebGL 2 context there. Each round (a session started, opened, its WebGL context lost, typed into, removed) took 4.5 to 5 seconds, so 20 rounds needed about 95 seconds, more than the 90 seconds Playwright's configuration gives a test. Chromium and WebKit passed 18 rounds (WebGL, then the DOM after the loss) and were stopped in the 19th while the terminal was still changing renderer; Firefox passed all 20 and was stopped as it finished. The two later tests did not run (the file runs in series).
+- **Fixed** in the test: each of the two long tests gets 30 seconds plus 15 seconds per round or terminal. Run again on macOS.
+
