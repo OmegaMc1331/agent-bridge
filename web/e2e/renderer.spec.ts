@@ -1,0 +1,211 @@
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+
+import { type BrowserContext, type Page, expect, test } from "@playwright/test";
+
+import { api, git, signInLink, state } from "./env";
+import { browserToken, waitForScreen } from "./terminal";
+import { consoleReport, errorReport, isWebglLostReport } from "./report";
+
+// How terminals are drawn when WebGL is missing, lost or exhausted (N-12 of the v1.0.0-rc.1 audit). The
+// qualification workflow runs it with AGENT_BRIDGE_E2E_RENDERER=1; RENDERER_ROUNDS sets how many times a
+// live terminal loses its context.
+test.describe.configure({ mode: "serial" });
+
+interface Session {
+  id: string;
+}
+interface Project {
+  id: string;
+}
+type Workspace = Record<string, unknown> & { revision: number };
+
+const PROFILE = "echo-renderer";
+const ROUNDS = Number(process.env.RENDERER_ROUNDS ?? "10");
+const MANY = 20;
+
+let context: BrowserContext;
+let page: Page;
+let token = "";
+let project: Project | null = null;
+const pageErrors: string[] = [];
+// Console errors a deliberately lost context can bring, counted rather than failing: they come from
+// the loss the test causes, not from the interface.
+const lossReports: string[] = [];
+let losing = false;
+const findings: Record<string, unknown> = {};
+
+function terminalOf(session: Session) {
+  return page.locator(`[data-testid="terminal"][data-session="${session.id}"]`);
+}
+
+function sessionItem(name: string) {
+  return page
+    .getByRole("complementary", { name: "Projects" })
+    .getByTestId("session-item")
+    .filter({ hasText: name });
+}
+
+async function start(name: string): Promise<Session> {
+  return api<Session>(token, "POST", "/api/v1/sessions", {
+    project_id: project?.id,
+    profile_id: PROFILE,
+    name,
+    cols: 100,
+    rows: 30,
+  });
+}
+
+async function open(session: Session, name: string) {
+  await sessionItem(name).click();
+  const terminal = terminalOf(session);
+  await expect(terminal).toHaveAttribute("data-phase", "live");
+  await waitForScreen(token, session.id, (text) => text.includes("READY"));
+  return terminal;
+}
+
+async function typeAndSee(session: Session, text: string) {
+  const terminal = terminalOf(session);
+  await terminal.click();
+  await page.keyboard.type(text);
+  await page.keyboard.press("Enter");
+  await waitForScreen(token, session.id, (screen) => screen.includes(`LINE ${text}`));
+  // What the page itself shows, whichever renderer draws it.
+  await expect
+    .poll(() => terminal.evaluate((element) => element.textContent ?? ""), { timeout: 15_000 })
+    .toContain(`LINE ${text}`);
+}
+
+test.beforeAll(async ({ browser, browserName }) => {
+  context = await browser.newContext({ viewport: { width: 1400, height: 900 } });
+  // The interface draws with WebGL only on a graphics processor; the hosted runners have none, so the
+  // renderer's name is reported as a processor-less one, the same for every browser, for the WebGL path
+  // to be taken where the browser gives the page a working context at all.
+  await context.addInitScript(() => {
+    const patch = (prototype: WebGLRenderingContext | WebGL2RenderingContext) => {
+      const original = prototype.getParameter;
+      prototype.getParameter = function (this: WebGLRenderingContext, name: number) {
+        if (name === 0x9246 || name === 0x1f01) return "Qualification graphics processor";
+        return original.call(this, name) as unknown;
+      };
+    };
+    if (typeof WebGL2RenderingContext !== "undefined") patch(WebGL2RenderingContext.prototype);
+    if (typeof WebGLRenderingContext !== "undefined") patch(WebGLRenderingContext.prototype);
+  });
+  page = await context.newPage();
+  page.on("pageerror", (error) => pageErrors.push(errorReport(error)));
+  page.on("console", (message) => {
+    if (message.type() !== "error" || isWebglLostReport(message)) return;
+    if (losing && /webgl|context/i.test(message.text())) lossReports.push(consoleReport(message));
+    else pageErrors.push(consoleReport(message));
+  });
+  await page.goto(signInLink());
+  await expect(page.getByTestId("welcome")).toBeVisible();
+  token = await browserToken(page);
+  const path = join(state().home, `renderer-${browserName}`);
+  mkdirSync(path, { recursive: true });
+  git(path, ["init", "--quiet"]);
+  writeFileSync(join(path, "README.md"), "# renderer\n");
+  git(path, ["add", "."]);
+  git(path, ["commit", "--quiet", "-m", "Initial commit"]);
+  project = await api<Project>(token, "POST", "/api/v1/projects", { path });
+  await api(token, "POST", "/api/v1/agents", {
+    id: PROFILE,
+    name: "Echo renderer",
+    command: state().fixture,
+    args: ["lines"],
+  });
+  findings.webgl = await page.evaluate(() => {
+    const context = document.createElement("canvas").getContext("webgl2");
+    if (!context) return "no WebGL 2";
+    return context.isContextLost() ? "a WebGL 2 context lost from the start" : "a working WebGL 2 context";
+  });
+});
+
+test.afterAll(async () => {
+  test
+    .info()
+    .annotations.push({
+      type: "renderer",
+      description: JSON.stringify({ ...findings, lossReports: lossReports.length }),
+    });
+  console.log(`renderer findings: ${JSON.stringify({ ...findings, lossReports })}`);
+  await context?.close();
+  if (!token) return;
+  if (project) {
+    await api(token, "DELETE", `/api/v1/projects/${project.id}?stop_sessions=true`).catch(() => undefined);
+  }
+  await api(token, "DELETE", `/api/v1/agents/${PROFILE}`).catch(() => undefined);
+  const workspace = await api<Workspace>(token, "GET", "/api/v1/workspace");
+  await api(token, "PUT", "/api/v1/workspace", {
+    ...workspace,
+    layout: {
+      root: { type: "group", id: "group-1", tabs: [], active: null },
+      focused_group: "group-1",
+      maximized_group: null,
+    },
+    selected_project: null,
+    recent_sessions: [],
+  });
+  await api(token, "POST", "/api/v1/auth/logout").catch(() => undefined);
+});
+
+test("a terminal whose WebGL context is lost is drawn without it and keeps working", async () => {
+  const outcomes: string[] = [];
+  for (let round = 1; round <= ROUNDS; round += 1) {
+    const name = `renderer round ${String(round)}`;
+    const session = await start(name);
+    const terminal = await open(session, name);
+    const before = await terminal.getAttribute("data-renderer");
+    if (before === "webgl") {
+      losing = true;
+      const lost = await terminal.evaluate((element) => {
+        let count = 0;
+        for (const canvas of Array.from(element.querySelectorAll("canvas"))) {
+          const gl = canvas.getContext("webgl2");
+          const extension = gl?.getExtension("WEBGL_lose_context");
+          if (extension) {
+            extension.loseContext();
+            count += 1;
+          }
+        }
+        return count;
+      });
+      expect(lost, "the terminal had a WebGL canvas to lose").toBeGreaterThan(0);
+      await expect(terminal).toHaveAttribute("data-renderer", "dom");
+      losing = false;
+    } else {
+      expect(before, "without a working context, the terminal is drawn with the DOM").toBe("dom");
+    }
+    await typeAndSee(session, `after round ${String(round)}`);
+    outcomes.push(`${before ?? "none"}→${(await terminal.getAttribute("data-renderer")) ?? "none"}`);
+    await api(token, "DELETE", `/api/v1/sessions/${session.id}`);
+  }
+  findings.rounds = outcomes;
+});
+
+test("many terminals at once each keep drawing and taking input", async () => {
+  const sessions: { session: Session; name: string }[] = [];
+  for (let index = 1; index <= MANY; index += 1) {
+    const name = `renderer many ${String(index).padStart(2, "0")}`;
+    sessions.push({ session: await start(name), name });
+  }
+  losing = true;
+  for (const { session, name } of sessions) await open(session, name);
+  const renderers: Record<string, number> = {};
+  for (const { session, name } of sessions) {
+    await sessionItem(name).click();
+    const terminal = terminalOf(session);
+    await expect(terminal).toHaveAttribute("data-phase", "live");
+    await typeAndSee(session, `typed in ${name}`);
+    const renderer = (await terminal.getAttribute("data-renderer")) ?? "none";
+    renderers[renderer] = (renderers[renderer] ?? 0) + 1;
+  }
+  losing = false;
+  findings.many = renderers;
+  for (const { session } of sessions) await api(token, "DELETE", `/api/v1/sessions/${session.id}`);
+});
+
+test("the renderer pages logged no errors", () => {
+  expect(pageErrors).toEqual([]);
+});

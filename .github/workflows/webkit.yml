@@ -1,0 +1,113 @@
+name: Browser engines
+
+# WebKit's open questions of v1.0.0-rc.1, on a published release's binary: N-07 (a moved tmux view that
+# showed an earlier screen) repeated at least 100 times on both Macs; N-12 (WebGL out of memory) and how
+# terminals are drawn when WebGL is missing, lost or exhausted, in every engine on the Macs and Linux;
+# and the whole suite again and again in WebKit on Apple silicon, where N-12 was seen.
+on:
+  workflow_dispatch:
+    inputs:
+      release:
+        description: The published release whose binary is tested
+        default: v1.0.0-rc.2
+      repetitions:
+        description: How many times the reconstruction scenarios run (N-07)
+        default: "100"
+      rounds:
+        description: How many times a live terminal loses its WebGL context
+        default: "20"
+      suite_runs:
+        description: How many times the whole suite runs in WebKit on Apple silicon
+        default: "5"
+      jobs:
+        description: n07, renderer, suite, or all
+        default: all
+
+permissions:
+  contents: read
+
+jobs:
+  n07:
+    name: N-07, tmux view after a move (${{ matrix.os }}, WebKit)
+    if: ${{ inputs.jobs == 'all' || contains(format(',{0},', inputs.jobs), ',n07,') }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 340
+    env:
+      RELEASE: ${{ inputs.release }}
+      REPETITIONS: ${{ inputs.repetitions }}
+      LABEL: ${{ matrix.os }}
+    steps: &setup-and-run
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable branch
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: The test fixture
+        run: cargo build --locked --release -p bridge-fixture
+      - name: The published binary
+        shell: bash
+        run: |
+          set -euo pipefail
+          binary=$(bash scripts/use-published-binary.sh "$RELEASE" "$RUNNER_TEMP/published" 2> published-binary.txt)
+          cat published-binary.txt
+          echo "AGENT_BRIDGE_BIN=$binary" >> "$GITHUB_ENV"
+      - name: Browsers
+        working-directory: web
+        shell: bash
+        run: |
+          npm ci
+          npx playwright install --with-deps ${{ matrix.browser || 'webkit' }}
+      - name: Run
+        working-directory: web
+        shell: bash
+        run: bash ../scripts/engine-runs.sh "${{ github.job }}" "${{ matrix.browser || 'webkit' }}"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: ${{ !cancelled() }}
+        with:
+          name: ${{ github.job }}-${{ matrix.os }}-${{ matrix.browser || 'webkit' }}
+          path: engine
+          retention-days: 30
+
+  renderer:
+    name: N-12, drawing without WebGL (${{ matrix.os }}, ${{ matrix.browser }})
+    if: ${{ inputs.jobs == 'all' || contains(format(',{0},', inputs.jobs), ',renderer,') }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-latest, browser: webkit }
+          - { os: macos-latest, browser: chromium }
+          - { os: macos-latest, browser: firefox }
+          - { os: macos-15-intel, browser: webkit }
+          - { os: ubuntu-latest, browser: chromium }
+          - { os: ubuntu-latest, browser: firefox }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    env:
+      RELEASE: ${{ inputs.release }}
+      RENDERER_ROUNDS: ${{ inputs.rounds }}
+      LABEL: ${{ matrix.os }}
+    steps: *setup-and-run
+
+  suite:
+    name: N-12, the whole suite repeatedly (${{ matrix.os }}, WebKit)
+    if: ${{ inputs.jobs == 'all' || contains(format(',{0},', inputs.jobs), ',suite,') }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 340
+    env:
+      RELEASE: ${{ inputs.release }}
+      SUITE_RUNS: ${{ inputs.suite_runs }}
+      LABEL: ${{ matrix.os }}
+    steps: *setup-and-run
