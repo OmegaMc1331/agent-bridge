@@ -65,22 +65,23 @@ jobs:
           for command in codex claude opencode gemini agy; do
             echo "$command: $(timeout 60 "$command" --version 2>&1 | head -n 1)"
           done | tee "agents/versions-$RUNNER_LABEL.txt"
-      - name: Each agent in a project and a working tree, under supervision
-        # As in a person's terminal: Gemini CLI does not start its interface when CI is set.
-        env:
-          CI: "false"
+      - name: What Gemini CLI says when it starts without an account
+        if: runner.os == 'Linux'
         run: |
-          node scripts/real-agents.mjs --worktrees --supervision --isolated --settle 12 \
+          # In a terminal of its own, outside Agent Bridge, as a person would start it; its first 800 bytes.
+          env -u CI -u GITHUB_ACTIONS script -qec "timeout 20 gemini" /dev/null | head -c 800 | sed 's/\x1b\[[0-9;?]*[a-zA-Z]//g' || true
+      - name: Each agent in a project and a working tree, under supervision
+        # As in a person's terminal: agents that find CI or GITHUB_ACTIONS set may not start their interface.
+        run: |
+          env -u CI -u GITHUB_ACTIONS node scripts/real-agents.mjs --worktrees --supervision --isolated --settle 12 \
             --out "agents/real-agents-$RUNNER_LABEL.json" > /dev/null
       - name: Each agent through the interface
         if: ${{ !cancelled() }}
-        env:
-          CI: "false"
         run: |
           for agent in codex claude-code opencode gemini-cli antigravity; do
             work="$RUNNER_TEMP/browser-$agent"
             mkdir -p "$work"
-            node scripts/agent-browser-check.mjs --work "$work" --agent "$agent" \
+            env -u CI -u GITHUB_ACTIONS node scripts/agent-browser-check.mjs --work "$work" --agent "$agent" \
               --out "agents/browser-$agent-$RUNNER_LABEL.json" > /dev/null || echo "$agent: the check stopped with an error"
           done
       - name: Summary
