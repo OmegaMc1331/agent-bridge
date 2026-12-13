@@ -77,7 +77,8 @@ Unknown fields, at any level, are refused with `400 invalid_agent_event`. The bo
 
 What the types mean, and do not mean:
 
-- `turn_completed` means the agent finished answering. It does not mean the task is done or that what it did is right.
+- `turn_completed` means the agent finished answering. It does not mean the task is done or that what it did is right. An adapter sends it only when the agent itself says the turn ended with an answer; an end of turn that may also be a failure or an interruption is reported as what is known for sure, such as `input_requested` (`prompt`) when the agent is back at its prompt, or the state `unknown`.
+- `turn_failed` means the agent says the turn ended in an error; `turn_interrupted` means it says the turn was stopped before it ended. An adapter does not guess either from the agent's messages or its screen.
 - `approval_requested` means the agent is waiting for someone to approve something in its own interface. Agent Bridge shows it and can notify you; it cannot approve, refuse or see what is asked. You answer in the terminal.
 - `approval_resolved` is only applied while the agent waits for an approval; otherwise it is accepted and changes nothing.
 

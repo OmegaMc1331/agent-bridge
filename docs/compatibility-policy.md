@@ -51,4 +51,4 @@ Supported systems, browsers and Git versions are listed in [platform support](pl
 ## What may still change
 
 - Security fixes take priority over compatibility. A fix that has to restrict a contract is made in the smallest way that closes the problem and is named in the changelog and in [SECURITY.md](../SECURITY.md).
-- Experimental contracts (the Codex CLI and OpenCode adapters, `AGENT_BRIDGE_LOG` targets) may change in a minor version.
+- Experimental contracts (the Codex CLI and OpenCode adapters, `AGENT_BRIDGE_LOG` targets) may change in a minor version. v1.0.0-rc.3 changed what the two experimental adapters report, so that neither says a turn completed or failed when the agent did not say so ([agent integrations](agent-integrations.md)); the adapter protocol, its event types and version 1.0 did not change.
