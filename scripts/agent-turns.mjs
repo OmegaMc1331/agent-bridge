@@ -32,6 +32,8 @@ const { values: options } = parseArgs({
     // Launch options added for this session only, as JSON (a diagnostic such as Claude Code's
     // --debug-file); recorded in the result.
     extra: { type: "string" },
+    // Variables added to the session's environment (JSON object), for that run only.
+    env: { type: "string" },
     // A task other than the default one, for a diagnostic run.
     task: { type: "string" },
     // Closes the terminal view right after the task is typed and opens it again once the file is
@@ -109,7 +111,8 @@ const AGENTS = {
     probe: true,
     trust: null,
     ready: /ctrl\+p|ctrl\+x|tab (agents|switch)|commands/i,
-    approve: { screen: /Permission required|Allow once/i, choice: /Allow once/ },
+    // Its choices are on one line, the selected one drawn in other colours: "Allow once" is chosen.
+    approve: { screen: /Permission required/i, row: ["Allow once", "Allow always", "Reject"], wanted: 0 },
     // OpenCode asks for Esc twice to interrupt a turn.
     interrupt: [ESC, ESC],
     exit: "/exit",
@@ -256,9 +259,29 @@ function view(sessionId, token, label) {
     for (let row = 0; row < terminal.rows; row++) lines.push(buffer.getLine(buffer.viewportY + row)?.translateToString(true) ?? "");
     return lines.join("\n");
   };
+  // For a menu laid out on one line, which of its labels is drawn differently from the others (its
+  // colours, or reversed): the selected one. -1 when none or several stand out.
+  const highlighted = async (labels) => {
+    await text();
+    const buffer = terminal.buffer.active;
+    for (let row = 0; row < terminal.rows; row++) {
+      const line = buffer.getLine(buffer.viewportY + row);
+      const string = line?.translateToString(false) ?? "";
+      const columns = labels.map((label) => string.indexOf(label));
+      if (columns.some((column) => column < 0)) continue;
+      const looks = columns.map((column) => {
+        const cell = line.getCell(column + 1);
+        return `${cell.getBgColorMode()}:${cell.getBgColor()}:${cell.getFgColorMode()}:${cell.getFgColor()}:${cell.isInverse()}`;
+      });
+      const odd = looks.findIndex((look) => looks.filter((other) => other === look).length === 1);
+      return looks.filter((look) => look === looks[odd]).length === 1 && new Set(looks).size === 2 ? odd : -1;
+    }
+    return -1;
+  };
   return {
     attached,
     text,
+    highlighted,
     async quiet(ms, limit) {
       const deadline = now() + limit;
       while (now() < deadline) {
@@ -356,6 +379,21 @@ async function choose(terminal, choice) {
       return true;
     }
     await terminal.type(selected < wanted ? `${ESC}[B` : `${ESC}[A`);
+  }
+  return false;
+}
+
+// The same for a menu on one line, moved through with the arrow keys left and right.
+async function chooseInRow(terminal, labels, wanted) {
+  for (let attempt = 0; attempt < labels.length + 2; attempt++) {
+    const selected = await terminal.highlighted(labels);
+    if (selected < 0) return false;
+    if (selected === wanted) {
+      await terminal.type(ENTER);
+      return true;
+    }
+    await terminal.type(selected < wanted ? `${ESC}[C` : `${ESC}[D`);
+    await sleep(600);
   }
   return false;
 }
@@ -461,7 +499,15 @@ async function main() {
   // The session runs with the user's own Codex configuration (its default folder, given explicitly
   // since the test's Agent Bridge has another), and is told for this run only that the synthetic
   // folder is trusted, so that Codex neither asks nor writes the answer into config.toml.
-  const profileEnv = options.agent === "codex" ? { CODEX_HOME: process.env.CODEX_HOME ?? join(userHome, ".codex") } : {};
+  // OpenCode keeps the prompts typed into it in its state folder: the session gets one of the test's
+  // own, so that the test's prompts stay out of the user's history.
+  const profileEnv =
+    options.agent === "codex"
+      ? { CODEX_HOME: process.env.CODEX_HOME ?? join(userHome, ".codex") }
+      : options.agent === "opencode"
+        ? { XDG_STATE_HOME: join(work, "opencode-state") }
+        : {};
+  Object.assign(profileEnv, options.env ? JSON.parse(options.env) : {});
   const profileArgs = [...(recipe.args ?? []), ...(options.extra ? JSON.parse(options.extra) : [])];
   if (options.agent === "codex") {
     // Codex decides trust for a working tree by its repository's main folder. A `-c` key is split
@@ -549,7 +595,9 @@ async function main() {
       await terminal.shot("approval");
       await terminal.quiet(1000, 4000);
       task.approvals += 1;
-      task.approved = await choose(terminal, recipe.approve.choice);
+      task.approved = recipe.approve.row
+        ? await chooseInRow(terminal, recipe.approve.row, recipe.approve.wanted)
+        : await choose(terminal, recipe.approve.choice);
       await sleep(2000);
       continue;
     }

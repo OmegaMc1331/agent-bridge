@@ -13,6 +13,7 @@ Every defect, limitation and surprise met during the final qualification, with i
 | FQ-F07 | Low | harness | The renderer scenarios deleted running sessions and named sessions that were prefixes of others | Fixed in the test |
 | FQ-F08 | Low | documentation | An interrupted Claude Code turn leaves the state "turn running"; the documentation does not say so | To document |
 | FQ-F09 | Medium | adapter (Codex) | A Codex turn that ends in an error is reported as `turn_completed`; the documentation says such a turn reports nothing | Open; documented |
+| FQ-F10 | Low | documentation | An OpenCode answer interrupted with Esc is shown as "Turn failed" | To document |
 
 ## FQ-F01: the SDK matrix failed every combination on a published release
 
@@ -72,3 +73,9 @@ Every defect, limitation and surprise met during the final qualification, with i
 - **Against the contract:** the [adapter protocol](../adapter-protocol.md#agent-states) says `turn_completed` means the agent finished answering and has a separate `turn_failed`; [agent-integrations.md](../agent-integrations.md#codex) says "an interrupted or refused turn runs no `notify`". An interrupted turn indeed reported nothing (run 2 below); a turn refused by the model reported a completion.
 - **Effect:** a failed Codex turn looks like a finished one in the supervision view and the notifications. The terminal shows the error. Nothing is lost or run.
 - **Not fixed:** the product is frozen in this phase. The notification Codex sends carries the last assistant message, which may tell the two apart; that is for a later version to establish, with a test. Codex stays Experimental.
+
+## FQ-F10: an interrupted OpenCode answer is shown as a failed turn
+
+- **What:** with OpenCode 1.19.4 answering with a real model, Esc twice interrupted the answer ("interrupted" on screen) and the plugin reported `agent_turn_failed` 8.4 seconds after the prompt: OpenCode sends `session.error` for an aborted answer, which the plugin maps to `turn_failed`. In the v0.5.1 qualification, an interruption while OpenCode waited for a refused model sent `session.idle` only.
+- **Effect:** the state shown is "Turn failed" after an interruption by the user. It is never shown as completed, which is what the adapter promises; the name is not exact.
+- **To do:** say so in the OpenCode section of [agent-integrations.md](../agent-integrations.md#opencode).

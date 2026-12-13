@@ -47,7 +47,28 @@ Runs: run 1 with the configured model (task and interruption both refused by the
 
 ## FQ-Q03 OpenCode, authenticated
 
-Pending.
+Real agent, OpenCode 1.19.4 (Windows, Scoop), the maintainer's own configuration. OpenCode holds no stored credential on this machine (`opencode auth list`: 0) and answered with its built-in free model ("Big Pickle", OpenCode Zen): no account, no spending. The published v1.0.0-rc.2 Windows binary; Windows 11 Home 10.0.26300; a synthetic repository and a working tree created by Agent Bridge; `scripts/agent-turns.mjs`. The session was given a state folder of the test's own (`XDG_STATE_HOME`), so that the test's prompts stayed out of the maintainer's prompt history; OpenCode's permission settings were not changed.
+
+| Step (brief) | Result | Evidence |
+|---|---|---|
+| Start | Ready for a prompt in 25 s at the first start of a new adapter folder (OpenCode installs its plugin packages), quicker afterwards | Run 1 |
+| Authentication | None needed for the free model; nothing asked | Runs 1 to 3 |
+| `agent_connected` | From the plugin, for run 1, and again for run 2 | Run 1 |
+| Interaction | "create `qualification.txt` containing a random marker": exactly that file, nothing else changed, main checkout unchanged | Run 1 |
+| Turn start | `agent_turn_started` 3.1 s after the prompt (`session.status` busy) | Run 1 |
+| Answer and idle | The answer on screen; `agent_state_changed` to `unknown` 21.4 s after the prompt (`session.idle`): **never `turn_completed`**, no "turn completed" notification | Runs 1 to 3 |
+| Approval | Asked to read a file outside the working tree, OpenCode asked its own question ("Access external directory"): `agent_approval_requested` at 10.4 s, state "Waiting for approval"; "Allow once" chosen; `agent_approval_resolved` at 20.2 s; the file's content given; then `unknown` | Run 2 |
+| Interruption | Esc twice while it answered: OpenCode showed "interrupted"; `agent_turn_failed` 8.4 s after the prompt (OpenCode sends `session.error` for an aborted answer), state "Turn failed" ([FQ-F10](FINDINGS.md#fq-f10-an-interrupted-opencode-answer-is-shown-as-a-failed-turn)) | Run 1 |
+| Failure | A provider error was not observed with the plugin able to report: an unreachable proxy given to the session blocked the plugin's reports too (OpenCode showed "Cannot connect to API" and nothing was recorded), and with local addresses excluded OpenCode stopped responding after its start (the run was stopped). A missing model given with `--model` was ignored: OpenCode answered with its default | Attempts 4 to 6 |
+| Termination | `/exit`: exit code 0, `session_exited`; no `agent_disconnected` (OpenCode gives plugins no event at exit, as in v0.5.1) | Run 1 |
+| Reconciliation | Browser closed: OpenCode kept running; reopened: the same screen | Run 1 |
+| New run | Restarted: run 2 ready, `agent_connected` again, a new credential, one active; run 1's credential `401 credential_expired` | Run 1 |
+| Adapter turned off | Exit 0; state unknown at once; no credential active; run 2's credential `401 credential_expired`; `plugins/agent-bridge.js` removed; `.gitignore`, `package.json`, `package-lock.json` and `node_modules` left in place, as documented | Run 1 |
+| `~/.config/opencode` | Unchanged (SHA-256 of every file outside `node_modules` before and after each run) | Runs 1 to 6 |
+
+**The packages** (adapter folder of run 1, `<data>/adapters/opencode`): `package.json` with one dependency, `@opencode-ai/plugin` 1.19.4 (OpenCode's own version); `package-lock.json` resolving 32 packages, every one from `registry.npmjs.org`; `node_modules`, 62 MB; a `.gitignore` that excludes all of these and `bun.lock`. OpenCode installs them itself, at the first start of every configuration folder that has plugins, so that plugins can import its plugin API; they are reused by later starts of the same folder (written 25 s after run 1 started, not rewritten when run 2 started minutes later). With the npm registry unreachable (attempt 4), nothing was installed: the folder held only the plugin. They stay after the adapter is turned off; Agent Bridge does not delete them, and none of OpenCode's own data (`~/.local/share/opencode`, `~/.config/opencode`) was deleted.
+
+**Status:** start, connection, turn start, the idle state never shown as a success, approvals asked and answered, interruption (shown as failed), end of run, new run, credentials and turning the adapter off all observed with a real model. A provider error was not observed. OpenCode stays Experimental.
 
 ## FQ-Q04 Antigravity CLI, authenticated
 

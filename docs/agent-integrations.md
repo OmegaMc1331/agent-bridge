@@ -165,9 +165,17 @@ Codex has no turn start, approval or failure notice through `notify`. **A turn t
 
 **Release candidate v1.0.0-rc.1.** No OpenCode turn was run: the qualification was limited to tests without a model. RC-23 runs the plugin file Agent Bridge writes, with Node, against a daemon, feeding it the events OpenCode sends: a turn that starts then goes idle ends as `unknown` with an `agent_state_changed` event; a turn that fails then goes idle stays `turn_failed`; no `agent_turn_completed` event or notification is ever recorded.
 
-**Tested with:** OpenCode 1.19.4 (startup, turn start and turn end; no answer from a model) on Windows 11.
+**Final qualification of v1.0.0-rc.2** (2026-12-13, published Windows binary, OpenCode 1.19.4 with the user's configuration and its free model, which answered; `scripts/agent-turns.mjs`; the session had a state folder of its own, so the test's prompts stayed out of the user's prompt history):
 
-**Status.** Experimental: start, turn start and turn end observed with a real OpenCode, no model answer, question or permission; the end of a turn is reported as unknown; no disconnection is reported, since OpenCode 1.19.4 tells plugins nothing at exit.
+- `agent_connected` for run 1 and again for run 2. The task "create `qualification.txt` containing a given marker" wrote exactly that file; `turn_started` 3.1 seconds after the prompt, then the state `unknown` (`session.idle`) at 21.4 seconds, never `turn_completed`.
+- Asked to read a file outside the working tree, OpenCode asked its own question ("Access external directory"): `approval_requested` and the state "Waiting for approval"; "Allow once" gave `approval_resolved`, then `unknown` at the end of the answer. OpenCode's permission settings were not changed.
+- **An answer interrupted with Esc gave `turn_failed`**: OpenCode sends `session.error` for an aborted answer. The state shown is "Turn failed", not "completed" ([FQ-F10](final-qualification/FINDINGS.md)).
+- `/exit` ended the run with code 0 and no `agent_disconnected`, as in v0.5.1. The terminal closed and opened again showed the same screen; the run's credential was refused once the run ended, while a second run used a new one, and after the adapter was turned off; turning it off removed the plugin and left the packages. `~/.config/opencode` was unchanged.
+- A provider error was not observed with the plugin able to report it.
+
+**Tested with:** OpenCode 1.19.4 on Windows 11 (startup, turns with a free model, approvals, interruption, end of run).
+
+**Status.** Experimental: turn start, approvals, interruption (as `turn_failed`) and the end of a turn (as `unknown`) observed with a real model; no question (`input_requested`) or provider error observed; no disconnection is reported, since OpenCode 1.19.4 tells plugins nothing at exit.
 
 ## Gemini CLI
 
