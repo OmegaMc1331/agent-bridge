@@ -175,7 +175,14 @@ N-12 was not seen in five suites, nor in the renderer test. The tests that ran o
 
 ## FQ-Q07 Native Safari
 
-`scripts/safari-check.mjs`, added in this qualification: Safari itself, driven by Apple's `safaridriver` over WebDriver (Playwright's WebKit is not Safari), against the published binary, on macOS Apple silicon and macOS Intel runners (run [49052763559](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49052763559)). It signs in with the launch link, opens a session of the test program, types into it, resizes the window, leaves the page and opens it again, opens a second session, and collects the page's uncaught errors. Result: pending at the time of writing. A physical Mac was not available; the runners are virtual machines.
+`scripts/safari-check.mjs`, added in this qualification: Safari itself, driven by Apple's `safaridriver` over WebDriver (Playwright's WebKit is not Safari), against the published binary, on macOS Apple silicon and macOS Intel runners (run [49052763559](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49052763559)). It signs in with the launch link, opens a session of the test program, types into it, resizes the window, leaves the page and opens it again, opens a second session, and collects the page's uncaught errors. The first three runs stopped on faults of the check itself, not of Safari or Agent Bridge ([FQ-F19](FINDINGS.md#fq-f19-the-safari-check-could-not-see-the-interface)): it read WebDriver's element references under a mistyped key, then a session's size from fields the API does not have. Diagnostics added for this (the page's address, title, text and errors, a screenshot, the daemon's answer from outside Safari, the window's and the terminal's sizes) showed Safari signed in and the interface working each time.
+
+| Runner | Safari | Signed in | Terminal live | Typed line at the program and on the page | Window 1400×900 → 1000×700 | Page left and opened again | Typed after reopening | Second session | Page errors | Run |
+|---|---|---|---|---|---|---|---|---|---|---|
+| macOS Apple silicon (Darwin 25.6, arm64) | 27.2 | Yes | Yes (WebGL) | Yes | 160×42 → 102×31 at the program | Live again (WebGL) | Yes | Yes | None | [49105560088](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49105560088) |
+| macOS Intel (Darwin 24.6, x64) | 27.2 | Yes | Yes (DOM: no usable graphics processor) | Yes | 143×42 → 91×31 at the program | Live again; the earlier line shown | Yes | Yes | None | [49105560088](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49105560088) |
+
+A physical Mac was not available; the runners are virtual machines. What the check does not cover: Safari's own settings and extensions, the liveness scenarios, N-07 and the rest of the end-to-end suite (Playwright drives WebKit, not Safari).
 
 ## FQ-Q08 Accessibility
 

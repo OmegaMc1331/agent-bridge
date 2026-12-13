@@ -296,7 +296,7 @@ needs Rust 1.94+, Node.js 24+ and a C compiler. [CONTRIBUTING.md](CONTRIBUTING.m
 - Reached with the keyboard, a terminal's tab shows no focus outline: it works with the keyboard, but the focus cannot be seen there. The rows of the supervision table, the entries of the folder browser and two lists of the Git panel are styled the same way and are expected to behave alike ([FQ-F13](docs/final-qualification/FINDINGS.md#fq-f13-no-visible-focus-on-a-terminals-tab)).
 - One user on one machine: no remote access, no sharing, and the interface is in English only.
 - Profile environment variables are stored in plain text in the local database. The API returns their values only to the profile editor, but that is not encryption.
-- Binaries are not signed or notarized, and the published checksums come from the same release as the archives; provenance attestations say which workflow built an archive but are not signatures. There is no Windows on Arm or musl build yet; Safari is untested.
+- Binaries are not signed or notarized, and the published checksums come from the same release as the archives; provenance attestations say which workflow built an archive but are not signatures. There is no Windows on Arm or musl build yet; Safari was checked only on hosted macOS virtual machines, with a short scenario.
 - Updating means stopping Agent Bridge and its sessions first, then running the installer again; there is no automatic update. A binary replacement is journaled and recoverable, not atomic ([limits](docs/installer-transactions.md#limitations)).
 
 ## Contributing
