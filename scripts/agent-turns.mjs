@@ -1,0 +1,652 @@
+#!/usr/bin/env node
+// A real agent, signed in with the user's own account, run through Agent Bridge on a synthetic
+// repository: its adapter turned on (when it has one), one minimal task whose result is checked on
+// disk, an interrupted task, the terminal closed and opened again, a second run, the adapter turned
+// off, and the agent's own configuration compared before and after.
+//
+//   node scripts/agent-turns.mjs --agent claude-code|codex|opencode|antigravity --work <empty folder>
+//     [--out result.json] [--screens <folder>]
+//
+// It records event kinds, states, timings, exit codes and hashes, never what the agent printed or
+// was told. The screen is read only to know when to type; --screens writes it to a local folder to
+// find out why a step waited in vain, and must never be published.
+import { execFileSync, spawnSync } from "node:child_process";
+import { createHash, randomBytes } from "node:crypto";
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { createServer } from "node:net";
+import os from "node:os";
+import { dirname, join, relative, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { parseArgs } from "node:util";
+
+const { values: options } = parseArgs({
+  options: {
+    agent: { type: "string" },
+    work: { type: "string" },
+    out: { type: "string" },
+    screens: { type: "string" },
+    // "ready" stops once the agent waits for a task, before anything is typed: to see its screens
+    // (with --screens) and check that the script recognises them, at no cost.
+    until: { type: "string" },
+    // Launch options added for this session only, as JSON (a diagnostic such as Claude Code's
+    // --debug-file); recorded in the result.
+    extra: { type: "string" },
+    // A task other than the default one, for a diagnostic run.
+    task: { type: "string" },
+  },
+});
+if (!options.agent || !options.work) {
+  console.error("usage: node scripts/agent-turns.mjs --agent <id> --work <empty folder> [--out file] [--screens folder]");
+  process.exit(2);
+}
+const work = resolve(options.work);
+mkdirSync(work, { recursive: true });
+if (readdirSync(work).length > 0) throw new Error(`${work} is not empty`);
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const require = createRequire(join(root, "web", "package.json"));
+const { Terminal } = require("@xterm/headless");
+const suffix = process.platform === "win32" ? ".exe" : "";
+const userHome = os.homedir();
+const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
+const now = () => performance.now();
+const elapsed = (from) => Math.round(now() - from);
+const ESC = "\u001b";
+const ENTER = "\r";
+const CLEAR_LINE = "\u0015";
+
+const bridge = process.env.AGENT_BRIDGE_BIN ?? join(root, "target", "release", `agent-bridge${suffix}`);
+const data = join(work, "agent-bridge");
+const env = { ...process.env, AGENT_BRIDGE_HOME: data };
+delete env.AGENT_BRIDGE_PORT;
+for (const name of Object.keys(env)) if (name === "CLAUDECODE" || name.startsWith("CLAUDE_CODE_")) delete env[name];
+
+// What each agent keeps of its own, compared byte for byte before and after.
+const NATIVE = {
+  "claude-code": [join(userHome, ".claude", "settings.json")],
+  codex: [join(process.env.CODEX_HOME ?? join(userHome, ".codex"), "config.toml")],
+  opencode: [join(userHome, ".config", "opencode")],
+  antigravity: [join(userHome, ".gemini", "antigravity-cli", "settings.json")],
+};
+
+// How each agent is driven. `ready` is what its screen shows once it waits for a task. `trust` is
+// its question whether to trust the folder and the option that says yes; `approve` a permission
+// question and the option that allows once. An option is chosen by moving the selection onto it and
+// checking it is there before Enter is pressed: Enter alone would take whatever is selected, and
+// Claude Code selects "No, exit" first.
+const AGENTS = {
+  "claude-code": {
+    adapter: "claude-code",
+    // `!` runs a command of the user's own, without the model.
+    probe: true,
+    trust: { screen: /Quick safety check|trust this folder/i, choice: /Yes, I trust this folder/ },
+    ready: /\? for shortcuts|shift\+tab to cycle/i,
+    approve: { screen: /Do you want to (create|make|proceed|write|edit)/i, choice: /\b1\. Yes(?!,)/ },
+    interrupt: [ESC],
+    exit: "/exit",
+  },
+  codex: {
+    adapter: "codex",
+    probe: true,
+    // Trust is given for the run by the profile (see main), never answered on screen: the answer
+    // would be written into config.toml.
+    trust: null,
+    ready: /context left|\? for shortcuts/i,
+    approve: { screen: /Would you like to (make|run|apply)|Allow Codex to/i, choice: /\b1\. Yes/ },
+    interrupt: [ESC],
+    exit: "/quit",
+  },
+  opencode: {
+    adapter: "opencode",
+    probe: true,
+    trust: null,
+    ready: /ctrl\+p|ctrl\+x|tab (agents|switch)|commands/i,
+    approve: { screen: /Permission required|Allow once/i, choice: /Allow once/ },
+    // OpenCode asks for Esc twice to interrupt a turn.
+    interrupt: [ESC, ESC],
+    exit: "/exit",
+  },
+  antigravity: {
+    adapter: null,
+    trust: { screen: /trust this folder|Do you trust/i, choice: /Yes, I trust this folder/ },
+    ready: /type your|Ask anything|\? for shortcuts|shortcuts/i,
+    approve: { screen: /Allow|Approve|Accept|Do you want to/i, choice: /Allow once|\b1\. Yes(?!,)|Accept once/ },
+    interrupt: [ESC],
+    exit: "/exit",
+  },
+};
+const recipe = AGENTS[options.agent];
+// How each terminal view's socket was closed: 1000 or 1005 when the test closed it, anything else is a finding.
+const closes = [];
+if (!recipe) throw new Error(`no recipe for ${options.agent}`);
+
+function cli(args, extraEnv = {}) {
+  const result = spawnSync(bridge, args, { env: { ...env, ...extraEnv }, encoding: "utf8" });
+  return { code: result.status, stdout: result.stdout, stderr: result.stderr };
+}
+
+function freePort() {
+  return new Promise((done, fail) => {
+    const server = createServer();
+    server.once("error", fail);
+    server.listen(0, "127.0.0.1", () => {
+      const { port } = server.address();
+      server.close(() => done(port));
+    });
+  });
+}
+
+const daemonInfo = () => JSON.parse(readFileSync(join(data, "daemon.json"), "utf8"));
+
+async function api(method, path, body) {
+  const { port, token } = daemonInfo();
+  const response = await fetch(`http://127.0.0.1:${port}${path}`, {
+    method,
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const text = await response.text();
+  if (!response.ok) throw new Error(`${method} ${path} -> ${response.status}: ${text}`);
+  return text ? JSON.parse(text) : null;
+}
+
+async function browserToken() {
+  const { code } = await api("POST", "/api/v1/auth/launch-code");
+  const { port } = daemonInfo();
+  const response = await fetch(`http://127.0.0.1:${port}/api/v1/auth/exchange`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ code }),
+  });
+  return (await response.json()).token;
+}
+
+function hashTree(path) {
+  if (!existsSync(path)) return null;
+  const hash = createHash("sha256");
+  const visit = (current) => {
+    if (statSync(current).isDirectory()) {
+      for (const name of readdirSync(current).sort()) {
+        if (name === "node_modules") continue;
+        visit(join(current, name));
+      }
+    } else {
+      hash.update(relative(path, current));
+      hash.update(readFileSync(current));
+    }
+  };
+  visit(path);
+  return hash.digest("hex");
+}
+const nativeHashes = () =>
+  Object.fromEntries(NATIVE[options.agent].map((path) => [path.startsWith(userHome) ? `~${path.slice(userHome.length)}` : path, hashTree(path)]));
+
+function git(repo, ...args) {
+  return execFileSync(
+    "git",
+    ["-c", "user.name=Agent Bridge Checks", "-c", "user.email=checks@agent-bridge.invalid", "-c", "init.defaultBranch=main", "-c", "commit.gpgsign=false", "-C", repo, ...args],
+    { encoding: "utf8", stdio: "pipe" },
+  );
+}
+
+function syntheticRepository() {
+  const repo = join(work, "repo");
+  mkdirSync(repo);
+  git(repo, "init", "--quiet");
+  writeFileSync(join(repo, "README.md"), "Synthetic repository for an Agent Bridge qualification.\n");
+  git(repo, "add", ".");
+  git(repo, "commit", "--quiet", "-m", "Start");
+  return repo;
+}
+
+// One terminal view, as a browser tab holds it: the session's socket and a terminal emulator.
+function view(sessionId, token, label) {
+  const { port } = daemonInfo();
+  const socket = new WebSocket(`ws://127.0.0.1:${port}/ws/v1/sessions/${sessionId}`, ["agent-bridge.v1", `auth.${token}`]);
+  socket.binaryType = "arraybuffer";
+  const terminal = new Terminal({ cols: 120, rows: 32, scrollback: 2000, allowProposedApi: true });
+  let pending = Promise.resolve();
+  const queue = (step) => (pending = pending.then(() => new Promise((done) => step(done))));
+  let shots = 0;
+  let lastOutput = now();
+  // The daemon disconnects a client that says nothing for 120 seconds (terminal-protocol.md, liveness);
+  // the web interface sends `ping` every 10 seconds, and so does this view.
+  const heartbeat = setInterval(() => {
+    if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: "ping" }));
+  }, 5000);
+  socket.addEventListener("close", (event) => {
+    clearInterval(heartbeat);
+    closes.push({ view: label, code: event.code });
+  });
+  const attached = new Promise((done, fail) => {
+    socket.onerror = () => fail(new Error("terminal socket failed"));
+    socket.onmessage = (event) => {
+      if (typeof event.data === "string") {
+        const message = JSON.parse(event.data);
+        if (message.type === "attached") done(message);
+        else if (message.type === "resize") queue((next) => terminal.write("", () => (terminal.resize(message.cols, message.rows), next())));
+        return;
+      }
+      const bytes = new DataView(event.data);
+      const type = bytes.getUint8(0);
+      if (type === 2) {
+        const cols = bytes.getUint16(9);
+        const rows = bytes.getUint16(11);
+        queue((next) => terminal.write("", () => (terminal.reset(), terminal.resize(cols, rows), next())));
+        queue((next) => terminal.write(new Uint8Array(event.data, 13), next));
+      } else if (type === 1) {
+        lastOutput = now();
+        queue((next) => terminal.write(new Uint8Array(event.data, 9), next));
+      }
+    };
+  });
+  const text = async () => {
+    await pending;
+    await new Promise((done) => terminal.write("", done));
+    const buffer = terminal.buffer.active;
+    const lines = [];
+    for (let row = 0; row < terminal.rows; row++) lines.push(buffer.getLine(buffer.viewportY + row)?.translateToString(true) ?? "");
+    return lines.join("\n");
+  };
+  return {
+    attached,
+    text,
+    async quiet(ms, limit) {
+      const deadline = now() + limit;
+      while (now() < deadline) {
+        if (now() - lastOutput >= ms) return true;
+        await sleep(200);
+      }
+      return false;
+    },
+    async shot(name) {
+      if (!options.screens) return;
+      mkdirSync(options.screens, { recursive: true });
+      writeFileSync(join(options.screens, `${options.agent}-${label}-${String(++shots).padStart(2, "0")}-${name}.txt`), await text());
+    },
+    async until(pattern, ms) {
+      const deadline = now() + ms;
+      while (now() < deadline) {
+        if (pattern.test(await text())) return true;
+        await sleep(250);
+      }
+      return false;
+    },
+    async type(value) {
+      socket.send(new TextEncoder().encode(value));
+      await sleep(400);
+    },
+    async submit(value) {
+      for (const character of value) {
+        socket.send(new TextEncoder().encode(character));
+        await sleep(15);
+      }
+      await sleep(600);
+      socket.send(new TextEncoder().encode(ENTER));
+    },
+    close() {
+      clearInterval(heartbeat);
+      socket.close();
+      terminal.dispose();
+    },
+  };
+}
+
+async function events(sessionId, after = 0) {
+  const page = await api("GET", `/api/v1/supervision/events?session_id=${sessionId}&limit=500`);
+  return page.events.filter((event) => event.sequence > after).sort((left, right) => left.sequence - right.sequence);
+}
+const lastSequence = async (sessionId) => (await events(sessionId)).at(-1)?.sequence ?? 0;
+const kinds = (list) => list.map((event) => event.kind);
+
+async function waitForEvent(sessionId, wanted, ms) {
+  const deadline = now() + ms;
+  while (now() < deadline) {
+    const found = (await events(sessionId)).find((event) => wanted.includes(event.kind));
+    if (found) return found;
+    await sleep(500);
+  }
+  return null;
+}
+
+async function supervisionRow(sessionId) {
+  const overview = await api("GET", "/api/v1/supervision");
+  const row = overview.sessions.find((item) => item.session_id === sessionId);
+  return row && { status: row.status, agentState: row.agent_state, source: row.agent?.source ?? null, lastEvent: row.agent?.last_event ?? null, run: row.execution?.number ?? null };
+}
+
+async function waitUntilExited(sessionId, ms) {
+  const deadline = now() + ms;
+  while (now() < deadline) {
+    const session = await api("GET", `/api/v1/sessions/${sessionId}`);
+    if (session.status !== "running") return session;
+    await sleep(500);
+  }
+  return null;
+}
+
+// Moves the selection of a menu onto the line matching `choice`, checks it is there, then presses
+// Enter. Presses nothing when it cannot tell which line is selected.
+async function choose(terminal, choice) {
+  const marker = /^\s*[│┃|]?\s*[❯›▶●>]\s/;
+  for (let attempt = 0; attempt < 8; attempt++) {
+    const lines = (await terminal.text()).split("\n");
+    const wanted = lines.findIndex((line) => choice.test(line));
+    if (wanted < 0) return false;
+    // The selection marker of the same menu: the nearest marked line within a few lines of the
+    // option (the agent's own transcript above may use the same marker for the prompt).
+    let selected = -1;
+    for (let distance = 0; distance <= 4 && selected < 0; distance++) {
+      if (marker.test(lines[wanted - distance] ?? "")) selected = wanted - distance;
+      else if (marker.test(lines[wanted + distance] ?? "")) selected = wanted + distance;
+    }
+    if (selected < 0) return false;
+    if (wanted === selected) {
+      await terminal.type(ENTER);
+      return true;
+    }
+    await terminal.type(selected < wanted ? `${ESC}[B` : `${ESC}[A`);
+  }
+  return false;
+}
+
+async function answerQuestions(terminal, result, ms) {
+  // The trust question first, answered yes for the synthetic folder; then ready for a task.
+  const deadline = now() + ms;
+  result.trustAttempts = 0;
+  while (now() < deadline) {
+    const screen = await terminal.text();
+    if (recipe.trust && recipe.trust.screen.test(screen)) {
+      if (result.trustAttempts === 0) await terminal.shot("trust");
+      if (result.trustAttempts >= 3) return false;
+      result.trustAttempts += 1;
+      await terminal.quiet(1500, 5000);
+      result.trustAnswered = await choose(terminal, recipe.trust.choice);
+      await sleep(3000);
+      continue;
+    }
+    if (recipe.ready.test(screen) && (await terminal.quiet(2000, 4000)) && recipe.ready.test(await terminal.text())) return true;
+    await sleep(500);
+  }
+  return false;
+}
+
+// The run's credential and ids, written by a command the user runs in the agent (`!`, which every
+// agent with an adapter here runs without its model) into a file outside the repository, so that
+// the test can check afterwards that Agent Bridge refuses the credential once the run is over.
+async function probe(terminal, file) {
+  const script = "require('fs').writeFileSync(process.argv[1],JSON.stringify({token:process.env.AGENT_BRIDGE_ADAPTER_TOKEN||null,session:process.env.AGENT_BRIDGE_SESSION_ID||null,execution:process.env.AGENT_BRIDGE_EXECUTION_ID||null}))";
+  await terminal.type("!");
+  await sleep(800);
+  await terminal.submit(`node -e "${script}" "${file.replaceAll("\\", "/")}"`);
+  const deadline = now() + 30_000;
+  while (now() < deadline && !existsSync(file)) await sleep(500);
+  await sleep(1500);
+  if (!existsSync(file)) return null;
+  // Leaves the agent's shell mode, where one is, without sending anything.
+  await terminal.type(ESC);
+  return JSON.parse(readFileSync(file, "utf8"));
+}
+
+// What Agent Bridge answers an adapter that reports with a given credential.
+async function reportWith(credential) {
+  if (!credential?.token) return null;
+  const { port } = daemonInfo();
+  const response = await fetch(`http://127.0.0.1:${port}/api/integrations/v1/agent-events`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${credential.token}`, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      protocol_version: "1.0",
+      event_id: crypto.randomUUID(),
+      source: recipe.adapter,
+      session_id: credential.session,
+      execution_id: credential.execution,
+      event_type: "agent_connected",
+      occurred_at: Date.now(),
+      payload: { detail: "resume" },
+    }),
+  });
+  const body = await response.json().catch(() => ({}));
+  return { status: response.status, code: body.code ?? body.error?.code ?? null };
+}
+
+async function main() {
+  const result = { agent: options.agent, startedAt: new Date().toISOString(), steps: {} };
+  const marker = `fq-${options.agent}-${randomBytes(6).toString("hex")}`;
+  result.nativeBefore = nativeHashes();
+
+  // Codex's conflict check reads the configuration of the Agent Bridge process; the test's Agent
+  // Bridge reads an empty one, and the session gets the real one (agent-integrations.md, Codex).
+  const daemonEnv = {};
+  if (options.agent === "codex") {
+    daemonEnv.CODEX_HOME = join(work, "codex-home-for-the-conflict-check");
+    mkdirSync(daemonEnv.CODEX_HOME);
+  }
+  const port = await freePort();
+  const started = cli(["start", "--port", String(port)], daemonEnv);
+  if (started.code !== 0) throw new Error(`agent-bridge start: ${started.stderr}`);
+  result.agentBridge = (await api("GET", "/api/v1/status")).version;
+
+  const repo = syntheticRepository();
+  const project = await api("POST", "/api/v1/projects", { path: repo });
+  let operation = await api("POST", `/api/v1/projects/${project.id}/worktrees`, { mode: "new_branch", branch: `qualification/${options.agent}` });
+  while (operation.state === "running") {
+    await sleep(200);
+    operation = await api("GET", `/api/v1/git/operations/${operation.id}`);
+  }
+  if (operation.state !== "succeeded") throw new Error(`worktree: ${operation.error}`);
+  const worktree = await api("GET", `/api/v1/worktrees/${operation.worktree_id}`);
+
+  const preset = await api("GET", `/api/v1/agents/${options.agent}`);
+  // The session runs with the user's own Codex configuration (the variable the test's Agent Bridge
+  // has is removed), and is told for this run only that the synthetic folders are trusted, so that
+  // Codex neither asks nor writes the answer into config.toml.
+  const profileEnv = options.agent === "codex" ? { CODEX_HOME: null } : {};
+  const profileArgs = [...(recipe.args ?? []), ...(options.extra ? JSON.parse(options.extra) : [])];
+  if (options.agent === "codex") {
+    // Codex decides trust for a working tree by its repository's main folder. A `-c` key is split
+    // at every dot, so that folder's path must have none.
+    const key = process.platform === "win32" ? repo.replaceAll("/", "\\").toLowerCase() : repo;
+    if (key.includes(".")) throw new Error(`the synthetic repository's path has a dot: ${key}`);
+    profileArgs.push("-c", `projects.${key}.trust_level="trusted"`);
+  }
+  if (recipe.adapter) {
+    const enabled = cli(["integrations", "enable", recipe.adapter, "--yes", "--json"], daemonEnv);
+    result.steps.adapterEnabled = { code: enabled.code };
+    if (enabled.code !== 0) result.steps.adapterEnabled.message = enabled.stderr.trim().split("\n").at(-1);
+  }
+  await api("PUT", `/api/v1/agents/${options.agent}`, {
+    name: preset.name,
+    command: preset.command,
+    args: profileArgs,
+    env: profileEnv,
+    adapter: recipe.adapter,
+  });
+  const profile = await api("GET", `/api/v1/agents/${options.agent}`);
+  result.profile = { command: profile.command, args: profile.args.map((arg) => (arg.toLowerCase().includes(work.toLowerCase().replaceAll("/", "\\")) || arg.includes(work) ? "projects.<synthetic folder>.trust_level=\"trusted\"" : arg)), adapter: profile.adapter, availability: profile.availability.status };
+  result.agentVersion = spawnSync(profile.availability.path, ["--version"], { encoding: "utf8", timeout: 30_000 }).stdout?.trim().split(/\r?\n/)[0] ?? null;
+
+  const token = await browserToken();
+  const launched = now();
+  const session = await api("POST", "/api/v1/sessions", { project_id: project.id, worktree_id: worktree.id, profile_id: profile.id, cols: 120, rows: 32 });
+  result.steps.started = { status: session.status, inWorktree: session.worktree_id === worktree.id };
+  let terminal = view(session.id, token, "first");
+  await terminal.attached;
+
+  // 1. Ready for a task, after the agent's own questions.
+  result.steps.ready = { reached: await answerQuestions(terminal, result.steps, 120_000), ms: elapsed(launched) };
+  await terminal.shot("ready");
+  if (options.until === "ready") {
+    terminal.close();
+    await api("POST", `/api/v1/sessions/${session.id}/stop`);
+    await sleep(3000);
+    result.nativeAfter = nativeHashes();
+    result.nativeUnchanged = JSON.stringify(result.nativeBefore) === JSON.stringify(result.nativeAfter);
+    return result;
+  }
+  if (recipe.adapter) {
+    const connected = await waitForEvent(session.id, ["agent_connected"], 30_000);
+    result.steps.connected = connected ? { kind: connected.kind, execution: connected.execution_id === null ? null : "run 1" } : null;
+  }
+
+  let firstCredential = null;
+  if (recipe.adapter && recipe.probe) {
+    firstCredential = await probe(terminal, join(work, "probe-first-run.json"));
+    result.steps.probe = firstCredential
+      ? { tokenPresent: Boolean(firstCredential.token), session: firstCredential.session === session.id }
+      : { written: false };
+  }
+
+  // 2. The minimal task.
+  const taskStarted = now();
+  const before = await lastSequence(session.id);
+  await terminal.submit(options.task ?? `Create a file named qualification.txt in the current folder containing exactly ${marker} on one line. Do not create or change any other file.`);
+  const task = { approvals: 0 };
+  const deadline = now() + 240_000;
+  const target = join(worktree.path, "qualification.txt");
+  while (now() < deadline) {
+    const screen = await terminal.text();
+    if (recipe.approve.screen.test(screen) && task.approvals < 3) {
+      await terminal.shot("approval");
+      await terminal.quiet(1000, 4000);
+      task.approvals += 1;
+      task.approved = await choose(terminal, recipe.approve.choice);
+      await sleep(2000);
+      continue;
+    }
+    const ended = (await events(session.id, before)).some((event) => ["agent_turn_completed", "agent_state_changed", "agent_turn_failed"].includes(event.kind));
+    const produced = options.task ? now() - taskStarted > 8000 : existsSync(target);
+    if (produced && ended) {
+      task.endedBy = "an event";
+      break;
+    }
+    // The file is there and the agent waits for input again, with no event: the turn is over as far
+    // as the screen tells; whether an event should have come is recorded, not assumed.
+    if (produced && recipe.ready.test(screen) && (await terminal.quiet(5000, 6000)) && recipe.ready.test(await terminal.text())) {
+      task.endedBy = "the screen";
+      break;
+    }
+    await sleep(1000);
+  }
+  await terminal.quiet(5000, 60_000);
+  await terminal.shot("after-task");
+  task.ms = elapsed(taskStarted);
+  task.fileWritten = existsSync(target);
+  task.fileExact = task.fileWritten && readFileSync(target, "utf8").trim() === marker;
+  task.otherChanges = git(worktree.path, "status", "--porcelain").split("\n").filter((line) => line && !line.endsWith("qualification.txt")).length;
+  task.mainCheckoutUnchanged = git(repo, "status", "--porcelain").trim() === "";
+  task.events = kinds(await events(session.id, before));
+  task.state = await supervisionRow(session.id);
+  result.steps.task = task;
+  if (options.until === "task") {
+    await sleep(15_000);
+    task.eventsAfterWait = kinds(await events(session.id, before));
+    terminal.close();
+    await api("POST", `/api/v1/sessions/${session.id}/stop`);
+    await sleep(3000);
+    result.nativeAfter = nativeHashes();
+    result.nativeUnchanged = JSON.stringify(result.nativeBefore) === JSON.stringify(result.nativeAfter);
+    result.socketCloses = closes;
+    return result;
+  }
+
+  // 3. An interrupted task: the end of a turn must not be reported as a success. A question still
+  // open is cancelled first, so that nothing typed lands in it.
+  if (recipe.approve.screen.test(await terminal.text())) {
+    result.steps.task.questionLeftOpen = true;
+    await terminal.type(ESC);
+    await sleep(3000);
+  }
+  if (!(await answerQuestions(terminal, {}, 30_000))) result.steps.task.notReadyAfterTask = true;
+  const interruptBefore = await lastSequence(session.id);
+  await terminal.submit("Count from 1 to 300, one number per line, slowly, explaining each number in a sentence.");
+  await sleep(6000);
+  for (const key of recipe.interrupt) await terminal.type(key);
+  // Long enough for an agent's own "waiting for input" notice after an interruption, if it sends one.
+  await sleep(70_000);
+  await terminal.shot("after-interrupt");
+  result.steps.interrupted = { events: kinds(await events(session.id, interruptBefore)), state: await supervisionRow(session.id) };
+
+  // 4. The terminal closed and opened again, as a browser is.
+  const shown = await terminal.text();
+  terminal.close();
+  await sleep(3000);
+  const running = (await api("GET", `/api/v1/sessions/${session.id}`)).status;
+  terminal = view(session.id, token, "reopened");
+  await terminal.attached;
+  await sleep(1500);
+  const back = await terminal.text();
+  const hash = (text) => createHash("sha256").update(text.replace(/\s+$/gm, "")).digest("hex");
+  result.steps.reopened = { runningWithoutView: running === "running", sameScreen: hash(back) === hash(shown) };
+
+  // 5. The end of the run, then a second one.
+  const firstRunEnd = await lastSequence(session.id);
+  // An agent may put an interrupted prompt back in its input line: clear it first.
+  await terminal.type(CLEAR_LINE);
+  await terminal.type(CLEAR_LINE);
+  await terminal.submit(recipe.exit);
+  const exited = await waitUntilExited(session.id, 60_000);
+  result.steps.exited = exited
+    ? { status: exited.status, exitCode: exited.exit_code ?? null, events: kinds(await events(session.id, firstRunEnd)) }
+    : { status: "did not exit within a minute; stopped by Agent Bridge" };
+  if (!exited) await api("POST", `/api/v1/sessions/${session.id}/stop`);
+  const status = await api("GET", "/api/v1/status");
+  result.steps.credentialsAfterFirstRun = status.integrations?.adapter_credentials?.active ?? null;
+  result.steps.firstCredentialAfterItsRun = await reportWith(firstCredential);
+  terminal.close();
+
+  await api("POST", `/api/v1/sessions/${session.id}/restart`);
+  terminal = view(session.id, token, "second");
+  await terminal.attached;
+  const secondBefore = firstRunEnd;
+  result.steps.second = { ready: await answerQuestions(terminal, {}, 120_000) };
+  await sleep(5000);
+  let secondCredential = null;
+  if (recipe.adapter && recipe.probe) {
+    secondCredential = await probe(terminal, join(work, "probe-second-run.json"));
+    result.steps.second.newCredential = secondCredential ? Boolean(secondCredential.token) && secondCredential.token !== firstCredential?.token && secondCredential.execution !== firstCredential?.execution : null;
+    result.steps.second.firstCredentialWhileSecondRuns = await reportWith(firstCredential);
+  }
+  result.steps.second.events = kinds(await events(session.id, secondBefore));
+  result.steps.second.credentialsWhileRunning = (await api("GET", "/api/v1/status")).integrations?.adapter_credentials?.active ?? null;
+  const runs = await api("GET", `/api/v1/supervision/sessions/${session.id}/executions`);
+  result.steps.second.runs = runs.map((run) => ({ number: run.number, state: run.state, stopReason: run.stop_reason, exitCode: run.exit_code }));
+
+  // 6. The adapter turned off while the agent runs.
+  if (recipe.adapter) {
+    const disabled = cli(["integrations", "disable", recipe.adapter, "--json"], daemonEnv);
+    await sleep(2000);
+    result.steps.adapterDisabled = {
+      code: disabled.code,
+      state: await supervisionRow(session.id),
+      credentialsAfter: (await api("GET", "/api/v1/status")).integrations?.adapter_credentials?.active ?? null,
+      secondCredentialAfterDisable: await reportWith(secondCredential),
+      filesLeft: existsSync(join(data, "adapters", recipe.adapter)) ? readdirSync(join(data, "adapters", recipe.adapter)).filter((name) => name !== "node_modules") : [],
+    };
+  }
+  await terminal.type(CLEAR_LINE);
+  await terminal.submit(recipe.exit);
+  const secondExit = await waitUntilExited(session.id, 60_000);
+  if (!secondExit) await api("POST", `/api/v1/sessions/${session.id}/stop`);
+  result.steps.second.exit = secondExit ? { status: secondExit.status } : { status: "stopped by Agent Bridge" };
+  terminal.close();
+
+  result.nativeAfter = nativeHashes();
+  result.nativeUnchanged = JSON.stringify(result.nativeBefore) === JSON.stringify(result.nativeAfter);
+  await sleep(500);
+  result.socketCloses = closes;
+  return result;
+}
+
+let report;
+try {
+  report = await main();
+} catch (error) {
+  report = { agent: options.agent, error: String(error?.message ?? error) };
+} finally {
+  cli(["stop", "--yes"]);
+}
+const text = `${JSON.stringify(report, null, 2)}\n`;
+if (options.out) writeFileSync(options.out, text);
+console.log(text);
