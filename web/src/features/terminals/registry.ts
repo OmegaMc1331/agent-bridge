@@ -9,7 +9,7 @@ import { type ConnectionDiagnostics, type ConnectionState, TerminalConnection } 
 import { proposeSize } from "./fit";
 import { drawWithoutWebgl } from "./renderer";
 import { SEARCH_HIGHLIGHT_LIMIT, type SearchFlags } from "./search";
-import { terminalSink } from "./sink";
+import { setScrollback, terminalSink } from "./sink";
 import { TERMINAL_FONT, themeFor } from "./theme";
 
 export const MAX_HIDDEN_TERMINALS = 6;
@@ -290,7 +290,8 @@ export class TerminalHandle {
     const options = terminalOptions(terminal);
     for (const [key, value] of Object.entries(options)) {
       const name = key as keyof ITerminalOptions;
-      if (JSON.stringify(term.options[name]) !== JSON.stringify(value)) {
+      if (name === "scrollback") setScrollback(term, value as number);
+      else if (JSON.stringify(term.options[name]) !== JSON.stringify(value)) {
         Object.assign(term.options, { [name]: value });
       }
     }
