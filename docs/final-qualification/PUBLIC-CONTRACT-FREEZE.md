@@ -43,7 +43,16 @@ What the audit's wording reflected is that no third-party adapter exists yet. Se
 
 ## SDK compatibility
 
-Measured with `scripts/sdk-matrix.mjs`: each SDK package as published, against each published Agent Bridge binary. Pending: Runtime qualification 49044319186.
+Measured with `scripts/sdk-matrix.mjs`: each SDK package as published (checked against its release's `SHA256SUMS`), against each published Agent Bridge binary, in Runtime qualification [49044319186](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49044319186) (`release=v1.0.0-rc.2`). "Scoped" builds the Rust and the TypeScript consumers of `examples/sdk-consumers` against the packages and runs both with a token limited by scope (version, sessions, events, the stream, a refused scope); "one project" reads events with the TypeScript SDK and a token limited to one project.
+
+| SDK \ daemon | v0.5.1 | v1.0.0-rc.1 | v1.0.0-rc.2 |
+|---|---|---|---|
+| v0.5.0 | scoped pass; one project `400 api_version_required` (expected: it speaks 1.0) | same | same |
+| v0.5.1 | scoped pass; one project pass | same | same |
+| v1.0.0-rc.1 | scoped pass; one project pass | same | same |
+| v1.0.0-rc.2 | scoped pass; one project pass | same | same |
+
+The same twelve results on Ubuntu (job 150876832527) and Windows (job 150876832514). The macOS job had not run when this was written.
 
 ## OpenAPI against real answers
 

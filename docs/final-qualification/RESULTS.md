@@ -72,7 +72,31 @@ Real agent, OpenCode 1.19.4 (Windows, Scoop), the maintainer's own configuration
 
 ## FQ-Q04 Antigravity CLI, authenticated
 
-Pending.
+Real agent, Antigravity CLI 1.5.30 (Windows), started by Agent Bridge's built-in profile (`agy`, no option) from the maintainer's own profile (`~/.gemini/antigravity-cli`) and Google sign-in; the published v1.0.0-rc.2 Windows binary; Windows 11 Home 10.0.26300; `scripts/agent-turns.mjs`. The maintainer's own Antigravity sessions kept running throughout and were not touched. Screens were kept on the qualification machine only (the account shown on them is not reproduced here). No headless mode, no option that skips permissions, no change of mode: the CLI's default mode is "Auto" ("edits & safe commands auto-approved"), as it says at its start.
+
+| Step (brief) | Result | Evidence |
+|---|---|---|
+| 1. Synthetic repository | Created by the harness, with a working tree `qualification/antigravity` created by Agent Bridge | Run 1 |
+| 2. CLI version | `agy --version`: 1.5.30 | Run 1 |
+| 3. Launched from the native profile | Profile `antigravity`: command `agy`, no argument, no adapter | Runs 1, 2 |
+| 4. Interface (TUI) | Drawn in Agent Bridge's terminal: sign-in line, model, folder, prompt, shortcuts | Run 1 |
+| 5. Working folder | The working tree, shown by the CLI and where the file was written | Run 1 |
+| 6. Workspace trust | The CLI asked; "Yes, I trust this folder" (selected first) was confirmed after the harness checked the selection | Runs 1, 2 |
+| 7. Google sign-in | Already signed in from the native profile; ready 7.4 s after the start, nothing asked | Runs 1, 2 |
+| 8. Minimal interaction | "create `qualification.txt` containing a random marker" | Run 1 |
+| 9. Real result | The file with exactly the marker; nothing else changed in the working tree; main checkout unchanged; the CLI answered after 27 s | Run 1 |
+| 10. Keys and resize | Text typed then erased with Backspace; resized to 90×26 (widest line 90 columns, prompt shown) and back to 120×32 (prompt shown); an answer interrupted with Esc ("Interrupted · What should Antigravity CLI do instead?") | Run 1 |
+| 11. Browser closed and opened again | The CLI kept running without a viewer | Run 1 |
+| 12. Interface restored | The screen rebuilt from the daemon was the same | Run 1 |
+| 13. Processor and memory | Measured by Agent Bridge: one process, 266 MiB, 3.9 % of the processor shortly after the answer; 262 to 264 MiB and 0.8 to 2.3 % later | Run 1 |
+| 14. Second instance in another working tree | `qualification/antigravity-2`, trust asked and answered, ready; both running; the second at 236 MiB, 1.5 % | Run 1 |
+| 15. Independent processes | `/exit` in the second: exit code 0; the first still running, taking keys, its memory unchanged | Run 1 |
+| 16. Clean end | `/exit`: exit code 0, `session_exited`; restarted: run 2 ready, then `/exit` again | Run 1 |
+| 17. Native configuration | `settings.json` differs only in `trustedWorkspaces`, where the CLI added the synthetic working trees (two in run 1, one in a dry run before it), as the trust answer asks it to; every other setting the same | Runs 1, 2 |
+
+State: unknown throughout, no agent event recorded, as documented for a profile without an adapter. Every terminal socket closed normally (1000 or 1005).
+
+**Status:** every step of the brief observed with a real, signed-in CLI. Antigravity has no adapter; no claim about its turns is made.
 
 ## Claude Code regression (FQ-AC14)
 

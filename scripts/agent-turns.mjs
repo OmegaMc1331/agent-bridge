@@ -119,6 +119,9 @@ const AGENTS = {
   },
   antigravity: {
     adapter: null,
+    // No adapter: its terminal interface is what is qualified (keys, resize, resources, a second
+    // instance in another working tree).
+    interfaceChecks: true,
     trust: { screen: /trust this folder|Do you trust/i, choice: /Yes, I trust this folder/ },
     ready: /type your|Ask anything|\? for shortcuts|shortcuts/i,
     approve: { screen: /Allow|Approve|Accept|Do you want to/i, choice: /Allow once|\b1\. Yes(?!,)|Accept once/ },
@@ -315,6 +318,11 @@ function view(sessionId, token, label) {
       await sleep(600);
       socket.send(new TextEncoder().encode(ENTER));
     },
+    // Resizes the session's terminal, as a browser window does; the daemon answers with the new size.
+    resize(cols, rows) {
+      socket.send(JSON.stringify({ type: "resize", cols, rows }));
+    },
+    size: () => ({ cols: terminal.cols, rows: terminal.rows }),
     close() {
       clearInterval(heartbeat);
       socket.close();
@@ -357,6 +365,23 @@ async function waitUntilExited(sessionId, ms) {
   }
   return null;
 }
+
+// What Agent Bridge measures of a session's processes; its sampler starts when they are asked for.
+async function metricsOf(sessionId) {
+  const deadline = now() + 20_000;
+  let history = null;
+  while (now() < deadline) {
+    history = await api("GET", `/api/v1/supervision/sessions/${sessionId}/metrics`);
+    if (history.latest && history.latest.memory_bytes != null) break;
+    await sleep(1000);
+  }
+  const latest = history?.latest;
+  return latest
+    ? { cpuPercent: latest.cpu_percent, memoryMiB: latest.memory_bytes == null ? null : Math.round(latest.memory_bytes / 1048576), processes: latest.processes, reading: latest.reading, points: history.points.length }
+    : { none: history?.reason ?? "no sample" };
+}
+
+const BACKSPACE = "\x7f";
 
 // Moves the selection of a menu onto the line matching `choice`, checks it is there, then presses
 // Enter. Presses nothing when it cannot tell which line is selected.
@@ -487,13 +512,16 @@ async function main() {
 
   const repo = syntheticRepository();
   const project = await api("POST", "/api/v1/projects", { path: repo });
-  let operation = await api("POST", `/api/v1/projects/${project.id}/worktrees`, { mode: "new_branch", branch: `qualification/${options.agent}` });
-  while (operation.state === "running") {
-    await sleep(200);
-    operation = await api("GET", `/api/v1/git/operations/${operation.id}`);
-  }
-  if (operation.state !== "succeeded") throw new Error(`worktree: ${operation.error}`);
-  const worktree = await api("GET", `/api/v1/worktrees/${operation.worktree_id}`);
+  const newWorktree = async (branch) => {
+    let operation = await api("POST", `/api/v1/projects/${project.id}/worktrees`, { mode: "new_branch", branch });
+    while (operation.state === "running") {
+      await sleep(200);
+      operation = await api("GET", `/api/v1/git/operations/${operation.id}`);
+    }
+    if (operation.state !== "succeeded") throw new Error(`worktree: ${operation.error}`);
+    return api("GET", `/api/v1/worktrees/${operation.worktree_id}`);
+  };
+  const worktree = await newWorktree(`qualification/${options.agent}`);
 
   const preset = await api("GET", `/api/v1/agents/${options.agent}`);
   // The session runs with the user's own Codex configuration (its default folder, given explicitly
@@ -671,6 +699,59 @@ async function main() {
   const back = await terminal.text();
   const hash = (text) => createHash("sha256").update(text.replace(/\s+$/gm, "")).digest("hex");
   result.steps.reopened = { runningWithoutView: running === "running", sameScreen: hash(back) === hash(shown) };
+
+  // 4b. The terminal interface of an agent without an adapter: keys, a resize, the resources Agent
+  // Bridge measures, a second instance in another working tree, and the two being independent.
+  if (recipe.interfaceChecks) {
+    const checks = {};
+    await terminal.type("qkeys");
+    await sleep(1500);
+    const typed = (await terminal.text()).includes("qkeys");
+    for (let index = 0; index < 5; index++) await terminal.type(BACKSPACE);
+    await sleep(1500);
+    checks.keys = { typedShown: typed, erasedWithBackspace: !(await terminal.text()).includes("qkeys") };
+    terminal.resize(90, 26);
+    await sleep(4000);
+    const narrow = await terminal.text();
+    checks.resize = {
+      to: terminal.size(),
+      widestLine: Math.max(...narrow.split("\n").map((line) => line.replace(/\s+$/, "").length)),
+      readyAtThatSize: recipe.ready.test(narrow),
+    };
+    terminal.resize(120, 32);
+    await sleep(4000);
+    checks.resize.back = terminal.size();
+    checks.resize.readyBack = recipe.ready.test(await terminal.text());
+    checks.metrics = await metricsOf(session.id);
+    await terminal.shot("after-resize");
+
+    const otherTree = await newWorktree(`qualification/${options.agent}-2`);
+    const other = await api("POST", "/api/v1/sessions", { project_id: project.id, worktree_id: otherTree.id, profile_id: profile.id, cols: 120, rows: 32 });
+    const otherView = view(other.id, token, "other");
+    await otherView.attached;
+    const otherQuestions = {};
+    checks.second = { inOtherWorktree: other.worktree_id === otherTree.id, ready: await answerQuestions(otherView, otherQuestions, 120_000) };
+    checks.second.trustAttempts = otherQuestions.trustAttempts;
+    checks.second.bothRunning =
+      (await api("GET", `/api/v1/sessions/${session.id}`)).status === "running" && (await api("GET", `/api/v1/sessions/${other.id}`)).status === "running";
+    checks.second.metrics = await metricsOf(other.id);
+    checks.second.firstMetricsMeanwhile = await metricsOf(session.id);
+    await otherView.shot("ready");
+    await otherView.submit(recipe.exit);
+    const otherEnded = await waitUntilExited(other.id, 60_000);
+    if (!otherEnded) await api("POST", `/api/v1/sessions/${other.id}/stop`);
+    otherView.close();
+    checks.independence = {
+      secondEnded: otherEnded ? { status: otherEnded.status, exitCode: otherEnded.exit_code ?? null } : "stopped by Agent Bridge",
+      firstStillRunning: (await api("GET", `/api/v1/sessions/${session.id}`)).status === "running",
+    };
+    await terminal.type("qalive");
+    await sleep(1500);
+    checks.independence.firstTakesKeys = (await terminal.text()).includes("qalive");
+    for (let index = 0; index < 6; index++) await terminal.type(BACKSPACE);
+    checks.independence.firstMetricsAfter = await metricsOf(session.id);
+    result.steps.interface = checks;
+  }
 
   // 5. The end of the run, then a second one.
   const firstRunEnd = await lastSequence(session.id);

@@ -195,9 +195,20 @@ What was run for 1.0.0-rc.2 ([qualification](v1.0.0-rc.2-qualification.md)), at 
 | Agent authenticated | Not checked: by decision no key that confirms anything was typed, so the CLI stayed at its workspace trust question |
 | Real interaction qualified | No: no prompt was sent |
 
+**Final qualification of v1.0.0-rc.2** (2026-12-13, published Windows binary, Antigravity CLI 1.5.30 started by the built-in profile with no option, from the user's own profile and Google sign-in; `scripts/agent-turns.mjs`; [results](final-qualification/RESULTS.md#fq-q04-antigravity-cli-authenticated)):
+
+| Level | Status |
+|---|---|
+| Agent authenticated | Yes: signed in with Google, ready for a prompt 7.4 seconds after the start; the workspace trust question answered "Yes, I trust this folder" for the synthetic working trees only |
+| Real interaction qualified | Yes: "create `qualification.txt` containing a given marker" wrote exactly that file and nothing else, in the CLI's own default mode ("Auto": edits and safe commands approved by the CLI), which was not changed; an answer interrupted with Esc ("Interrupted") |
+| Terminal | Keys typed and erased with Backspace; resized to 90×26 and back to 120×32, redrawn at each size; closed and opened again with the same screen |
+| Supervision | Processor and memory measured (one process, about 265 MiB, 1 to 4 % of the processor while idle); state unknown throughout, no agent event recorded |
+| Two instances | A second CLI in another working tree of the same repository, both running; the second ended with `/exit` (code 0) while the first kept running and taking keys |
+| Native configuration | `settings.json` changed only by the CLI's own record of the trusted folders (`trustedWorkspaces`, the synthetic working trees added); nothing else |
+
 An adapter would need the CLI's hooks or its ACP server; neither is used.
 
-**Status.** No adapter; the profile is supported as any terminal program is.
+**Status.** No adapter; the profile is supported as any terminal program is, and was used with a real, signed-in CLI.
 
 ## Other agents
 

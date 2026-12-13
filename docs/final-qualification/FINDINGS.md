@@ -21,7 +21,7 @@ Every defect, limitation and surprise met during the final qualification, with i
 - **What:** all twelve combinations failed their first check, the SDK v0.5.1 against the daemon v0.5.1 included, which passed in run [48965304520](https://github.com/OmegaMc1331/agent-bridge/actions/runs/48965304520). The second check (a token limited to a project) passed everywhere.
 - **Cause:** `examples/sdk-consumers/check.mjs` type-checks the TypeScript consumer with the compiler in `sdk/typescript/node_modules`. Only the step that packages a candidate's SDKs installed it, and that step is skipped when a published release is tested (`release` input, added for this qualification).
 - **Fix:** the job installs the compiler in a step of its own (`2b1b509`). No product file changed.
-- **Re-run:** [49044319186](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49044319186).
+- **Re-run:** [49044319186](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49044319186): all twelve combinations as expected on Ubuntu and Windows ([PUBLIC-CONTRACT-FREEZE.md](PUBLIC-CONTRACT-FREEZE.md#sdk-compatibility)).
 
 ## FQ-F02: the interface check could not tell two projects apart
 
