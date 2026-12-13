@@ -242,3 +242,14 @@ The candidate's published binary against the published v0.5.1, five interleaved 
 No change is both flagged and stable: every flagged change is on a measure whose runs varied by more than the threshold on these shared runners. Memory is within ±2 % everywhere (idle 16.4–16.5 MiB on Linux and Windows). A comparison with v1.0.0-rc.1 as the baseline is in run [49054126587](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49054126587).
 
 **The flagged changes were looked at.** Each is on a measure where the same comparison already showed a difference of that size for v1.0.0-rc.1, investigated pair by pair in its [qualification](../v1.0.0-rc.1-qualification.md#differences-over-10): keystroke to echo p99 on Linux x64 (+18.9 % for rc.1, +15 % here: the second-slowest of 200 keystrokes, p50 and p95 unchanged), stop with sessions on macOS Intel (+25.9 % for rc.1; two figures per build, the pairs overlapping), and figures of the ARM64 and Intel runners whose pairs spread wider than the difference. rc.2 adds to rc.1 a built-in profile, its addition to existing installations and a hint where to get a missing agent; none of it runs in these measures. Nothing here is claimed as a regression or as an improvement.
+
+**Against v1.0.0-rc.1** (run [49054126587](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49054126587), `baseline=v1.0.0-rc.1`; each "before" file reports `1.0.0-rc.1`, each "after" `1.0.0-rc.2`; the same five interleaved pairs and three loads). Between the two, the product code differs only by the version numbers, the Antigravity profile and its addition at start-up, and the message of a session whose program is missing; `Cargo.lock` changes only the workspace's own versions.
+
+| System | Terminal and daemon measures | Flagged | Integration API and adapter (81 figures, 5 pairs) |
+|---|---|---|---|
+| Linux x64 | 63 | 0 | Two medians worse by more than 10 %: the information read p50 0.48 → 0.54 ms and the load's slowest request 14.0 → 15.7 ms, the pairs overlapping for the first |
+| Linux ARM64 | 63 | 0 | Eleven worse by more than 10 %, all under 4.5 ms: revocation of a subscription p95 2.87 → 3.53 ms (pairs 2.63–3.92 against 3.11–4.00), the adapter's answers p50 0.78 → 0.87 ms; the answer to a duplicate event p99 1.09 → 1.62 ms with the pairs apart (0.94–1.24 against 1.27–1.76) |
+| Windows x64 | Running | | Two worse by more than 10 %, both maximums or p99 of a few ms with the pairs overlapping; three better by the same kind of margin |
+| macOS Apple silicon, macOS Intel | Queued | | Queued |
+
+The ARM64 figure whose pairs do not overlap, half a millisecond at the 99th percentile of the adapter's answer to a duplicate event, is on code that is the same in both builds; it is recorded, not explained, and not claimed as a regression.
