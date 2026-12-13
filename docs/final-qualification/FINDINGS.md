@@ -16,6 +16,7 @@ Every defect, limitation and surprise met during the final qualification, with i
 | FQ-F10 | Low | documentation | An OpenCode answer interrupted with Esc is shown as "Turn failed" | To document |
 | FQ-F11 | Low | harness | The N-07 repetitions ran as one Playwright run with `--repeat-each`, which the reconstruction scenarios do not support | Fixed in the harness |
 | FQ-F12 | Low | harness | The renderer test read terminal text from the page when WebGL drew it into a canvas | Fixed in the test |
+| FQ-F13 | Medium | web interface (accessibility) | A terminal's tab shows no focus indicator when reached with the keyboard; four other controls use the same classes | Open; product frozen |
 
 ## FQ-F01: the SDK matrix failed every combination on a published release
 
@@ -95,3 +96,11 @@ Every defect, limitation and surprise met during the final qualification, with i
 - **What:** "many terminals at once" looked for the typed line in the page's text. Chromium on that runner gave the page a working WebGL 2 context, so the terminals were drawn with WebGL, into a canvas, and the page held no text: the line had reached the program (the daemon's screen had it), the test could not see it. The first test, where the context is lost and the DOM draws, passed with 20 losses.
 - **Fix:** with WebGL, the test checks that the canvas is drawn at the terminal's size and that the line reached the program; with the DOM, the page's text as before (`491a20e`). No product file changed.
 - **Re-run:** [49049656470](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49049656470).
+
+## FQ-F13: no visible focus on a terminal's tab
+
+- **Where:** `web/e2e/keyboard.spec.ts` (FQ-Q08), Chromium and Firefox on Windows 11, published rc.2 binary.
+- **What:** walking the interface with Tab from its first control reached 24 controls; every one but the tab of the open terminal showed that it had the focus (an outline or a ring). The tab is focused (`:focus-visible` applies: its outline is 2 px wide) but its outline style is `none`. Its classes are `outline-none focus-visible:outline-2 …`: in Tailwind CSS 4 (the version used), `outline-none` sets the outline style to `none` through the variable `focus-visible:outline-2` reads, so the focus outline never appears.
+- **Same classes elsewhere** (not measured, the walk does not reach them): the rows of the supervision table (`SupervisionView.tsx`), the entries of the folder browser (`DirectoryBrowser.tsx`) and two lists of the Git panel (`git/Views.tsx`).
+- **Effect:** a person using the keyboard cannot see which tab, row or entry has the focus there (WCAG 2.4.7, Focus Visible). Everything still works with the keyboard; the dialogs, the sidebar and the buttons show their focus.
+- **Not fixed:** the product is frozen in this phase. The change is `outline-hidden` instead of `outline-none` on those five elements, with the walk-through as its test.

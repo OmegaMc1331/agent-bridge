@@ -151,7 +151,17 @@ Pending.
 
 ## FQ-Q08 Accessibility
 
-Pending.
+**Keyboard.** `web/e2e/keyboard.spec.ts`, added in this qualification (run with `AGENT_BRIDGE_E2E_KEYBOARD=1`), against the published rc.2 binary on Windows 11, in Chromium and Firefox:
+
+| Check | Chromium | Firefox |
+|---|---|---|
+| The new-session dialog opened with Enter from its button opens on its first field; 30 Tab and 30 Shift+Tab stay inside it; Escape closes it and gives the focus back to the button (the contract of [keyboard-shortcuts.md](../keyboard-shortcuts.md#dialogs)) | Pass | Pass |
+| A session started without the mouse: Tab to the agents, arrows to the test's program, Tab to "Start session", Enter; the terminal gets the focus; typed text reaches the program; Tab stays with the program; `Ctrl+Shift+P` opens the palette with its field focused; "Show supervision" and Enter show it; `Ctrl+Alt+O` goes back | Pass | Pass |
+| Every control reached with Tab from the first one (24) is on screen and shows that it has the focus | **Fail**: the terminal's tab shows nothing ([FQ-F13](FINDINGS.md#fq-f13-no-visible-focus-on-a-terminals-tab)) | **Fail**: the same |
+
+**Automated checks.** axe-core 4.14.1 runs in the end-to-end tests on the Git panel, the integration settings and their dialogs, the token settings, the supervision view, the notification centre, the activity view and the supervision settings, failing on any violation. Those tests passed in the "Terminal liveness and the suite in browsers" jobs of Runtime qualification 49043140755 (Chromium and Firefox on Linux x64 and ARM64, Chromium, Firefox and Edge on Windows); the macOS jobs had not run when this was written. axe finds what can be found automatically; it did not find FQ-F13, which only a keyboard walk shows.
+
+**Screen readers:** NOT TESTED. No screen reader (NVDA, JAWS, VoiceOver, Orca) was available in this phase, and none was simulated; the dialogs' titles, roles and labels are checked by axe and by the role-based locators of the tests, which is not the same thing.
 
 ## FQ-Q09 Public contract freeze
 

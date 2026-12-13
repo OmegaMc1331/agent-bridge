@@ -6,10 +6,12 @@ export default defineConfig({
   testDir: "e2e",
   // The liveness scenarios wait out the daemon's real thresholds for several minutes, and the renderer
   // scenarios lose WebGL contexts on purpose; the qualification workflows run them with
-  // AGENT_BRIDGE_E2E_LIVENESS=1 and AGENT_BRIDGE_E2E_RENDERER=1.
+  // AGENT_BRIDGE_E2E_LIVENESS=1 and AGENT_BRIDGE_E2E_RENDERER=1; the keyboard walk-through of the final
+  // qualification with AGENT_BRIDGE_E2E_KEYBOARD=1.
   testIgnore: [
     ...(process.env.AGENT_BRIDGE_E2E_LIVENESS ? [] : ["**/liveness.spec.ts"]),
     ...(process.env.AGENT_BRIDGE_E2E_RENDERER ? [] : ["**/renderer.spec.ts"]),
+    ...(process.env.AGENT_BRIDGE_E2E_KEYBOARD ? [] : ["**/keyboard.spec.ts"]),
   ],
   timeout: 90_000,
   expect: { timeout: 15_000 },
