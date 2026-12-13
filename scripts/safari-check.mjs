@@ -228,16 +228,18 @@ async function main() {
   const before = await api(token, "GET", `/api/v1/sessions/${first.id}`);
   const beforePage = await measure();
   const asked = await webdriver("POST", "/window/rect", { width: 1000, height: 700 });
-  sizes = { before: `${before.cols}x${before.rows}`, beforePage, asked };
+  const size = (session) => `${session.live?.cols}x${session.live?.rows}`;
+  sizes = { before: size(before), beforePage, asked };
   const after = await until("the new size at the program", async () => {
     const session = await api(token, "GET", `/api/v1/sessions/${first.id}`);
-    return session.cols !== before.cols || session.rows !== before.rows ? session : null;
+    // The size the program has is the live terminal's (`live.cols`, `live.rows`).
+    return size(session) !== size(before) ? session : null;
   }).catch(async (error) => {
     const session = await api(token, "GET", `/api/v1/sessions/${first.id}`);
-    sizes = { ...sizes, afterPage: await measure(), atTheEnd: `${session.cols}x${session.rows}` };
+    sizes = { ...sizes, afterPage: await measure(), atTheEnd: size(session) };
     throw error;
   });
-  step("resized", { before: `${before.cols}x${before.rows}`, after: `${after.cols}x${after.rows}`, beforePage, afterPage: await measure() });
+  step("resized", { before: size(before), after: size(after), beforePage, afterPage: await measure() });
   await webdriver("POST", "/window/rect", { width: 1400, height: 900 });
 
   // The page left and opened again, as when a tab is closed: the terminal is rebuilt by the daemon.

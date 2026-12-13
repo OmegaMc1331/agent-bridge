@@ -22,7 +22,7 @@ Every defect, limitation and surprise met during the final qualification, with i
 | FQ-F16 | High | web interface (WebKit) | N-07 reproduced: in WebKit on macOS Apple silicon, a tmux view moved to another group showed an earlier screen in 12 of 100 runs, the daemon's screen right | Open; product frozen |
 | FQ-F17 | Medium | product or harness, open | S-15 on macOS Intel: 3 Git processes counted at the one sample after the idle period | Run again with diagnostics |
 | FQ-F18 | Low | web interface (WebKit) | WebKit logs WebGL errors when the interface uses more WebGL contexts than WebKit keeps, and when it releases contexts WebKit already took back | Open; product frozen |
-| FQ-F19 | Low | harness | The Safari check read WebDriver element references under a mistyped key, so it never found the interface Safari showed | Fixed in the script |
+| FQ-F19 | Low | harness | The Safari check read WebDriver element references under a mistyped key, then read a session's size from fields the API does not have | Fixed in the script |
 
 ## FQ-F01: the SDK matrix failed every combination on a published release
 
@@ -151,5 +151,6 @@ Every defect, limitation and surprise met during the final qualification, with i
 
 - **Where:** "Browser engines" runs [49052763559](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49052763559), [49065330210](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49065330210) and [49066562793](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49066562793), `scripts/safari-check.mjs`.
 - **What:** Safari 27.2 opened the interface, signed in and showed it (screenshot and page text recorded by the diagnostics added for this), and safaridriver returned the elements looked for; the script read them under `element-6066-11e4-a52e-4f735466cecc` instead of the W3C key `element-6066-11e4-a52e-4f735466cecf`, so it found none and stopped after 20 seconds.
-- **Fixed** in the script; run again in [49104940963](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49104940963).
+- **Then:** with that fixed (run [49104940963](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49104940963)), Safari signed in, opened the terminal live, and the typed line reached the program and was shown, on both Macs; the check then waited for a new size at the program after the window was made smaller. The size measured in the page (run [49105254168](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49105254168)) shows the window going from 1400 × 900 to 1000 × 700 and the terminal from 1144 × 766 to 744 × 566 pixels, with the page in control; the script compared `cols` and `rows`, which a session's answer does not have (its size is `live.cols` and `live.rows`), so it saw no change.
+- **Fixed** in the script; run again.
 
