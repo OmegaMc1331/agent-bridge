@@ -25,6 +25,7 @@ interface Diagnosed {
     sessionId: string;
     parsed?: {
       why: string;
+      time: number;
       at: number | null;
       cols: number;
       rows: number;
@@ -38,7 +39,12 @@ interface Diagnosed {
   agentBridgeTerminalScreen?: (sessionId: string) => string[] | null;
   /** Where the keyboard focus went and where typed text landed, kept by the test for FQ-F20. */
   agentBridgeFocusTrail?: { at: number; what: string }[];
+  /** When each change of the preferences reached the page on the event stream (FQ-F16). */
+  agentBridgePreferenceEvents?: { at: number; scrollback: number | null }[];
 }
+
+/** When the test changed the preferences, by the page's clock (FQ-F16). */
+const preferenceChanges: { at: number; change: string }[] = [];
 
 interface Project {
   id: string;
@@ -267,7 +273,7 @@ async function whereTheViewWentWrong(name: Name): Promise<string> {
     : same(expected)
       ? "a new connection's snapshot shows what the live terminal shows"
       : "a new connection's snapshot matches neither";
-  const { counters, held, parsed } = await page.evaluate((id) => {
+  const { counters, held, parsed, preferenceEvents } = await page.evaluate((id) => {
     const diagnosed = window as unknown as Diagnosed;
     const all = diagnosed.agentBridgeTerminals?.();
     const terminal = all?.find((candidate) => candidate.sessionId === id) ?? null;
@@ -275,10 +281,11 @@ async function whereTheViewWentWrong(name: Name): Promise<string> {
     return {
       counters: JSON.stringify(terminal ? rest : null),
       held: diagnosed.agentBridgeTerminalScreen?.(id) ?? null,
+      preferenceEvents: diagnosed.agentBridgePreferenceEvents ?? [],
       // Each batch the view's terminal parsed and each resize, with where the output stood.
       parsed: (log ?? []).map(
         (entry) =>
-          `${entry.why}${entry.option ? ` ${entry.option}` : ""} at ${String(entry.at)}: ${String(entry.cols)}x${String(entry.rows)} ${entry.buffer} rows ${entry.region ?? "?"}${entry.wraps ? "" : " without autowrap"}, first row ${JSON.stringify(entry.first.slice(0, 64))}`,
+          `${String(entry.time)} ms, ${entry.why}${entry.option ? ` ${entry.option}` : ""} at ${String(entry.at)}: ${String(entry.cols)}x${String(entry.rows)} ${entry.buffer} rows ${entry.region ?? "?"}${entry.wraps ? "" : " without autowrap"}, first row ${JSON.stringify(entry.first.slice(0, 64))}`,
       ),
     };
   }, sessions[name]);
@@ -303,6 +310,8 @@ async function whereTheViewWentWrong(name: Name): Promise<string> {
     offsets,
     `resizes the terminal that never reconnected was told of: ${JSON.stringify(observers[name].resizes())}`,
     `the view's terminal: ${counters}`,
+    `the test changed the preferences at: ${preferenceChanges.map((change) => `${String(change.at)} ms ${change.change}`).join(", ") || "never"}`,
+    `the page's event stream brought preferences at: ${preferenceEvents.map((event) => `${String(event.at)} ms (scrollback ${String(event.scrollback)})`).join(", ") || "never"}`,
     "what the view's terminal parsed:",
     ...parsed.map((entry) => `  ${entry}`),
   ].join("\n");
@@ -358,6 +367,8 @@ async function search(name: Name, text: string, count: string) {
 
 async function setTerminal(preferences: Record<string, number>) {
   await api(token, "PATCH", "/api/v1/preferences", { terminal: preferences });
+  const at = await page?.evaluate(() => Math.round(performance.now())).catch(() => null);
+  if (typeof at === "number") preferenceChanges.push({ at, change: JSON.stringify(preferences) });
 }
 
 async function start(name: Name, profile: string, ready: (rows: string[]) => boolean) {
@@ -390,6 +401,24 @@ test.beforeAll(async ({ playwright, browserName }) => {
   // The fixtures are synthetic: the page may show what its terminals hold, to tell it from what they draw.
   await context.addInitScript(() => {
     (window as unknown as Diagnosed).agentBridgeReadScreens = true;
+  });
+  // FQ-F16: when each change of the preferences arrives on the page's event stream, to tell a late
+  // delivery from a late application.
+  await context.addInitScript(() => {
+    const events: { at: number; scrollback: number | null }[] = [];
+    (window as unknown as Diagnosed).agentBridgePreferenceEvents = events;
+    const Native = window.WebSocket;
+    window.WebSocket = class extends Native {
+      constructor(url: string | URL, protocols?: string | string[]) {
+        super(url, protocols);
+        if (!String(url).includes("/ws/v1/events")) return;
+        this.addEventListener("message", (message: MessageEvent) => {
+          if (typeof message.data !== "string" || !message.data.includes('"preferences_changed"')) return;
+          const found = /"scrollback_lines":(\d+)/.exec(message.data);
+          events.push({ at: Math.round(performance.now()), scrollback: found ? Number(found[1]) : null });
+        });
+      }
+    };
   });
   // FQ-F20: once, in WebKit, the text typed into the search field was gone 5 ms later. Each focus
   // change and each insertion is noted, with the element it reached, to say where it went if it recurs.

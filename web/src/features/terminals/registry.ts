@@ -65,6 +65,8 @@ export interface TerminalDiagnostics {
 
 export interface ParsedState {
   why: "parsed" | "resized" | "option";
+  /** The page's clock (`performance.now()`), in milliseconds. */
+  time: number;
   at: number | null;
   cols: number;
   rows: number;
@@ -374,6 +376,7 @@ export class TerminalHandle {
         const region = core?.buffer;
         parsed.push({
           why,
+          time: Math.round(performance.now()),
           at: connection.diagnostics().applied,
           cols: term.cols,
           rows: term.rows,
