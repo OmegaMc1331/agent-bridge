@@ -169,7 +169,17 @@ See [PUBLIC-CONTRACT-FREEZE.md](PUBLIC-CONTRACT-FREEZE.md). Pending.
 
 ## FQ-Q10 Regression and security
 
-Pending: Runtime qualification 49043140755.
+**Regression.** No product file changed since `v1.0.0-rc.2`. CI passed on the release commit (run [49027064596](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49027064596): Rust tests on five targets, the web interface and its unit tests, the SDKs, the installers, the dependency audit). The Runtime qualification on the published binaries, run [49043140755](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49043140755), at the time of writing: 38 jobs passed, 3 failed (the SDK matrix, FQ-F01, passed on its re-run), the others running or queued, macOS ones last. Passed so far: activity announcements on Linux, Windows and macOS (busy, idle, one processor); Git operations on Linux x64 and ARM64 and Windows; the integration API against v0.5.1 on four targets; reload under heavy output on Linux, Windows and macOS (Firefox); runtime scenarios on four targets; terminal liveness and the end-to-end suite in Chromium and Firefox on Linux x64 and ARM64 and in Chromium, Firefox and Edge on Windows; S-14 for 30 minutes on Linux ARM64; the installer stub on both Macs; the web interface.
+
+**S-14 and S-15 on five targets.** Running at the time of writing; see [STATUS.md](STATUS.md).
+
+**Security.**
+
+- Dependencies, 2026-12-13: `cargo audit` no vulnerability (one allowed warning, a development dependency); `npm audit` nothing in the web interface or the TypeScript SDK; four yanked crate versions in the lock file ([FQ-F14](FINDINGS.md#fq-f14-yanked-crate-versions-in-the-releases-cargolock)).
+- Adapter credentials, with real agents: each run's credential was refused (`401 credential_expired`) once its run ended, while the next run ran, and once the adapter was turned off (Claude Code, Codex, OpenCode); one credential active per running session; the credential reached the agent's own environment only (read by a shell command typed into the agent, written to a file outside the repository); Codex shows it as `[REDACTED_SECRET]` in its transcript.
+- Native settings: no agent's configuration was changed by Agent Bridge (byte-for-byte checks of Claude Code's `settings.json`, Codex's `config.toml` and OpenCode's configuration folder); Antigravity's changed only by its own record of the folders trusted in its own question. No approval policy or permission mode was changed; no option that skips permissions was used.
+- Browser sign-in: the end-to-end suite (passed, see above) checks that a visit without the one-time link is refused and that the link cannot be used twice.
+- Nothing published in this qualification contains a token, a transcript, an agent's screen or a personal path.
 
 ## FQ-Q11 Published artifacts
 
