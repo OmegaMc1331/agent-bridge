@@ -290,13 +290,16 @@ async function start(name: Name, profile: string, ready: (rows: string[]) => boo
 }
 
 test.beforeAll(async ({ playwright, browserName }) => {
+  // Chromium's switches are for Chromium only: WebKit on Linux refuses to start with them.
   browser = await playwright[browserName].launch(
     browserName === "firefox"
       ? { firefoxUserPrefs: { "webgl.disabled": true } }
-      : {
-          channel: process.env.PLAYWRIGHT_CHANNEL || undefined,
-          args: ["--disable-webgl", "--disable-webgl2"],
-        },
+      : browserName === "chromium"
+        ? {
+            channel: process.env.PLAYWRIGHT_CHANNEL || undefined,
+            args: ["--disable-webgl", "--disable-webgl2"],
+          }
+        : {},
   );
   context = await browser.newContext({ viewport: { width: 1400, height: 900 } });
   if (browserName === "webkit") {
