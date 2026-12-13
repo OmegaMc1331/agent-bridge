@@ -11,6 +11,8 @@ Every defect, limitation and surprise met during the final qualification, with i
 | FQ-F05 | Low | harness | The real-agent harness's terminal views sent no heartbeat and were disconnected after 120 seconds, as the protocol says | Fixed in the harness |
 | FQ-F06 | Medium | product or agent, open | Once, Claude Code 2.1.346 reported the Agent Bridge `Stop` hook as failed, and no `turn_completed` arrived for that turn | Under investigation |
 | FQ-F07 | Low | harness | The renderer scenarios deleted running sessions and named sessions that were prefixes of others | Fixed in the test |
+| FQ-F08 | Low | documentation | An interrupted Claude Code turn leaves the state "turn running"; the documentation does not say so | To document |
+| FQ-F09 | Medium | adapter (Codex) | A Codex turn that ends in an error is reported as `turn_completed`; the documentation says such a turn reports nothing | Open; documented |
 
 ## FQ-F01: the SDK matrix failed every combination on a published release
 
@@ -50,10 +52,23 @@ Every defect, limitation and surprise met during the final qualification, with i
 
 - **What:** in the second local run (Claude Code 2.1.346, the published v1.0.0-rc.2 binary, a synthetic repository), the task wrote `qualification.txt` with the expected content, and Claude Code then showed "Ran 1 stop hook — Stop hook failed — No stderr output". The only `Stop` hook in that session was Agent Bridge's (`agent-bridge adapter hook claude-code`; the user's settings have no hooks and the one plugin enabled declares none). Agent Bridge recorded `agent_turn_started`, then about a minute later `agent_input_requested` from Claude Code's idle notification, and no `agent_turn_completed`; the state shown was "waiting for input".
 - **What it was not:** the hook command itself, run by hand with a `Stop` input, exits with 0 and prints nothing in 0.2 s when Agent Bridge answers and in 2.2 s when it does not (it gives up after two seconds), as its contract says.
-- **Reproduction:** two further runs with Claude Code's hook log turned on (`--debug=hooks --debug-file`, for that session only, to a file in the test's folder), one with a tool-less reply and one with the same file task, both delivered `turn_completed`: every hook, `Stop` included, "finished with status 0" in 120 to 740 ms. A third full run is in progress.
-- **Status:** seen once in three turns that used tools; cause not established. The Claude Code adapter is documented as stable; whether this is Agent Bridge's or Claude Code's, and how often, decides whether it blocks a stable release.
+- **Reproduction attempts:** eight further turns with Claude Code's hook log turned on (`--debug=hooks --debug-file`, for that session only, into the test's folder): one tool-less reply, the same file task six times (one of them inside a complete run with an interruption, a second run and the adapter turned off), and twice with no terminal client attached while the turn ended (the condition of run 2, whose harness view had been disconnected, FQ-F05). All eight delivered `agent_turn_completed`; every Agent Bridge hook, `Stop` included, "finished with status 0" in 120 to 740 ms.
+- **Status:** one failure in nine turns that used tools, not reproduced in the eight with a log; cause not established. Run 2 had no hook log, so whether Claude Code stopped the hook (its 10-second limit), could not start it, or reported something else as a failure is unknown. The hook cannot exit with anything but 0 by construction (`crates/bridge-cli/src/main.rs`), and a lost `turn_completed` leaves the state at the previous event, never at a success that did not happen. The Claude Code adapter is documented as stable; a turn end that is occasionally not reported is a reliability limit to document, and to understand before 1.0.0.
 
 ## FQ-F07: the renderer scenarios' own mistakes
 
 - **What:** the first run of `web/e2e/renderer.spec.ts` (Browser engines [49045844406](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49045844406), Firefox on Linux) stopped at its first clean-up: it deleted a running session, which the API refuses with `409 session_active`, as documented. Its session names were also prefixes of one another ("round 1", "round 10"), so a click could pick the wrong one.
 - **Fix:** sessions are stopped, then deleted; names are numbered with two digits.
+
+## FQ-F08: an interrupted Claude Code turn stays "turn running"
+
+- **What:** in run 3, a turn interrupted with Esc six seconds in gave `agent_turn_started` and nothing more: the state shown stayed "turn running", from the adapter, for that run. Claude Code runs no hook when the user interrupts a turn (its `Stop` hook runs when the agent finishes responding, not on an interruption), so the adapter has nothing to report.
+- **Effect:** the state is behind until the next event (a new prompt, an idle notification, the end of the run), or marked stale after 15 minutes ([adapter protocol, freshness](../adapter-protocol.md)). It is never shown as completed.
+- **To do:** say so in the Claude Code section of [agent-integrations.md](../agent-integrations.md#claude-code).
+
+## FQ-F09: a Codex turn that fails is reported as completed
+
+- **What:** Codex CLI 0.175.0 runs its `notify` program (`agent-turn-complete`) when a turn ends in an error, and the Codex adapter turns every such notification into `turn_completed`. Seen twice on Windows 11 with the published rc.2 binary: the model set in the qualification machine's `config.toml` is refused for a ChatGPT account ("The '…' model is not supported when using Codex with a ChatGPT account"), Codex showed the error, and `agent_turn_completed` arrived 3.8 seconds after the prompt; the state shown became "Turn completed", from the adapter. A shell command run with `!` reported nothing (8 seconds watched, twice), so the report was the failed turn's.
+- **Against the contract:** the [adapter protocol](../adapter-protocol.md#agent-states) says `turn_completed` means the agent finished answering and has a separate `turn_failed`; [agent-integrations.md](../agent-integrations.md#codex) says "an interrupted or refused turn runs no `notify`". An interrupted turn indeed reported nothing (run 2 below); a turn refused by the model reported a completion.
+- **Effect:** a failed Codex turn looks like a finished one in the supervision view and the notifications. The terminal shows the error. Nothing is lost or run.
+- **Not fixed:** the product is frozen in this phase. The notification Codex sends carries the last assistant message, which may tell the two apart; that is for a later version to establish, with a test. Codex stays Experimental.

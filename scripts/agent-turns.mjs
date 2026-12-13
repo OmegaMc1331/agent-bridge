@@ -34,6 +34,9 @@ const { values: options } = parseArgs({
     extra: { type: "string" },
     // A task other than the default one, for a diagnostic run.
     task: { type: "string" },
+    // Closes the terminal view right after the task is typed and opens it again once the file is
+    // written: the turn then ends with no client attached, as when a browser is closed.
+    "detached-task": { type: "boolean", default: false },
   },
 });
 if (!options.agent || !options.work) {
@@ -78,8 +81,9 @@ const NATIVE = {
 const AGENTS = {
   "claude-code": {
     adapter: "claude-code",
-    // `!` runs a command of the user's own, without the model.
+    // `!` runs a command of the user's own, without the model; Esc then leaves its shell mode.
     probe: true,
+    probeExit: ESC,
     trust: { screen: /Quick safety check|trust this folder/i, choice: /Yes, I trust this folder/ },
     ready: /\? for shortcuts|shift\+tab to cycle/i,
     approve: { screen: /Do you want to (create|make|proceed|write|edit)/i, choice: /\b1\. Yes(?!,)/ },
@@ -92,6 +96,9 @@ const AGENTS = {
     // Trust is given for the run by the profile (see main), never answered on screen: the answer
     // would be written into config.toml.
     trust: null,
+    // Its offer to update itself, with "Update now" selected: skipped for this start only.
+    // Only while the question is on screen: the notice stays above the prompt once answered.
+    dismiss: [{ screen: /Update available[\s\S]*\b2\. Skip\b[\s\S]*enter continue/i, choice: /\b2\. Skip\s*$/ }],
     ready: /context left|\? for shortcuts/i,
     approve: { screen: /Would you like to (make|run|apply)|Allow Codex to/i, choice: /\b1\. Yes/ },
     interrupt: [ESC],
@@ -299,6 +306,8 @@ async function events(sessionId, after = 0) {
 }
 const lastSequence = async (sessionId) => (await events(sessionId)).at(-1)?.sequence ?? 0;
 const kinds = (list) => list.map((event) => event.kind);
+// Each event with the seconds between a reference moment and its arrival at Agent Bridge.
+const timeline = (list, from) => list.map((event) => `${event.kind} +${((event.occurred_at - from) / 1000).toFixed(1)}s`);
 
 async function waitForEvent(sessionId, wanted, ms) {
   const deadline = now() + ms;
@@ -366,6 +375,16 @@ async function answerQuestions(terminal, result, ms) {
       await sleep(3000);
       continue;
     }
+    const offer = (recipe.dismiss ?? []).find((item) => item.screen.test(screen));
+    if (offer) {
+      result.dismissed = [...(result.dismissed ?? []), String(offer.screen)];
+      if (result.dismissed.length > 3) return false;
+      await terminal.shot("dismiss");
+      await terminal.quiet(1500, 5000);
+      await choose(terminal, offer.choice);
+      await sleep(2000);
+      continue;
+    }
     if (recipe.ready.test(screen) && (await terminal.quiet(2000, 4000)) && recipe.ready.test(await terminal.text())) return true;
     await sleep(500);
   }
@@ -384,8 +403,8 @@ async function probe(terminal, file) {
   while (now() < deadline && !existsSync(file)) await sleep(500);
   await sleep(1500);
   if (!existsSync(file)) return null;
-  // Leaves the agent's shell mode, where one is, without sending anything.
-  await terminal.type(ESC);
+  // Leaves the agent's shell mode, where it stays in one, without sending anything.
+  if (recipe.probeExit) await terminal.type(recipe.probeExit);
   return JSON.parse(readFileSync(file, "utf8"));
 }
 
@@ -439,10 +458,10 @@ async function main() {
   const worktree = await api("GET", `/api/v1/worktrees/${operation.worktree_id}`);
 
   const preset = await api("GET", `/api/v1/agents/${options.agent}`);
-  // The session runs with the user's own Codex configuration (the variable the test's Agent Bridge
-  // has is removed), and is told for this run only that the synthetic folders are trusted, so that
-  // Codex neither asks nor writes the answer into config.toml.
-  const profileEnv = options.agent === "codex" ? { CODEX_HOME: null } : {};
+  // The session runs with the user's own Codex configuration (its default folder, given explicitly
+  // since the test's Agent Bridge has another), and is told for this run only that the synthetic
+  // folder is trusted, so that Codex neither asks nor writes the answer into config.toml.
+  const profileEnv = options.agent === "codex" ? { CODEX_HOME: process.env.CODEX_HOME ?? join(userHome, ".codex") } : {};
   const profileArgs = [...(recipe.args ?? []), ...(options.extra ? JSON.parse(options.extra) : [])];
   if (options.agent === "codex") {
     // Codex decides trust for a working tree by its repository's main folder. A `-c` key is split
@@ -492,19 +511,38 @@ async function main() {
 
   let firstCredential = null;
   if (recipe.adapter && recipe.probe) {
+    result.steps.probeSequence = await lastSequence(session.id);
     firstCredential = await probe(terminal, join(work, "probe-first-run.json"));
     result.steps.probe = firstCredential
       ? { tokenPresent: Boolean(firstCredential.token), session: firstCredential.session === session.id }
       : { written: false };
   }
 
+  // An agent may report its shell command as a turn of its own: that report is waited for, so that
+  // it is not taken for the task's.
+  if (firstCredential) {
+    const probeBefore = result.steps.probeSequence;
+    await sleep(8000);
+    result.steps.probe.events = kinds(await events(session.id, probeBefore));
+  }
+
   // 2. The minimal task.
   const taskStarted = now();
+  const taskStartedAt = Date.now();
   const before = await lastSequence(session.id);
   await terminal.submit(options.task ?? `Create a file named qualification.txt in the current folder containing exactly ${marker} on one line. Do not create or change any other file.`);
   const task = { approvals: 0 };
   const deadline = now() + 240_000;
   const target = join(worktree.path, "qualification.txt");
+  if (options["detached-task"]) {
+    terminal.close();
+    while (now() < deadline && !existsSync(target)) await sleep(500);
+    await sleep(20_000);
+    task.detached = { eventsWhileDetached: kinds(await events(session.id, before)) };
+    terminal = view(session.id, token, "after-detach");
+    await terminal.attached;
+    await sleep(1500);
+  }
   while (now() < deadline) {
     const screen = await terminal.text();
     if (recipe.approve.screen.test(screen) && task.approvals < 3) {
@@ -537,6 +575,7 @@ async function main() {
   task.otherChanges = git(worktree.path, "status", "--porcelain").split("\n").filter((line) => line && !line.endsWith("qualification.txt")).length;
   task.mainCheckoutUnchanged = git(repo, "status", "--porcelain").trim() === "";
   task.events = kinds(await events(session.id, before));
+  task.timeline = timeline(await events(session.id, before), taskStartedAt);
   task.state = await supervisionRow(session.id);
   result.steps.task = task;
   if (options.until === "task") {
@@ -560,13 +599,18 @@ async function main() {
   }
   if (!(await answerQuestions(terminal, {}, 30_000))) result.steps.task.notReadyAfterTask = true;
   const interruptBefore = await lastSequence(session.id);
+  const interruptStartedAt = Date.now();
   await terminal.submit("Count from 1 to 300, one number per line, slowly, explaining each number in a sentence.");
   await sleep(6000);
   for (const key of recipe.interrupt) await terminal.type(key);
   // Long enough for an agent's own "waiting for input" notice after an interruption, if it sends one.
   await sleep(70_000);
   await terminal.shot("after-interrupt");
-  result.steps.interrupted = { events: kinds(await events(session.id, interruptBefore)), state: await supervisionRow(session.id) };
+  result.steps.interrupted = {
+    events: kinds(await events(session.id, interruptBefore)),
+    timeline: timeline(await events(session.id, interruptBefore), interruptStartedAt),
+    state: await supervisionRow(session.id),
+  };
 
   // 4. The terminal closed and opened again, as a browser is.
   const shown = await terminal.text();
