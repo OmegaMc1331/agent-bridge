@@ -200,17 +200,27 @@ test.afterAll(async () => {
     await api(token, "DELETE", `/api/v1/projects/${project.id}?stop_sessions=true`).catch(() => undefined);
   }
   await api(token, "DELETE", `/api/v1/agents/${PROFILE}`).catch(() => undefined);
-  const workspace = await api<Workspace>(token, "GET", "/api/v1/workspace");
-  await api(token, "PUT", "/api/v1/workspace", {
-    ...workspace,
-    layout: {
-      root: { type: "group", id: "group-1", tabs: [], active: null },
-      focused_group: "group-1",
-      maximized_group: null,
-    },
-    selected_project: null,
-    recent_sessions: [],
-  });
+  // Closing the page sends the workspace change it still had to save (`pagehide`), which can reach the
+  // daemon after the read below; the daemon then refuses the reset as stale, and it is made again on the
+  // workspace as it now is.
+  for (let attempt = 1; ; attempt += 1) {
+    const workspace = await api<Workspace>(token, "GET", "/api/v1/workspace");
+    try {
+      await api(token, "PUT", "/api/v1/workspace", {
+        ...workspace,
+        layout: {
+          root: { type: "group", id: "group-1", tabs: [], active: null },
+          focused_group: "group-1",
+          maximized_group: null,
+        },
+        selected_project: null,
+        recent_sessions: [],
+      });
+      break;
+    } catch (error) {
+      if (attempt === 3 || !String(error).includes("(409)")) throw error;
+    }
+  }
   await api(token, "POST", "/api/v1/auth/logout").catch(() => undefined);
 });
 
