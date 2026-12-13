@@ -21,7 +21,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [windows-latest, ubuntu-latest, ubuntu-24.04-arm, macos-latest, macos-15-intel]
-        from: [v0.4.0, v0.5.0, v0.5.1, v1.0.0-rc.1]
+        from: [v0.4.0, v0.5.0, v0.5.1, v1.0.0-rc.1, v1.0.0-rc.2]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     defaults:
