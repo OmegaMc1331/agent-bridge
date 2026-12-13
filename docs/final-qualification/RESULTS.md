@@ -185,7 +185,22 @@ See [PUBLIC-CONTRACT-FREEZE.md](PUBLIC-CONTRACT-FREEZE.md). Pending.
 
 **Git safety and data maintenance.** In CI on the release commit (Rust jobs on Linux, macOS and Windows: 365, 363 and 373 tests passed, none failed): G-01 to G-22 (`worktrees::g01_…` to `g08_g09_g22_removal_keeps_user_files_branches_and_history`: a branch in use or existing is refused without changes, a session's working tree is protected, removal keeps the user's files, branches and history, a folder held open is reported and kept); RC-20 (`data compact` removes only what was deleted, `data remove-backup` only a file named exactly like a backup) and RC-21 (a compaction killed at any of nine moments leaves the database whole, with the same data and no stray file). In the Runtime qualification, G-01 to G-22, supervision and the EXT and HARD scenarios again on each target (job "Git operations"). The upgrade runs (FQ-Q11) keep every piece of data written by four earlier releases. During the real-agent runs, no file outside the synthetic repositories and the agents' own records was changed.
 
-**S-14 and S-15 on five targets.** Running at the time of writing; see [STATUS.md](STATUS.md).
+**S-14 and S-15 on five targets.** Runtime qualification [49043140755](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49043140755), the published binary of each target, the harness of this qualification (bounded, recording its own memory). S-14: 10 sessions, 3 working trees, 20 readers, 90 event subscriptions, one stop and one kill of the daemon, adapter credentials replaced, tokens revoked and expired during the run; 120 minutes on Windows, Linux x64 and macOS Apple silicon, 30 on the two others. S-15: 12 sessions, 4 working trees, 3 projects, four restarts, retention; 240 minutes, 120 on Linux ARM64 and macOS Intel.
+
+| S-14 | Minutes | Result | Events lost | Errors | Daemon memory: start → each life's peak | Handles at start → after the idle period | Harness heap: first → peak → last; longest pause |
+|---|---|---|---|---|---|---|---|
+| Windows x64 | 120 | Pass, every check | 0 of 15,775 (two clients) | 0 | 25.7 → 56.2 / 58.6 / 61.5 MiB, level within each 40-minute life (55–59 MiB per 10 minutes) | 284 → 252 | 9.3 → 115.3 → 47.2 MiB; one pause of 4.5 s at 295 s (the shared runner), no event lost |
+| Linux ARM64 | 30 | Pass, every check | 0 of 4,062 | 0 | 20.5 → 65.2 / 64.9 / 66.2 MiB | 80 → 81 | 11.1 → 125 → 20.6 MiB; 131 ms |
+| macOS Intel | 30 | Pass, every check | 0 of 4,030 | 0 | 17.7 → 66.5 / 67.4 / 65.1 MiB | 81 → 82 | 11.5 → 143.9 → 20.9 MiB; 960 ms |
+| Linux x64 | 120 | Running | | | | | |
+| macOS Apple silicon | 120 | Queued | | | | | |
+
+In every finished S-14 (the checks of `scripts/endurance.mjs`): no daemon relaunched by itself; the tokens made during the run all gone at the end, none back after a restart (`tokensBounded`); subscriptions, running requests, rate buckets, Git processes and adapter credentials released after the idle period; each daemon life's memory levels off (second-half peak within the larger of 4 MiB and a quarter of the first half's growth); handles within 200 of the start; no process left behind. The database grows with the events kept (7 → 17 MiB in Windows's two hours); keeping them is the documented retention, which S-15 checks.
+
+| S-15 | Minutes | Result |
+|---|---|---|
+| Windows x64, Linux x64, macOS Apple silicon | 240 | Running or queued |
+| Linux ARM64, macOS Intel | 120 | Running or queued |
 
 **Security.**
 
