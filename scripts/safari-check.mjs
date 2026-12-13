@@ -120,10 +120,10 @@ async function webdriver(method, path, body) {
   if (!response.ok) throw new Error(`WebDriver ${method} ${path}: ${answer.value?.error}: ${answer.value?.message}`);
   return answer.value;
 }
-const ELEMENT = "element-6066-11e4-a52e-4f735466cecc";
+const ELEMENT = "element-6066-11e4-a52e-4f735466cecf";
 const run = (script, ...args) => webdriver("POST", "/execute/sync", { script, args });
-// Elements are looked up by a script in the page, which returns them as WebDriver references: in the
-// first runs, safaridriver's own element search found nothing on a page that showed them.
+// Elements are looked up by a script in the page, which returns them as WebDriver references (the
+// first runs read the references under a mistyped key and so found none).
 const find = async (css) => {
   const element = await run("return document.querySelector(arguments[0]);", css);
   return element?.[ELEMENT] ?? null;
