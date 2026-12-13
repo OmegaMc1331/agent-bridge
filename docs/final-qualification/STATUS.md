@@ -24,7 +24,8 @@ Updated as the work goes on, so that it can be resumed from here.
 | [49048034817](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49048034817) | Browser engines | `cfe4992` | `jobs=n07`, 100 repetitions | Running (both Macs) |
 | [49049656470](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49049656470) | Browser engines | `491a20e` | `jobs=renderer`, 20 rounds | Linux Chromium and Firefox pass; on macOS Apple silicon the three browsers ran out of the test's time (FQ-F15); cancelled before macOS Intel |
 | [49063140098](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49063140098) | Browser engines | `2c14acf` | `jobs=renderer`, 20 rounds | Queued |
-| [49052763559](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49052763559) | Browser engines | `b840a77` | `jobs=safari` | Queued (both Macs) |
+| [49052763559](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49052763559) | Browser engines | `b840a77` | `jobs=safari` | macOS Intel: Safari 27.2 started, the interface not seen within 20 s, nothing recorded about why; macOS Apple silicon cancelled while queued, replaced by the next with diagnostics |
+| [49065330210](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49065330210) | Browser engines | `eaba13a` | `jobs=safari` | Queued |
 | [49052959599](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49052959599) | Browser engines | `b840a77` | `jobs=suite`, 5 runs | Queued |
 | [49054126587](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49054126587) | Runtime qualification | `1772091` | `release=v1.0.0-rc.2`, `baseline=v1.0.0-rc.1`, `jobs=performance,integrations` | Linux x64, Linux ARM64 and Windows done; the macOS jobs cancelled while queued, to leave the runners to S-15, Safari and WebKit |
 | [49046078161](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49046078161) | Upgrades of a published release | `b5f2c37` | 4 sources × 5 targets | 20 of 20 pass |
