@@ -23,6 +23,7 @@ Every defect, limitation and surprise met during the final qualification, with i
 | FQ-F17 | Medium | product or harness, open | S-15 on macOS Intel: 3 Git processes counted at the one sample after the idle period | Run again with diagnostics |
 | FQ-F18 | Low | web interface (WebKit) | WebKit logs WebGL errors when the interface uses more WebGL contexts than WebKit keeps, and when it releases contexts WebKit already took back | Open; product frozen |
 | FQ-F19 | Low | harness | The Safari check read WebDriver element references under a mistyped key, then read a session's size from fields the API does not have | Fixed in the script |
+| FQ-F20 | Low | web interface (WebKit), open | Once in 30 runs, the terminal search's count stayed empty for 15 seconds where "No results" was expected | Open; seen once |
 
 ## FQ-F01: the SDK matrix failed every combination on a published release
 
@@ -153,4 +154,10 @@ Every defect, limitation and surprise met during the final qualification, with i
 - **What:** Safari 27.2 opened the interface, signed in and showed it (screenshot and page text recorded by the diagnostics added for this), and safaridriver returned the elements looked for; the script read them under `element-6066-11e4-a52e-4f735466cecc` instead of the W3C key `element-6066-11e4-a52e-4f735466cecf`, so it found none and stopped after 20 seconds.
 - **Then:** with that fixed (run [49104940963](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49104940963)), Safari signed in, opened the terminal live, and the typed line reached the program and was shown, on both Macs; the check then waited for a new size at the program after the window was made smaller. The size measured in the page (run [49105254168](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49105254168)) shows the window going from 1400 × 900 to 1000 × 700 and the terminal from 1144 × 766 to 744 × 566 pixels, with the page in control; the script compared `cols` and `rows`, which a session's answer does not have (its size is `live.cols` and `live.rows`), so it saw no change.
 - **Fixed** in the script; run again in [49105560088](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49105560088): every step passed on both Macs.
+
+## FQ-F20: an empty search count in WebKit
+
+- **Where:** "Browser engines" run [49104799735](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49104799735), job "N-07, tmux view after a move (macos-latest, WebKit)", repetition 19 of 30: the test "history kept after the scrollback is increased is restored, and dropped history does not come back".
+- **What:** after a search found "LINE later 0000" ("1 of 1"), a search for text that history no longer holds was expected to show "No results"; the count stayed empty for the 15 seconds the test waits (the bar was open, the text typed). The 29 other repetitions of this run, the 100 of each earlier run on both Macs and the 100 in each engine on Linux passed this step.
+- **Not known:** whether the search did not run or its result was not shown; seen once, in WebKit on Apple silicon.
 
