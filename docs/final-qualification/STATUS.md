@@ -7,7 +7,7 @@ Updated as the work goes on, so that it can be resumed from here.
 | Branch | `final-qualification` |
 | Product qualified | v1.0.0-rc.2: published binaries; product code of `aba9b36` |
 | Milestone in progress | Waiting for the macOS runners (N-07, the renderer, Safari, the WebKit suite, macOS jobs of the qualification); then the readiness decision |
-| Milestones done | Real agents on Windows (Claude Code, Codex, OpenCode, Antigravity); native agents on four of five targets; upgrades and installers on four of five; SDK matrix on Ubuntu and Windows |
+| Milestones done | Real agents on Windows (Claude Code, Codex, OpenCode, Antigravity); native agents on the five targets; upgrades and installers on four of five; SDK matrix on Ubuntu and Windows |
 
 ## Runs started
 
@@ -18,7 +18,7 @@ Updated as the work goes on, so that it can be resumed from here.
 | [49043471035](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49043471035) | Native agents | `22c7783` | `release=v1.0.0-rc.2` | Done; the interface check stopped on a harness defect (FQ-F02) |
 | [49044760039](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49044760039) | Native agents | `f7a0161` | `release=v1.0.0-rc.2` | Cancelled before it started, replaced by the next |
 | [49045374768](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49045374768) | Native agents | `8c7284f` | `release=v1.0.0-rc.2` | Four targets done (Gemini CLI exit 41 under `CI`); cancelled before macOS Apple silicon, replaced by the next |
-| [49047152525](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49047152525) | Native agents | `21729bb` | `release=v1.0.0-rc.2` | Four targets pass; macOS Apple silicon queued |
+| [49047152525](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49047152525) | Native agents | `21729bb` | `release=v1.0.0-rc.2` | Five targets pass |
 | [49045844406](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49045844406) | Browser engines | `5aa8829` | 100 repetitions, 20 rounds, 5 suite runs | N-07 jobs ran the harness wrongly (one Playwright run for all repetitions, FQ-F11); renderer jobs on the first version of the test (FQ-F07); cancelled before the suite ran |
 | [49046996940](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49046996940) | Browser engines | `a21cc36` | `jobs=renderer` | Linux Firefox pass; Linux Chromium failed on the test (FQ-F12); macOS queued |
 | [49048034817](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49048034817) | Browser engines | `cfe4992` | `jobs=n07`, 100 repetitions | Queued (both Macs) |

@@ -129,17 +129,17 @@ Versions on the runners: Codex CLI 0.177.4, Claude Code 2.1.346, OpenCode 1.19.6
 
 | Agent | Windows x64 | Linux x64 | Linux ARM64 | macOS Intel | macOS Apple silicon |
 |---|---|---|---|---|---|
-| Codex CLI | Pass | Pass | Pass | Pass | Not run yet |
-| Claude Code | Pass | Pass | Pass | Pass | Not run yet |
-| OpenCode | Pass | Pass | Pass | Pass (see below) | Not run yet |
-| Gemini CLI | Pass | Pass | Pass | Pass | Not run yet |
-| Antigravity CLI | Pass | Pass | Pass | Pass | Not run yet |
+| Codex CLI | Pass | Pass | Pass | Pass | Pass |
+| Claude Code | Pass | Pass | Pass | Pass | Pass |
+| OpenCode | Pass | Pass | Pass | Pass (see below) | Pass |
+| Gemini CLI | Pass | Pass | Pass | Pass | Pass |
+| Antigravity CLI | Pass | Pass | Pass | Pass | Pass |
 
 Run [49047152525](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49047152525). "Pass" means every check above held; for Codex everywhere and for the other agents on Windows, the rebuilt screen had the same text and colours, the colours written in another form ("same on screen, colours encoded differently"), which the check accepts.
 
 - **Gemini CLI.** In the first run ([49045374768](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49045374768)) it exited at once with code 41 on every runner: it treats `CI` and `GITHUB_ACTIONS` as a sign that it runs unattended and refuses to start without credentials. Started without those two variables, as on a person's machine, it drew its interface and passed. This is the runner's environment, not Agent Bridge.
 - **OpenCode on macOS Intel.** The first key check of the interface found the screen still empty (0 lines; OpenCode at 99 % of a processor while it started on that runner) and saw no change; after the browser was closed and opened again, keys changed the screen and Backspace restored it, and the PTY check saw the typed character. Counted as a pass: the check ran before OpenCode had drawn anything, the same in both runs.
-- **macOS Intel versions.** The step that prints each agent's version uses `timeout`, which macOS lacks, so it printed nothing there; the interface check recorded OpenCode 1.19.6 and the same packages were installed as elsewhere.
+- **macOS versions.** The step that prints each agent's version uses `timeout`, which macOS lacks, so it printed nothing on either Mac; the interface check recorded OpenCode 1.19.6 there, and the same packages were installed as elsewhere.
 
 ## FQ-Q06 WebKit N-07 and N-12
 
