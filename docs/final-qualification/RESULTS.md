@@ -205,7 +205,7 @@ S-15 adds to S-14's load 6 tickers, 12 terminal viewers and sessions replaced ev
 | S-15 | Minutes | Result | Events lost | Errors | Daemon memory: each life's peak (five lives, four restarts) | Handles at start → after idle | Harness heap: first → peak → last; longest pause | RC-35 |
 |---|---|---|---|---|---|---|---|---|
 | Linux ARM64 | 120 | Pass, every check | 0 of 16,323 and 16,204 (two clients) | 0 | 105.1 / 112.7 / 107.4 / 111.3 / 114.1 MiB (start 24.2 MiB) | 120 → 121 | 13.3 → 244.3 → 48.3 MiB; 180 ms | Pass |
-| Windows x64| 240 | Pass, every check | 0 of 31,762 and 31,588 | 0 | 86.2 / 90.3 / 89.9 / 91.5 / 90.2 MiB (start 31.4 MiB) | 341 → 314 | 9.3 → 346.4 → 68 MiB; one pause of 4.0 s | Pass |
+| Windows x64 | 240 | Pass, every check | 0 of 31,762 and 31,588 | 0 | 86.2 / 90.3 / 89.9 / 91.5 / 90.2 MiB (start 31.4 MiB) | 341 → 314 | 9.3 → 346.4 → 68 MiB; one pause of 4.0 s | Pass |
 | Linux x64 | 240 | Pass, every check | 0 of 32,398 and 32,224 | 0 | 113.1 / 121.4 / 118.6 / 122.2 / 121.6 MiB (start 25.7 MiB) | 120 → 121 | 12.4 → 360.2 → 68.8 MiB; 96 ms | Pass |
 | macOS Apple silicon | 240 | Pass, every check | 0 of 31,989 and 31,815 | 0 | 122.1 / 116.6 / 120.8 / 116.7 / 120.6 MiB (start 25 MiB) | 122 → 123 | 11.7 → 156.4 → 75.5 MiB; 399 ms; the runner's free memory fell to 66 MiB | Pass |
 | macOS Intel | 120 | **Fail, one check**: 3 Git processes counted at the one sample after the idle period (`resourcesReleased`); every other check passed | 0 of 15,965 and 15,846 | 0 | 103 / 106.1 / 105 / 104.1 / 106.1 MiB (start 22.3 MiB) | 121 → 122 | 553 ms | Pass |
