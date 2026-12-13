@@ -25,7 +25,7 @@ Updated as the work goes on, so that it can be resumed from here.
 | [49049656470](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49049656470) | Browser engines | `491a20e` | `jobs=renderer`, 20 rounds | Linux Chromium and Firefox pass; macOS queued |
 | [49052763559](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49052763559) | Browser engines | `b840a77` | `jobs=safari` | Queued (both Macs) |
 | [49052959599](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49052959599) | Browser engines | `b840a77` | `jobs=suite`, 5 runs | Queued |
-| [49054126587](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49054126587) | Runtime qualification | `1772091` | `release=v1.0.0-rc.2`, `baseline=v1.0.0-rc.1`, `jobs=performance,integration` | Linux x64, Linux ARM64 and Windows done; the macOS jobs cancelled while queued, to leave the runners to S-15, Safari and WebKit |
+| [49054126587](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49054126587) | Runtime qualification | `1772091` | `release=v1.0.0-rc.2`, `baseline=v1.0.0-rc.1`, `jobs=performance,integrations` | Linux x64, Linux ARM64 and Windows done; the macOS jobs cancelled while queued, to leave the runners to S-15, Safari and WebKit |
 | [49046078161](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49046078161) | Upgrades of a published release | `b5f2c37` | 4 sources × 5 targets | 20 of 20 pass |
 | [49046104581](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49046104581) | Published release | `b5f2c37` | `v1.0.0-rc.2` | 5 of 5 targets pass |
 
