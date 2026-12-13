@@ -71,10 +71,12 @@ pub fn claude_code(input: &Value) -> Option<AgentEvent> {
     Some(event)
 }
 
-/// Maps the JSON argument Codex gives its notify program.
+/// Maps the JSON argument Codex gives its notify program. Codex runs it when a turn ends, whether
+/// the turn finished or failed, and nothing in the argument says which; so the event says only that
+/// Codex is back at its prompt, waiting for the person.
 pub fn codex(input: &Value) -> Option<AgentEvent> {
     (input.get("type").and_then(Value::as_str) == Some("agent-turn-complete"))
-        .then(|| AgentEvent::new("turn_completed"))
+        .then(|| AgentEvent::new("input_requested").with_detail("prompt"))
 }
 
 fn send(adapter: &str, event: Option<AgentEvent>) {
@@ -165,15 +167,29 @@ mod tests {
     }
 
     #[test]
-    fn codex_notifications_report_completed_turns_only() {
-        let complete = json!({
+    fn a_codex_turn_end_is_reported_as_waiting_at_the_prompt_never_as_completed() {
+        let answered = json!({
             "type": "agent-turn-complete",
             "thread-id": "t",
             "turn-id": "u",
+            "cwd": "/home/someone/project",
+            "client": "codex-tui",
             "input-messages": ["private"],
             "last-assistant-message": "private"
         });
-        assert_eq!(codex(&complete), Some(AgentEvent::new("turn_completed")));
+        // What Codex 0.175.0 sends after a turn that failed: the same notification.
+        let failed = json!({
+            "type": "agent-turn-complete",
+            "thread-id": "t",
+            "turn-id": "v",
+            "input-messages": ["private"],
+            "last-assistant-message": null
+        });
+        let waiting = Some(AgentEvent::new("input_requested").with_detail("prompt"));
+        assert_eq!(codex(&answered), waiting);
+        assert_eq!(codex(&failed), waiting);
         assert!(codex(&json!({"type": "something-else"})).is_none());
+        assert!(codex(&json!({"type": "agent-turn-failed"})).is_none());
+        assert!(codex(&json!({})).is_none());
     }
 }

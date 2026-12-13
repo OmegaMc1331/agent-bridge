@@ -503,9 +503,12 @@ const CLAUDE_CAPABILITIES: &[Support] = &[
     ),
 ];
 
-const CODEX_CAPABILITIES: &[Support] = &[declared(
-    AgentEventType::TurnCompleted,
-    "notify program (agent-turn-complete)",
+// Codex runs its notify program when a turn ends, after an answer and after an error alike, and the
+// argument it gives has no field that tells them apart; so the end of a turn is reported as Codex
+// waiting at its prompt, never as a completed turn.
+const CODEX_CAPABILITIES: &[Support] = &[seen(
+    AgentEventType::InputRequested,
+    "notify program (agent-turn-complete), after an answer or an error alike",
 )];
 
 // OpenCode sends session.idle after an answer and after an interruption alike, and documents no
@@ -550,16 +553,16 @@ pub const BUILT_IN: &[BuiltIn] = &[
         name: "Codex adapter",
         agent: "Codex CLI",
         programs: &["codex"],
-        description: "Reports completed turns of Codex through its notify program.",
+        description: "Reports when a Codex turn has ended and Codex waits at its prompt, through its notify program.",
         stability: Stability::Experimental,
-        tested_versions: "0.174.0 (launch settings and the notify conflict check only)",
+        tested_versions: "0.175.0 (turns answered, failed and interrupted)",
         tested_platforms: "Windows 11",
-        mechanism: "Sessions launched by Agent Bridge get -c notify=[...] so Codex runs Agent Bridge when a turn completes. For that session this replaces a notify program set in your config.toml, so Agent Bridge refuses to turn the adapter on while your config sets one. Codex hooks are not used: Codex asks you to review and trust each hook first, and Agent Bridge does not go around that.",
+        mechanism: "Sessions launched by Agent Bridge get -c notify=[...] so Codex runs Agent Bridge when a turn ends. For that session this replaces a notify program set in your config.toml, so Agent Bridge refuses to turn the adapter on while your config sets one. Codex hooks are not used: Codex asks you to review and trust each hook first, and Agent Bridge does not go around that.",
         capabilities: CODEX_CAPABILITIES,
         received: "The notify program receives one JSON argument with the thread and turn identifiers, the working folder, the input messages and the last assistant message.",
-        sent: "Only that a turn completed. Messages, identifiers and paths are dropped before anything is sent.",
+        sent: "Only that Codex waits at its prompt (input_requested, prompt). Messages, identifiers and paths are dropped before anything is sent.",
         disable: "Turn the adapter off here. Sessions started afterwards no longer get the notify setting, and running sessions stop being able to report at once. Agent Bridge wrote no file for this adapter.",
-        limitations: "No turn of a real Codex has been reported yet. Codex reports only completed turns through notify; interrupted or refused turns report nothing. It cannot be turned on while your config.toml sets its own notify program.",
+        limitations: "Codex runs notify when a turn ends, whether it finished or failed, and does not say which: neither is reported as completed, and the terminal shows the outcome. No turn start, approval or failure is reported; an interrupted turn reports nothing. It cannot be turned on while your config.toml sets its own notify program.",
     },
     BuiltIn {
         id: "opencode",

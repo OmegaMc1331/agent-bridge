@@ -629,7 +629,11 @@ async function main() {
       await sleep(2000);
       continue;
     }
-    const ended = (await events(session.id, before)).some((event) => ["agent_turn_completed", "agent_state_changed", "agent_turn_failed"].includes(event.kind));
+    // Since v1.0.0-rc.3 Codex's end of turn is reported as waiting at the prompt (FQ-F09), and an
+    // OpenCode answer stopped by the user as interrupted (FQ-F10).
+    const ended = (await events(session.id, before)).some((event) =>
+      ["agent_turn_completed", "agent_state_changed", "agent_turn_failed", "agent_input_requested", "agent_turn_interrupted"].includes(event.kind),
+    );
     const produced = options.task ? now() - taskStarted > 8000 : existsSync(target);
     if (produced && ended) {
       task.endedBy = "an event";

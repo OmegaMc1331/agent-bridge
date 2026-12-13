@@ -1062,9 +1062,10 @@ fn integration_commands_read_manage_and_report_through_the_command_line() {
     )
     .succeeds();
     let codex_id = codex_session["id"].as_str().expect("id");
+    // A Codex turn's end does not say whether it succeeded: Codex is shown waiting at its prompt.
     assert_eq!(
         home.run(&["sessions", "show", codex_id, "--json"]).json()["agent_state"],
-        "turn_completed"
+        "waiting_for_input"
     );
 
     // Profiles travel without secrets and come back unverified.

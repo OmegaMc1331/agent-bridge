@@ -92,13 +92,15 @@ Afterwards, the journal, notifications, runs, integrations and logs held none of
 
 ## Codex CLI
 
-**Mechanism.** Sessions get `-c notify=['<agent-bridge>','adapter','notify','codex']`, so Codex runs Agent Bridge when a turn completes. For that session, this replaces a `notify` program set in your `config.toml`; so while your configuration sets one, Agent Bridge refuses to turn the adapter on and says why. Codex hooks are not used: Codex asks you to review and trust each hook, and Agent Bridge does not go around that.
+**Mechanism.** Sessions get `-c notify=['<agent-bridge>','adapter','notify','codex']`, so Codex runs Agent Bridge when a turn ends. For that session, this replaces a `notify` program set in your `config.toml`; so while your configuration sets one, Agent Bridge refuses to turn the adapter on and says why. Codex hooks are not used: Codex asks you to review and trust each hook, and Agent Bridge does not go around that.
 
 | Event | Codex mechanism |
 |---|---|
-| `turn_completed` | notify program (`agent-turn-complete`) |
+| `input_requested` (`prompt`) | notify program (`agent-turn-complete`), after an answer and after an error alike |
 
-**What the adapter receives.** One JSON argument with the thread and turn ids, the working folder, the input messages and the last assistant message. **What it sends.** That a turn completed; nothing else.
+**What the adapter receives.** One JSON argument with the thread and turn ids, the working folder, the input messages and the last assistant message. It has no field that says whether the turn succeeded. **What it sends.** That Codex is back at its prompt (`input_requested`, kind `prompt`); nothing else.
+
+**Why the end of a turn is not "completed".** Codex 0.175.0 runs `notify` with `agent-turn-complete` when a turn ends with an answer and when it ends in an error, such as a model the account may not use (FQ-F09), and the argument carries no status. Since v1.0.0-rc.3 the adapter reports it as Codex waiting at its prompt for the next request, which is true in both cases, never as a completed turn; the terminal shows whether the turn succeeded. Agent Bridge does not read the last message to guess. Before v1.0.0-rc.3 it was reported as `turn_completed`.
 
 **Real qualification of v0.5.0** (Codex 0.174.0 on Windows 11): the qualification machine's `config.toml` sets its own `notify`. Agent Bridge found it (a top-level `notify`, not one inside a table), showed the conflict and refused to turn the adapter on (`exit code 5` from the command line), changing nothing. Replacing that `notify` to test the other path would have changed the user's own setup, so it was not done: no real Codex turn was reported to Agent Bridge. The notify command is tested with the payload Codex documents, on all five targets.
 
@@ -120,11 +122,19 @@ Codex reports only completed turns through `notify`; its hooks, which could repo
 - The model set in `config.toml` is refused for a ChatGPT account by Codex 0.175.0. With it, a prompt failed at once and still produced `agent_turn_completed` (FQ-F09 below). The scenario was then run with `-c model=… -c model_reasoning_effort="low"` as launch options, for those runs only.
 - The task "create `qualification.txt` containing a given marker" wrote exactly that file and nothing else; `agent_turn_completed` arrived 7.8 seconds after the prompt and the state became "Turn completed", from the adapter, for run 1. A turn interrupted with Esc ("Conversation interrupted") reported nothing, as expected, so the state stayed at the previous turn's. The terminal closed and opened again showed the same screen. The run's credential was refused (`401 credential_expired`) once Codex exited (`/quit`, code 0), while a second run used a new one, and after the adapter was turned off; turning it off made the state unknown at once and left no file. `config.toml` was byte for byte the same after every run.
 
-Codex has no turn start, approval or failure notice through `notify`. **A turn that ends in an error runs `notify` like a completed one**, so it is shown as "Turn completed" (seen with a model refused by the account; [FQ-F09](final-qualification/FINDINGS.md)). The terminal shows the error.
+In v1.0.0-rc.2, **a turn that ended in an error ran `notify` like a completed one**, so it was shown as "Turn completed" (seen with a model refused by the account; [FQ-F09](final-qualification/FINDINGS.md)). This is corrected in v1.0.0-rc.3, below.
 
-**Tested with:** Codex CLI 0.174.0 (launch settings and the notify conflict check only) and 0.175.0 (real turns, above) on Windows 11; 0.177.4 started without an account, with the adapter off, on the hosted runners of the five targets ([final qualification](final-qualification/RESULTS.md#fq-q05-native-agents-across-systems)).
+**Release candidate v1.0.0-rc.3** (2026-12-13, a Windows release build of the candidate, Codex CLI 0.175.0 with the same account, the same script and precautions as above):
 
-**Status.** Experimental: one real event, the completed turn, observed; a failed turn is reported as completed. Remove the `notify` line from your `config.toml` (or move it to a profile Agent Bridge does not launch) to use it, and expect only completed turns.
+- With the model set in `config.toml`, which the account may not use, the prompt failed at once: `agent_input_requested` arrived 6.1 seconds after it and the state became "Waiting for input" (prompt), from the adapter; no `agent_turn_completed`.
+- With `-c model=… -c model_reasoning_effort="low"`: the task wrote exactly `qualification.txt` and nothing else, `agent_input_requested` arrived 7.6 seconds after the prompt, and the state became "Waiting for input". A turn interrupted with Esc reported nothing. The terminal closed and opened again showed the same screen. `/quit` ended the run with code 0, its credential was refused afterwards (`401 credential_expired`), a second run got a new one, and turning the adapter off made the state unknown at once and left no file.
+- `config.toml` was byte for byte the same after the second session. During the first one (the failed turn), it changed once, a minute after Codex started. Agent Bridge writes no file for this adapter (sessions get `-c` options only), and the test's Agent Bridge reads an empty `CODEX_HOME`; Codex keeps counters of the model notices it has shown in that file (`[tui.model_availability_nux]`), and other Codex sessions of the same user were running at the time. No copy had been kept to compare, so which of them wrote it is not known.
+
+Codex has no turn start, approval or failure notice through `notify`, and the end of a turn does not say whether it succeeded.
+
+**Tested with:** Codex CLI 0.175.0 (turns answered, failed and interrupted) on Windows 11. Before that, 0.174.0 for the launch settings and the notify conflict check only; 0.177.4 started without an account, with the adapter off, on the hosted runners of the five targets ([final qualification](final-qualification/RESULTS.md#fq-q05-native-agents-across-systems)).
+
+**Status.** Experimental: one real event, the end of a turn, observed and reported as Codex waiting at its prompt, whether the turn succeeded or failed. Remove the `notify` line from your `config.toml` (or move it to a profile Agent Bridge does not launch) to use it.
 
 ## OpenCode
 
