@@ -143,11 +143,23 @@ Run [49047152525](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49047
 
 ## FQ-Q06 WebKit N-07 and N-12
 
-Pending: Browser engines runs 49045844406 and 49046996940.
+Workflow "Browser engines" (`webkit.yml`, `scripts/engine-runs.sh`), on the published rc.2 binary of each runner.
+
+**N-07** (a tmux view moved to another group showed an earlier screen, seen once in WebKit for rc.1): `e2e/reconstruction.spec.ts`, one Playwright run per repetition, 100 repetitions on macOS Apple silicon and on macOS Intel, run [49048034817](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49048034817). The first attempt measured nothing (FQ-F11). Result: pending at the time of writing.
+
+**N-12 and the renderer** (WebGL out of memory in WebKit on Apple silicon for rc.1; terminals without WebGL): `e2e/renderer.spec.ts`, added in this qualification. A live terminal loses its WebGL context 20 times on purpose (`WEBGL_lose_context`) and must go on drawing without it and taking input; then 20 terminals at once each take input; the page must log no error. The graphics processor's name is reported as a real one so that the interface takes the WebGL path where the browser gives the page a working context at all.
+
+| Runner, browser | WebGL given to the page | 20 losses | 20 terminals | Page errors | Run |
+|---|---|---|---|---|---|
+| Linux x64, Chromium | A working WebGL 2 context | 20 × WebGL → DOM, input kept | Pass (drawn with WebGL) | None | [49049656470](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49049656470) |
+| Linux x64, Firefox | None (no WebGL 2) | 20 × DOM from the start, input kept | Pass (DOM) | None | [49049656470](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49049656470) |
+| macOS Apple silicon, WebKit, Chromium, Firefox; macOS Intel, WebKit | Pending | | | | [49049656470](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49049656470) |
+
+**The whole suite again and again in WebKit on Apple silicon** (where N-12 was seen), five times, counting "out of memory" lines: run [49052959599](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49052959599), pending at the time of writing.
 
 ## FQ-Q07 Native Safari
 
-Pending.
+`scripts/safari-check.mjs`, added in this qualification: Safari itself, driven by Apple's `safaridriver` over WebDriver (Playwright's WebKit is not Safari), against the published binary, on macOS Apple silicon and macOS Intel runners (run [49052763559](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49052763559)). It signs in with the launch link, opens a session of the test program, types into it, resizes the window, leaves the page and opens it again, opens a second session, and collects the page's uncaught errors. Result: pending at the time of writing. A physical Mac was not available; the runners are virtual machines.
 
 ## FQ-Q08 Accessibility
 

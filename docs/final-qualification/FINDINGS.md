@@ -9,11 +9,11 @@ Every defect, limitation and surprise met during the final qualification, with i
 | FQ-F03 | Info | environment | Both earlier long local runs were stopped by the agent session that launched them, not by Agent Bridge | Explained; S-16 BLOCKED |
 | FQ-F04 | Info | agent | Claude Code 2.1.346 selects "No, exit" first on its folder trust question | Handled by the harness |
 | FQ-F05 | Low | harness | The real-agent harness's terminal views sent no heartbeat and were disconnected after 120 seconds, as the protocol says | Fixed in the harness |
-| FQ-F06 | Medium | product or agent, open | Once, Claude Code 2.1.346 reported the Agent Bridge `Stop` hook as failed, and no `turn_completed` arrived for that turn | Under investigation |
+| FQ-F06 | Medium | product or agent, open | Once, Claude Code 2.1.346 reported the Agent Bridge `Stop` hook as failed, and no `turn_completed` arrived for that turn | Open: one in nine, not reproduced in eight with a hook log; cause unknown; documented |
 | FQ-F07 | Low | harness | The renderer scenarios deleted running sessions and named sessions that were prefixes of others | Fixed in the test |
-| FQ-F08 | Low | documentation | An interrupted Claude Code turn leaves the state "turn running"; the documentation does not say so | To document |
+| FQ-F08 | Low | documentation | An interrupted Claude Code turn leaves the state "turn running"; the documentation did not say so | Documented in agent-integrations.md |
 | FQ-F09 | Medium | adapter (Codex) | A Codex turn that ends in an error is reported as `turn_completed`; the documentation says such a turn reports nothing | Open; documented |
-| FQ-F10 | Low | documentation | An OpenCode answer interrupted with Esc is shown as "Turn failed" | To document |
+| FQ-F10 | Low | documentation | An OpenCode answer interrupted with Esc is shown as "Turn failed" | Documented in agent-integrations.md |
 | FQ-F11 | Low | harness | The N-07 repetitions ran as one Playwright run with `--repeat-each`, which the reconstruction scenarios do not support | Fixed in the harness |
 | FQ-F12 | Low | harness | The renderer test read terminal text from the page when WebGL drew it into a canvas | Fixed in the test |
 | FQ-F13 | Medium | web interface (accessibility) | A terminal's tab shows no focus indicator when reached with the keyboard; four other controls use the same classes | Open; product frozen |
@@ -69,7 +69,7 @@ Every defect, limitation and surprise met during the final qualification, with i
 
 - **What:** in run 3, a turn interrupted with Esc six seconds in gave `agent_turn_started` and nothing more: the state shown stayed "turn running", from the adapter, for that run. Claude Code runs no hook when the user interrupts a turn (its `Stop` hook runs when the agent finishes responding, not on an interruption), so the adapter has nothing to report.
 - **Effect:** the state is behind until the next event (a new prompt, an idle notification, the end of the run), or marked stale after 15 minutes ([adapter protocol, freshness](../adapter-protocol.md)). It is never shown as completed.
-- **To do:** say so in the Claude Code section of [agent-integrations.md](../agent-integrations.md#claude-code).
+- **Done:** said in the Claude Code section of [agent-integrations.md](../agent-integrations.md#claude-code).
 
 ## FQ-F09: a Codex turn that fails is reported as completed
 
@@ -82,7 +82,7 @@ Every defect, limitation and surprise met during the final qualification, with i
 
 - **What:** with OpenCode 1.19.4 answering with a real model, Esc twice interrupted the answer ("interrupted" on screen) and the plugin reported `agent_turn_failed` 8.4 seconds after the prompt: OpenCode sends `session.error` for an aborted answer, which the plugin maps to `turn_failed`. In the v0.5.1 qualification, an interruption while OpenCode waited for a refused model sent `session.idle` only.
 - **Effect:** the state shown is "Turn failed" after an interruption by the user. It is never shown as completed, which is what the adapter promises; the name is not exact.
-- **To do:** say so in the OpenCode section of [agent-integrations.md](../agent-integrations.md#opencode).
+- **Done:** said in the OpenCode section of [agent-integrations.md](../agent-integrations.md#opencode).
 
 ## FQ-F11: the N-07 repetitions were not repetitions
 
