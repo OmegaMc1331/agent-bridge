@@ -145,7 +145,22 @@ Run [49047152525](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49047
 
 Workflow "Browser engines" (`webkit.yml`, `scripts/engine-runs.sh`), on the published rc.2 binary of each runner.
 
-**N-07** (a tmux view moved to another group showed an earlier screen, seen once in WebKit for rc.1): `e2e/reconstruction.spec.ts`, one Playwright run per repetition, 100 repetitions on macOS Apple silicon and on macOS Intel, run [49048034817](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49048034817). The first attempt measured nothing (FQ-F11). Result: pending at the time of writing.
+**N-07** (a tmux view moved to another group showed an earlier screen, seen once in WebKit for rc.1): `e2e/reconstruction.spec.ts`, one Playwright run per repetition, 100 repetitions on macOS Apple silicon and on macOS Intel, run [49048034817](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49048034817). The first attempt measured nothing (FQ-F11). Then the same on Linux x64 in Chromium, Firefox and WebKit (`n07x`), and 30 more repetitions on each Mac with the output's position reported when a view falls behind.
+
+| Runner, engine | Runs | N-07 failures | Other failures | Run |
+|---|---|---|---|---|
+| macOS Apple silicon, WebKit | 100 | **12** | 2: WebKit's "Fetch API cannot load … due to access control checks" during a reload | [49048034817](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49048034817) |
+| macOS Intel, WebKit | 100 | **36** of 99 | 1: a repetition out of time before the test | [49048034817](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49048034817) |
+| Linux x64, Chromium | 100 | 0 | 0 | [49066469838](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49066469838) |
+| Linux x64, Firefox | 100 | 0 | 0 | [49066469838](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49066469838) |
+| Linux x64, WebKit | 100 | — | WebKit refused to start with Chromium's switches: the test's fault, fixed | [49066469838](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49066469838) |
+| Linux x64, Chromium, Firefox, WebKit (run again) | 100 each | 0 | 0 | [49103182710](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49103182710) |
+| macOS Apple silicon, WebKit, with offsets | 30 | 0 of 29 | 2: the same "Fetch API" message; an empty search count ([FQ-F20](FINDINGS.md#fq-f20-an-empty-search-count-in-webkit)) | [49104799735](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49104799735) |
+| macOS Intel, WebKit, with offsets | 30 | **6** | 0 | [49104799735](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49104799735) |
+
+In all 60 N-07 failures the view shows the same screen: each tmux pane two counts behind (`pane-one 53 │ pane-two 38` where the program shows `55 │ 40`), at the right size, for the 15 seconds the test waits. The daemon is right: a new connection receives the program's screen. The six failures with offsets settle where the fault is: the view had received every byte the program wrote (its position 29,909, the same as the daemon's and a terminal that never reconnected), with one connection, one snapshot, nothing waiting and no resynchronisation asked for, and yet what it draws lacks the last updates. The fault is in the browser's terminal (what xterm.js holds or draws after the tab's move), not in the daemon or the transport; and in WebKit on macOS only: 0 of 100 in WebKit on Linux, 0 of 200 in each of Chromium and Firefox. Over both runs: 12 of 129 moves on Apple silicon, 42 of 129 on Intel ([FQ-F16](FINDINGS.md#fq-f16-n-07-reproduced-a-moved-terminal-view-behind-in-webkit)).
+
+The test was also run three times in Playwright's WebKit on the Windows 11 qualification laptop (not an advertised configuration): N-07 passed each time; the history test ran out of its 90 seconds each time.
 
 **N-12 and the renderer** (WebGL out of memory in WebKit on Apple silicon for rc.1; terminals without WebGL): `e2e/renderer.spec.ts`, added in this qualification. A live terminal loses its WebGL context 20 times on purpose (`WEBGL_lose_context`) and must go on drawing without it and taking input; then 20 terminals at once each take input; the page must log no error. The graphics processor's name is reported as a real one so that the interface takes the WebGL path where the browser gives the page a working context at all.
 
