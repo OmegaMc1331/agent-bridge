@@ -505,6 +505,9 @@ export class TerminalConnection {
     const size = write.data.byteLength;
     this.pending += 1;
     this.sink.write(write.data, () => {
+      // xterm.js still runs this once the terminal is disposed: a closed view's queued steps and held
+      // writes must not reach it (RC3-07).
+      if (this.disposed) return;
       this.pending -= 1;
       this.backlog -= size;
       if (write.end !== undefined) {

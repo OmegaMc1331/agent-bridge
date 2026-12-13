@@ -368,6 +368,19 @@ describe("TerminalConnection", () => {
     expect(second?.texts()).toEqual([{ type: "ping" }]);
   });
 
+  // RC3-07: xterm.js still runs the callbacks of writes it was given after the terminal is disposed.
+  it("does nothing more to its terminal once disposed, whatever it had queued", () => {
+    const { sink, socket, connection } = setup();
+    attach(socket, true);
+    socket.frame(frame(1, 5, "abc"));
+    socket.message({ type: "resize", cols: 90, rows: 20 });
+    socket.frame(frame(1, 8, "def"));
+    connection.dispose();
+    sink.flush();
+    expect(sink.log).toEqual([]);
+    expect(sink.pending).toBe(0);
+  });
+
   it("closes its socket when disposed", () => {
     const { socket, connection } = setup();
     connection.dispose();
