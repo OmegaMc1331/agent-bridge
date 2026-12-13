@@ -17,10 +17,12 @@ Every defect, limitation and surprise met during the final qualification, with i
 | FQ-F11 | Low | harness | The N-07 repetitions ran as one Playwright run with `--repeat-each`, which the reconstruction scenarios do not support | Fixed in the harness |
 | FQ-F12 | Low | harness | The renderer test read terminal text from the page when WebGL drew it into a canvas | Fixed in the test |
 | FQ-F13 | Medium | web interface (accessibility) | A terminal's tab shows no focus indicator when reached with the keyboard; four other controls use the same classes | Open; product frozen |
-| FQ-F14 | Low | dependencies | `Cargo.lock` of the release pins four crate versions that crates.io has since yanked | Open; product frozen |
+| FQ-F14 | — | harness (withdrawn) | Four yanked crate versions were attributed to the release's `Cargo.lock`; they are in the lock file of `cargo-audit`, the tool the audit job installs | Withdrawn: the release's lock file is clean |
 | FQ-F15 | Low | harness | The renderer test of N-12 had the configuration's 90 seconds for all its rounds, which the macOS Apple silicon runner needs more than | Fixed in the test |
 | FQ-F16 | High | web interface (WebKit) | N-07 reproduced: in WebKit on macOS Apple silicon, a tmux view moved to another group showed an earlier screen in 12 of 100 runs, the daemon's screen right | Open; product frozen |
 | FQ-F17 | Medium | product or harness, open | S-15 on macOS Intel: 3 Git processes counted at the one sample after the idle period | Run again with diagnostics |
+| FQ-F18 | Low | web interface (WebKit) | WebKit logs WebGL errors when the interface uses more WebGL contexts than WebKit keeps, and when it releases contexts WebKit already took back | Open; product frozen |
+| FQ-F19 | Low | harness | The Safari check read WebDriver element references under a mistyped key, so it never found the interface Safari showed | Fixed in the script |
 
 ## FQ-F01: the SDK matrix failed every combination on a published release
 
@@ -110,12 +112,11 @@ Every defect, limitation and surprise met during the final qualification, with i
 - **Effect:** a person using the keyboard cannot see which tab, row or entry has the focus there (WCAG 2.4.7, Focus Visible). Everything still works with the keyboard; the dialogs, the sidebar and the buttons show their focus.
 - **Not fixed:** the product is frozen in this phase. The change is `outline-hidden` instead of `outline-none` on those five elements, with the walk-through as its test.
 
-## FQ-F14: yanked crate versions in the release's `Cargo.lock`
+## FQ-F14: yanked crate versions, withdrawn
 
-- **Where:** the "Dependency audit" job of CI on `main` (job 150885461870, 2026-12-13); `Cargo.lock` is the same as at the tag `v1.0.0-rc.2`.
-- **What:** cargo reported `serde` 1.0.229, `serde_core` 1.0.229, `serde_derive` 1.0.229 and `pin-project-lite` 0.2.17 as yanked on crates.io. `cargo audit` (1,641 advisories, 259 crates) found no vulnerability; its one warning, `unsafe-libyaml` unmaintained (RUSTSEC-2024-0449), is allowed and comes from `serde_yaml`, a development dependency only, not in the binaries. `npm audit` of the web interface (290 packages) and of the TypeScript SDK found nothing.
-- **Effect:** none known on the published binaries: a yanked version keeps working and builds from a lock file that names it. A crate is usually yanked for a defect, so the versions should be moved before a stable release; anyone building the crate without its lock file gets other versions.
-- **Not fixed:** the product and its lock file are frozen in this phase.
+- **What was recorded first:** the "Dependency audit" job of CI on `main` (job 150885461870) printed that `serde`, `serde_core` and `serde_derive` 1.0.229 and `pin-project-lite` 0.2.17 are yanked; this report attributed them to the release's `Cargo.lock`.
+- **What it was:** the warnings come from the job's first step, `cargo install cargo-audit --locked`, which builds `cargo-audit` from its own lock file. The release's `Cargo.lock` pins `serde` 1.0.230 and `pin-project-lite` 0.2.19, the same at `v1.0.0-rc.1` and `v1.0.0-rc.2`; it moved off `serde` 1.0.229 before v1.0.0-rc.1 (N-01 of the [v1.0.0-rc.1 audit](../v1.0.0-rc.1-audit.md#summary-of-findings)). `cargo audit` of the release's lock file (1,641 advisories, 259 crates) found no vulnerability and reported no yanked crate.
+- **Withdrawn.** Nothing to fix in the product.
 
 ## FQ-F15: the renderer test ran out of time on macOS Apple silicon
 
@@ -138,4 +139,17 @@ Every defect, limitation and surprise met during the final qualification, with i
 - **What:** the one check that failed is `resourcesReleased`: after the load and a 7-minute idle period, `GET /api/v1/status` counted 3 Git processes (`git.processes`) where the check wants none. Subscriptions, running requests, rate buckets and adapter credentials were released; no event was lost, no error, nothing relaunched by itself, every daemon life's memory levelled off, no process left after the stop. During the load the count reached 3 in 32 samples and was 0 in the last two minutes of it. The 19 sessions were still running during the idle period, with no client.
 - **Not known:** whether a status refresh was running at that moment or 3 processes never ended; the harness took one sample. The four other S-15 runs and every S-14 counted 0.
 - **Next:** the harness now records, in that case only, the daemon's Git programs and the count every 5 seconds for a minute; the check is unchanged. S-15 is running again on macOS Intel (run [49103364952](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49103364952)).
+
+## FQ-F18: WebGL errors logged by WebKit
+
+- **Where:** WebKit on macOS Apple silicon, the published rc.2 binary: the renderer test (run [49063140098](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49063140098)), the reconnect scenarios of the suite (Runtime qualification [49043140755](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49043140755), and two of five runs of [49052959599](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49052959599)).
+- **What:** the page's console showed "There are too many active WebGL contexts on this page, the oldest context will be lost" (17 times with 20 terminals open), "WebGL: INVALID_OPERATION: loseContext: context already lost" (16) and "WebGL: INVALID_OPERATION: delete: object does not belong to this context" (48 in the renderer test, 50 in a reconnect run). WebKit keeps a limited number of WebGL contexts per page and takes back the oldest; when a terminal then releases its renderer, it releases a context or objects WebKit has already taken back.
+- **Effect:** none seen: in the same runs every terminal went on drawing and taking input, and a terminal whose context was lost was drawn with the DOM. The tests count these messages as page errors, so those tests failed. No such message in Chromium or Firefox.
+- **Not fixed:** product frozen. Releasing a renderer whose context is already lost without calling WebGL would remove them.
+
+## FQ-F19: the Safari check could not see the interface
+
+- **Where:** "Browser engines" runs [49052763559](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49052763559), [49065330210](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49065330210) and [49066562793](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49066562793), `scripts/safari-check.mjs`.
+- **What:** Safari 27.2 opened the interface, signed in and showed it (screenshot and page text recorded by the diagnostics added for this), and safaridriver returned the elements looked for; the script read them under `element-6066-11e4-a52e-4f735466cecc` instead of the W3C key `element-6066-11e4-a52e-4f735466cecf`, so it found none and stopped after 20 seconds.
+- **Fixed** in the script; run again in [49104940963](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49104940963).
 

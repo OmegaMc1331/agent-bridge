@@ -216,7 +216,7 @@ During S-15 on Linux ARM64 the database grew from 9 to 19 MiB with the events ke
 
 **Security.**
 
-- Dependencies, 2026-12-13: `cargo audit` no vulnerability (one allowed warning, a development dependency); `npm audit` nothing in the web interface or the TypeScript SDK; four yanked crate versions in the lock file ([FQ-F14](FINDINGS.md#fq-f14-yanked-crate-versions-in-the-releases-cargolock)).
+- Dependencies, 2026-12-13: `cargo audit` no vulnerability (one allowed warning, a development dependency); `npm audit` nothing in the web interface or the TypeScript SDK; no yanked crate in the release's lock file (four yanked versions first attributed to it belong to the audit tool's own lock file: [FQ-F14](FINDINGS.md#fq-f14-yanked-crate-versions-withdrawn), withdrawn).
 - Adapter credentials, with real agents: each run's credential was refused (`401 credential_expired`) once its run ended, while the next run ran, and once the adapter was turned off (Claude Code, Codex, OpenCode); one credential active per running session; the credential reached the agent's own environment only (read by a shell command typed into the agent, written to a file outside the repository); Codex shows it as `[REDACTED_SECRET]` in its transcript.
 - Native settings: no agent's configuration was changed by Agent Bridge (byte-for-byte checks of Claude Code's `settings.json`, Codex's `config.toml` and OpenCode's configuration folder); Antigravity's changed only by its own record of the folders trusted in its own question. No approval policy or permission mode was changed; no option that skips permissions was used.
 - Browser sign-in: the end-to-end suite (passed, see above) checks that a visit without the one-time link is refused and that the link cannot be used twice.
