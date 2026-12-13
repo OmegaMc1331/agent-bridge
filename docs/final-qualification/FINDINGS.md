@@ -14,6 +14,8 @@ Every defect, limitation and surprise met during the final qualification, with i
 | FQ-F08 | Low | documentation | An interrupted Claude Code turn leaves the state "turn running"; the documentation does not say so | To document |
 | FQ-F09 | Medium | adapter (Codex) | A Codex turn that ends in an error is reported as `turn_completed`; the documentation says such a turn reports nothing | Open; documented |
 | FQ-F10 | Low | documentation | An OpenCode answer interrupted with Esc is shown as "Turn failed" | To document |
+| FQ-F11 | Low | harness | The N-07 repetitions ran as one Playwright run with `--repeat-each`, which the reconstruction scenarios do not support | Fixed in the harness |
+| FQ-F12 | Low | harness | The renderer test read terminal text from the page when WebGL drew it into a canvas | Fixed in the test |
 
 ## FQ-F01: the SDK matrix failed every combination on a published release
 
@@ -79,3 +81,17 @@ Every defect, limitation and surprise met during the final qualification, with i
 - **What:** with OpenCode 1.19.4 answering with a real model, Esc twice interrupted the answer ("interrupted" on screen) and the plugin reported `agent_turn_failed` 8.4 seconds after the prompt: OpenCode sends `session.error` for an aborted answer, which the plugin maps to `turn_failed`. In the v0.5.1 qualification, an interruption while OpenCode waited for a refused model sent `session.idle` only.
 - **Effect:** the state shown is "Turn failed" after an interruption by the user. It is never shown as completed, which is what the adapter promises; the name is not exact.
 - **To do:** say so in the OpenCode section of [agent-integrations.md](../agent-integrations.md#opencode).
+
+## FQ-F11: the N-07 repetitions were not repetitions
+
+- **Where:** Browser engines [49045844406](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49045844406), job "N-07, tmux view after a move (macos-latest, WebKit)".
+- **What:** `scripts/engine-runs.sh` ran `e2e/reconstruction.spec.ts` with `--repeat-each 10`, ten times. The scenarios set up their repository once per run, in `beforeAll`; a repeated test started a second set-up in the same folder, whose first commit failed ("Command failed: git … commit"), so 90 of 100 runs failed before any terminal was opened, and the other scenarios were skipped. Nothing about N-07 was measured.
+- **Fix:** one Playwright run per repetition (`cfe4992`). No product file changed.
+- **Re-run:** [49048034817](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49048034817).
+
+## FQ-F12: the renderer test read text that WebGL draws into a canvas
+
+- **Where:** Browser engines [49046996940](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49046996940), job "N-12, drawing without WebGL (ubuntu-latest, chromium)".
+- **What:** "many terminals at once" looked for the typed line in the page's text. Chromium on that runner gave the page a working WebGL 2 context, so the terminals were drawn with WebGL, into a canvas, and the page held no text: the line had reached the program (the daemon's screen had it), the test could not see it. The first test, where the context is lost and the DOM draws, passed with 20 losses.
+- **Fix:** with WebGL, the test checks that the canvas is drawn at the terminal's size and that the line reached the program; with the DOM, the page's text as before (`491a20e`). No product file changed.
+- **Re-run:** [49049656470](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49049656470).

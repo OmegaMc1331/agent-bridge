@@ -6,26 +6,38 @@ Updated as the work goes on, so that it can be resumed from here.
 |---|---|
 | Branch | `final-qualification` |
 | Product qualified | v1.0.0-rc.2: published binaries; product code of `aba9b36` |
-| Milestone in progress | A, B and F started; the Runtime qualification runs on GitHub |
-| Milestones done | — |
+| Milestone in progress | Waiting for the macOS runners (N-07, the renderer, Safari, the WebKit suite, macOS jobs of the qualification); then the readiness decision |
+| Milestones done | Real agents on Windows (Claude Code, Codex, OpenCode, Antigravity); native agents on four of five targets; upgrades and installers on four of five; SDK matrix on Ubuntu and Windows |
 
 ## Runs started
 
 | Run | Workflow | Ref | Inputs | State |
 |---|---|---|---|---|
-| [49043140755](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49043140755) | Runtime qualification | `6d3318b` | `release=v1.0.0-rc.2`, `jobs=all` | Running; the SDK matrix failed on a harness defect (FQ-F01) |
-| [49044319186](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49044319186) | Runtime qualification | `2b1b509` | `release=v1.0.0-rc.2`, `jobs=sdk-matrix` | Queued: the SDK matrix after the fix of FQ-F01 |
-| [49043471035](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49043471035) | Native agents | `22c7783` | `release=v1.0.0-rc.2` | Running; the interface check stopped on a harness defect (FQ-F02) |
+| [49043140755](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49043140755) | Runtime qualification | `6d3318b` | `release=v1.0.0-rc.2`, `jobs=all` | Running; only failures so far: the SDK matrix (FQ-F01) |
+| [49044319186](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49044319186) | Runtime qualification | `2b1b509` | `release=v1.0.0-rc.2`, `jobs=sdk-matrix` | Ubuntu and Windows pass; macOS queued |
+| [49043471035](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49043471035) | Native agents | `22c7783` | `release=v1.0.0-rc.2` | Done; the interface check stopped on a harness defect (FQ-F02) |
 | [49044760039](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49044760039) | Native agents | `f7a0161` | `release=v1.0.0-rc.2` | Cancelled before it started, replaced by the next |
-| [49045374768](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49045374768) | Native agents | `8c7284f` | `release=v1.0.0-rc.2` | Queued: after FQ-F02, and without `CI` set (Gemini CLI) |
-| [49045844406](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49045844406) | Browser engines | `5aa8829` | `release=v1.0.0-rc.2`, 100 repetitions, 20 rounds, 5 suite runs | Queued |
+| [49045374768](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49045374768) | Native agents | `8c7284f` | `release=v1.0.0-rc.2` | Four targets done (Gemini CLI exit 41 under `CI`); cancelled before macOS Apple silicon, replaced by the next |
+| [49047152525](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49047152525) | Native agents | `21729bb` | `release=v1.0.0-rc.2` | Four targets pass; macOS Apple silicon queued |
+| [49045844406](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49045844406) | Browser engines | `5aa8829` | 100 repetitions, 20 rounds, 5 suite runs | N-07 jobs ran the harness wrongly (one Playwright run for all repetitions, FQ-F11); renderer jobs on the first version of the test (FQ-F07); cancelled before the suite ran |
+| [49046996940](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49046996940) | Browser engines | `a21cc36` | `jobs=renderer` | Linux Firefox pass; Linux Chromium failed on the test (FQ-F12); macOS queued |
+| [49048034817](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49048034817) | Browser engines | `cfe4992` | `jobs=n07`, 100 repetitions | Queued (both Macs) |
+| [49049656470](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49049656470) | Browser engines | `491a20e` | `jobs=renderer`, 20 rounds | Linux Chromium and Firefox pass; macOS queued |
+| [49052763559](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49052763559) | Browser engines | `b840a77` | `jobs=safari` | Queued (both Macs) |
+| [49052959599](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49052959599) | Browser engines | `b840a77` | `jobs=suite`, 5 runs | Queued |
+| [49046078161](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49046078161) | Upgrades of a published release | `b5f2c37` | 4 sources × 5 targets | 19 of 20 pass; one queued |
+| [49046104581](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49046104581) | Published release | `b5f2c37` | `v1.0.0-rc.2` | 4 of 5 targets pass; one queued |
 
 ## Local runs
 
+All on Windows 11 with the published rc.2 binary, one agent at a time, with `scripts/agent-turns.mjs`; screens kept on the machine only.
+
 | Run | What | State |
 |---|---|---|
-| Claude Code 1 | `scripts/agent-turns.mjs --agent claude-code`, published rc.2 binary | Done; the harness could not answer the approval question (fixed); product behaviour recorded |
-| Claude Code 2 | The same, after the fix | Running |
+| Claude Code 1 to 3, and 6 short trials | The full scenario; hook logs | Done ([RESULTS.md](RESULTS.md#claude-code-regression-fq-ac14)) |
+| Codex 1 to 3 | The full scenario; a refused model; a failed turn alone | Done ([RESULTS.md](RESULTS.md#fq-q02-codex-cli-authenticated)) |
+| OpenCode 1 to 6 | The full scenario; an approval; failure attempts | Done ([RESULTS.md](RESULTS.md#fq-q03-opencode-authenticated)) |
+| Antigravity, dry run and 1 | The full scenario with the interface checks | Done ([RESULTS.md](RESULTS.md#fq-q04-antigravity-cli-authenticated)) |
 
 ## Long campaigns
 
@@ -47,4 +59,4 @@ Updated as the work goes on, so that it can be resumed from here.
 
 ## Next action
 
-Local real-agent runs on Windows, one at a time; agents on Linux and macOS runners; the WebKit and Safari workflows.
+Collect the macOS jobs as they finish; the readiness table and the final report.
