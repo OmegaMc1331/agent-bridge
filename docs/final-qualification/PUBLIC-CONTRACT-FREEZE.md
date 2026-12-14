@@ -57,3 +57,16 @@ The same twelve results on Ubuntu (job 150876832527), Windows (job 150876832514)
 ## OpenAPI against real answers
 
 `openapi_the_file_describes_the_integration_api_as_it_answers` runs every route of the integration API against a daemon built from the same source as v1.0.0-rc.2 and compares the answers with `api/openapi.yaml`; it passed in CI on the release commit (run 49027064596) and in the daemon tests of the final qualification's runs. The OpenAPI document is the same as in v0.5.1 and v1.0.0-rc.1.
+
+## Changes in v1.0.0-rc.3
+
+The classification above holds for v1.0.0-rc.3; this record of rc.2 is not rewritten. What changed within it ([audit](../v1.0.0-rc.3-audit.md)):
+
+| Contract | Class | Change | Evidence |
+|---|---|---|---|
+| The Codex CLI adapter | Experimental | The end of a Codex turn is reported as `input_requested` with the detail `prompt`, no longer as `turn_completed`: Codex runs its notify program after an answer and after an error alike (FQ-F09). Settings → Integrations declares `input_requested`, seen with 0.175.0 | `a_codex_turn_end_is_reported_as_waiting_at_the_prompt_never_as_completed`; a real Codex 0.175.0 on Windows, failed and answered turns |
+| The OpenCode adapter | Experimental | A `session.error` naming `MessageAbortedError` is reported as `turn_interrupted`; any other error is still `turn_failed`; `session.idle` is still `unknown` (FQ-F10) | `rc23_opencode_reports_the_end_of_a_turn_as_unknown_never_as_completed`; a real OpenCode 1.19.4 on Windows, an answer stopped with Esc |
+| `agent-bridge adapter hook <adapter>`, `agent-bridge adapter notify <adapter>` | Stable | Still exit 0 and print nothing; they now read one JSON value without waiting for the end of their input, and end at most 4 seconds after they start (FQ-F06) | `rc3_14_a_hook_ends_with_success_in_time_however_its_input_and_agent_bridge_behave`; EXT-25 |
+| The adapter protocol | Stable, 1.0 | Unchanged; its documentation now says that `turn_completed`, `turn_failed` and `turn_interrupted` are reported only when the agent says so, and that a stale state is never turned into another | [adapter protocol](../adapter-protocol.md) |
+
+The integration API (1.1), the OpenAPI document, the SDKs' interfaces, the database schema (5) and the command line are unchanged.
