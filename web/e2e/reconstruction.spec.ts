@@ -62,6 +62,10 @@ const NETWORK_REPORTS = [
 // e2e/reconnect.spec.ts): accepted only while the page reloads.
 const CUT_REQUEST =
   /^Fetch API cannot load http:\/\/localhost:\d+\/api\/v1\/\S+ due to access control checks\.$/;
+// The page's report of its own workspace save refused while it reloads: a save still being sent when the
+// page is left is handed over again ("pagehide"), and the daemon refuses the second copy as already saved
+// (v0.5.1, N-09). Accepted only while the page reloads.
+const HANDOVER_REFUSED = /the server responded with a status of 409 \(Conflict\)/;
 let reloading = false;
 
 let browser: Browser;
@@ -112,6 +116,9 @@ function watch(target: Page): Page {
     if (message.type() !== "error") return;
     if (NETWORK_REPORTS.some((report) => report.test(message.text()))) return;
     if (reloading && CUT_REQUEST.test(message.text())) return;
+    const refused =
+      HANDOVER_REFUSED.test(message.text()) && message.location().url.endsWith("/api/v1/workspace");
+    if (reloading && refused) return;
     if (!isWebglLostReport(message)) pageErrors.push(consoleReport(message));
   });
   return target;
