@@ -5,12 +5,18 @@
 // off, and the agent's own configuration compared before and after.
 //
 //   node scripts/agent-turns.mjs --agent claude-code|codex|opencode|antigravity --work <empty folder>
-//     [--out result.json] [--screens <folder>]
+//     [--out result.json] [--screens <folder>] [--series N] [--hook-log <file>]
+//
+// --series adds N more turns after the first task, of several kinds (a file written, a reply without
+// a tool, several tools, the view closed during the turn, an interruption, the session restarted every
+// 25 turns, two busy processes during the middle third), each checked for its turn events, and with
+// --hook-log the agent's own record of its hooks (Claude Code's --debug=hooks, kept on this machine):
+// the hook, its exit status and duration, nothing it was given or printed.
 //
 // It records event kinds, states, timings, exit codes and hashes, never what the agent printed or
 // was told. The screen is read only to know when to type; --screens writes it to a local folder to
 // find out why a step waited in vain, and must never be published.
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -39,6 +45,8 @@ const { values: options } = parseArgs({
     // Closes the terminal view right after the task is typed and opens it again once the file is
     // written: the turn then ends with no client attached, as when a browser is closed.
     "detached-task": { type: "boolean", default: false },
+    series: { type: "string", default: "0" },
+    "hook-log": { type: "string" },
   },
 });
 if (!options.agent || !options.work) {
@@ -493,6 +501,196 @@ async function reportWith(credential) {
   return { status: response.status, code: body.code ?? body.error?.code ?? null };
 }
 
+// --- A series of turns (--series) ---------------------------------------------------------------
+
+const eventsAfter = async (sessionId, after) =>
+  (await api("GET", `/api/v1/supervision/events?session_id=${sessionId}&after=${after}&limit=500`)).events.sort((left, right) => left.sequence - right.sequence);
+
+// Claude Code's record of its hooks (--debug=hooks), reduced to the hook, its exit status and its
+// duration; the command and anything else on the line are dropped.
+function hookRecord(file, from, to) {
+  if (!file || !existsSync(file)) return null;
+  const found = [];
+  for (const line of readFileSync(file, "utf8").split("\n")) {
+    const at = Date.parse(line.slice(0, 24));
+    if (!(at >= from && at <= to) || !line.includes("Hooks:")) continue;
+    const finished = /Hooks: (\w+)(?::\w+)? .* finished with status (-?\d+) \((\d+)ms\)/.exec(line);
+    if (finished) found.push({ hook: finished[1], status: Number(finished[2]), ms: Number(finished[3]), atMs: at - from });
+    else if (/fail|error|timed out|cancel/i.test(line)) found.push({ hook: /Hooks: (\w+)/.exec(line)?.[1] ?? "?", problem: (/(failed|error|timed out|cancel\w*)/i.exec(line)?.[1] ?? "?").toLowerCase(), atMs: at - from });
+  }
+  return found;
+}
+
+const TURN_PROMPTS = {
+  file: (k, mark) => `Create a file named turn-${k}.txt in the current folder containing exactly ${mark} on one line. Do not create or change any other file.`,
+  reply: () => "Reply with the single word ok and nothing else. Do not use any tool.",
+  tools: (k) => `List the files in the current folder with a shell command, then create a file named tools-${k}.txt containing only the number of entries it listed. Do not create or change any other file.`,
+  detached: () => "Write a paragraph of about one hundred words on why automated tests matter. Do not use any tool.",
+  interrupt: () => "Count from 1 to 300, one number per line, slowly, explaining each number in a sentence. Do not use any tool.",
+};
+
+function turnKind(k) {
+  if (k % 10 === 7) return "interrupt";
+  return ["file", "reply", "tools", "detached", "reply"][(k - 1) % 5];
+}
+
+// Two processes that keep a processor each busy: a machine doing something else meanwhile.
+function busyProcessors(count) {
+  return Array.from({ length: count }, () => spawn(process.execPath, ["-e", "for(;;){}"], { stdio: "ignore" }));
+}
+
+async function series(count, { session, worktree, token, terminal, result }) {
+  const record = { planned: count, turns: [], restarts: [], load: { processes: 2, from: Math.floor(count / 3) + 1, to: Math.floor((2 * count) / 3) } };
+  result.series = record;
+  const expected = new Set(["qualification.txt"]);
+  let busy = [];
+  let run = 1;
+  // The state the previous turn left. After an interrupted turn it is still "turn running" (Claude
+  // Code runs no hook on an interruption), and the next turn's `turn_started` changes nothing: the
+  // adapter protocol answers it `unchanged` and records nothing (adapter-protocol.md, Answers). Its
+  // UserPromptSubmit hook must still have run.
+  let stateBefore = null;
+  try {
+    for (let k = 1; k <= count; k++) {
+      if (k === record.load.from && record.load.to >= record.load.from) busy = busyProcessors(record.load.processes);
+      if (k === record.load.to + 1) busy.splice(0).forEach((child) => child.kill());
+
+      // A new run of the agent every 25 turns, as after closing it.
+      if (k > 1 && k % 25 === 1) {
+        const restart = { beforeTurn: k };
+        const before = await lastSequence(session.id);
+        await terminal.type(CLEAR_LINE);
+        await terminal.submit(recipe.exit);
+        const exited = await waitUntilExited(session.id, 60_000);
+        restart.exited = exited ? { status: exited.status, exitCode: exited.exit_code ?? null } : "stopped by Agent Bridge";
+        if (!exited) await api("POST", `/api/v1/sessions/${session.id}/stop`);
+        terminal.close();
+        await api("POST", `/api/v1/sessions/${session.id}/restart`);
+        run++;
+        terminal = view(session.id, token, `run-${run}`);
+        await terminal.attached;
+        restart.ready = await answerQuestions(terminal, {}, 120_000);
+        restart.connected = Boolean(await waitForEvent(session.id, ["agent_connected"], 30_000).then(async () => (await eventsAfter(session.id, before)).find((event) => event.kind === "agent_connected")));
+        record.restarts.push(restart);
+        stateBefore = null;
+        if (!restart.ready || !restart.connected) {
+          record.failedAt = { turn: k, why: "the agent was not ready again after its restart" };
+          break;
+        }
+      }
+
+      const kind = turnKind(k);
+      const mark = `fq2-${randomBytes(5).toString("hex")}`;
+      const turn = { k, kind, run, underLoad: busy.length > 0, approvals: 0 };
+      if (recipe.approve.screen.test(await terminal.text())) {
+        turn.questionLeftOpen = true;
+        await terminal.type(ESC);
+        await sleep(2000);
+      }
+      await terminal.type(CLEAR_LINE);
+      const before = await lastSequence(session.id);
+      const startedWall = Date.now();
+      const started = now();
+      await terminal.submit(TURN_PROMPTS[kind](k, mark));
+      const file = kind === "file" ? `turn-${k}.txt` : kind === "tools" ? `tools-${k}.txt` : null;
+      if (file) expected.add(file);
+      const seen = () => eventsAfter(session.id, before);
+
+      if (kind === "interrupt") {
+        await sleep(6000);
+        for (const key of recipe.interrupt) await terminal.type(key);
+        await terminal.quiet(3000, 30_000);
+        await sleep(5000);
+      } else if (kind === "detached") {
+        terminal.close();
+        const deadline = now() + 180_000;
+        while (now() < deadline && !(await seen()).some((event) => event.kind === "agent_turn_completed")) await sleep(1000);
+        turn.endedWhileDetached = (await seen()).some((event) => event.kind === "agent_turn_completed");
+        terminal = view(session.id, token, `after-turn-${k}`);
+        await terminal.attached;
+        await sleep(1500);
+      } else {
+        const deadline = now() + 240_000;
+        let quietSince = null;
+        while (now() < deadline) {
+          if ((await seen()).some((event) => event.kind === "agent_turn_completed")) break;
+          const screen = await terminal.text();
+          if (recipe.approve.screen.test(screen) && turn.approvals < 4) {
+            await terminal.quiet(1000, 4000);
+            turn.approvals += 1;
+            turn.approved = await choose(terminal, recipe.approve.choice);
+            await sleep(2000);
+            quietSince = null;
+            continue;
+          }
+          // Waiting at its prompt with nothing drawn for a while and no end of turn reported: given
+          // half a minute more, then recorded as missing.
+          if (recipe.ready.test(screen) && (await terminal.quiet(5000, 6000))) {
+            quietSince ??= now();
+            if (now() - quietSince > 30_000) break;
+          } else quietSince = null;
+          await sleep(1000);
+        }
+      }
+      await sleep(1500);
+      const list = await seen();
+      const at = (wanted) => {
+        const found = list.find((event) => event.kind === wanted);
+        return found ? Math.round(found.occurred_at - startedWall) : null;
+      };
+      turn.ms = elapsed(started);
+      turn.events = kinds(list);
+      turn.startedMs = at("agent_turn_started");
+      turn.completedMs = at("agent_turn_completed");
+      turn.state = (await supervisionRow(session.id))?.agentState ?? null;
+      turn.hooks = hookRecord(options["hook-log"] && resolve(options["hook-log"]), startedWall - 1000, Date.now());
+      if (file) {
+        const path = join(worktree.path, file);
+        const content = existsSync(path) ? readFileSync(path, "utf8").trim() : null;
+        turn.fileOk = kind === "file" ? content === mark : content !== null && /^\d+$/.test(content);
+      }
+      turn.otherChanges = git(worktree.path, "status", "--porcelain", "--untracked-files=all")
+        .split("\n")
+        .filter((line) => line && !expected.has(line.slice(3).trim())).length;
+
+      const problems = [];
+      turn.stateBefore = stateBefore;
+      if (turn.startedMs === null) {
+        const unchanged = stateBefore === "turn_running";
+        const prompted = turn.hooks?.some((hook) => hook.hook === "UserPromptSubmit" && hook.status === 0);
+        if (!unchanged) problems.push("no turn_started");
+        else if (turn.hooks && !prompted) problems.push("no turn_started, and no UserPromptSubmit hook in the log");
+        else turn.startedUnchanged = true;
+      }
+      if (kind === "interrupt") {
+        if (turn.completedMs !== null) problems.push("an interrupted turn reported as completed");
+      } else {
+        if (turn.completedMs === null) problems.push("no turn_completed");
+        if (kind === "detached" && !turn.endedWhileDetached) problems.push("not completed while no view was attached");
+        if (file && !turn.fileOk) problems.push("the file is not as asked");
+      }
+      if (turn.otherChanges > 0) problems.push("other files changed");
+      if (turn.hooks && turn.hooks.some((hook) => hook.problem || hook.status !== 0)) problems.push("a hook did not end with status 0");
+      if (turn.events.some((kind) => kind === "agent_turn_failed")) problems.push("turn_failed");
+      turn.ok = problems.length === 0;
+      if (problems.length) turn.problems = problems;
+      stateBefore = turn.state;
+      record.turns.push(turn);
+      console.log(`turn ${k} ${kind} ${turn.ok ? "ok" : `FAILED: ${problems.join(", ")}`} (${turn.ms} ms)`);
+      if (!turn.ok) {
+        record.failedAt = { turn: k, why: problems.join(", ") };
+        break;
+      }
+    }
+  } finally {
+    busy.forEach((child) => child.kill());
+  }
+  record.completed = record.turns.filter((turn) => turn.ok).length;
+  const durations = (kind) => record.turns.filter((turn) => turn.kind === kind && turn.completedMs !== null).map((turn) => turn.completedMs);
+  record.completedMsByKind = Object.fromEntries(["file", "reply", "tools", "detached"].map((kind) => [kind, durations(kind)]));
+  return terminal;
+}
+
 async function main() {
   const result = { agent: options.agent, startedAt: new Date().toISOString(), steps: {} };
   const marker = `fq-${options.agent}-${randomBytes(6).toString("hex")}`;
@@ -537,6 +735,7 @@ async function main() {
         : {};
   Object.assign(profileEnv, options.env ? JSON.parse(options.env) : {});
   const profileArgs = [...(recipe.args ?? []), ...(options.extra ? JSON.parse(options.extra) : [])];
+  if (options["hook-log"]) profileArgs.push("--debug=hooks", "--debug-file", resolve(options["hook-log"]));
   if (options.agent === "codex") {
     // Codex decides trust for a working tree by its repository's main folder. A `-c` key is split
     // at every dot, so that folder's path must have none.
@@ -557,7 +756,7 @@ async function main() {
     adapter: recipe.adapter,
   });
   const profile = await api("GET", `/api/v1/agents/${options.agent}`);
-  result.profile = { command: profile.command, args: profile.args.map((arg) => (arg.toLowerCase().includes(work.toLowerCase().replaceAll("/", "\\")) || arg.includes(work) ? "projects.<synthetic folder>.trust_level=\"trusted\"" : arg)), adapter: profile.adapter, availability: profile.availability.status };
+  result.profile = { command: profile.command, args: profile.args.map((arg) => (arg.toLowerCase().includes(work.toLowerCase().replaceAll("/", "\\")) || arg.includes(work) ? "projects.<synthetic folder>.trust_level=\"trusted\"" : arg === resolve(options["hook-log"] ?? "") ? "<hook log>" : arg)), adapter: profile.adapter, availability: profile.availability.status };
   result.agentVersion = spawnSync(profile.availability.path, ["--version"], { encoding: "utf8", timeout: 30_000 }).stdout?.trim().split(/\r?\n/)[0] ?? null;
 
   const token = await browserToken();
@@ -670,27 +869,35 @@ async function main() {
     return result;
   }
 
+  if (Number(options.series) > 0) {
+    terminal = await series(Number(options.series), { session, worktree, token, terminal, result });
+  }
+
   // 3. An interrupted task: the end of a turn must not be reported as a success. A question still
   // open is cancelled first, so that nothing typed lands in it.
-  if (recipe.approve.screen.test(await terminal.text())) {
-    result.steps.task.questionLeftOpen = true;
-    await terminal.type(ESC);
-    await sleep(3000);
+  // Not when the series stopped at a failure: no further turn is sent.
+  if (result.series?.failedAt) result.steps.interrupted = { skipped: "the series stopped at a failure" };
+  else {
+    if (recipe.approve.screen.test(await terminal.text())) {
+      result.steps.task.questionLeftOpen = true;
+      await terminal.type(ESC);
+      await sleep(3000);
+    }
+    if (!(await answerQuestions(terminal, {}, 30_000))) result.steps.task.notReadyAfterTask = true;
+    const interruptBefore = await lastSequence(session.id);
+    const interruptStartedAt = Date.now();
+    await terminal.submit("Count from 1 to 300, one number per line, slowly, explaining each number in a sentence.");
+    await sleep(6000);
+    for (const key of recipe.interrupt) await terminal.type(key);
+    // Long enough for an agent's own "waiting for input" notice after an interruption, if it sends one.
+    await sleep(70_000);
+    await terminal.shot("after-interrupt");
+    result.steps.interrupted = {
+      events: kinds(await events(session.id, interruptBefore)),
+      timeline: timeline(await events(session.id, interruptBefore), interruptStartedAt),
+      state: await supervisionRow(session.id),
+    };
   }
-  if (!(await answerQuestions(terminal, {}, 30_000))) result.steps.task.notReadyAfterTask = true;
-  const interruptBefore = await lastSequence(session.id);
-  const interruptStartedAt = Date.now();
-  await terminal.submit("Count from 1 to 300, one number per line, slowly, explaining each number in a sentence.");
-  await sleep(6000);
-  for (const key of recipe.interrupt) await terminal.type(key);
-  // Long enough for an agent's own "waiting for input" notice after an interruption, if it sends one.
-  await sleep(70_000);
-  await terminal.shot("after-interrupt");
-  result.steps.interrupted = {
-    events: kinds(await events(session.id, interruptBefore)),
-    timeline: timeline(await events(session.id, interruptBefore), interruptStartedAt),
-    state: await supervisionRow(session.id),
-  };
 
   // 4. The terminal closed and opened again, as a browser is.
   const shown = await terminal.text();
