@@ -224,17 +224,18 @@ function programOf(pid) {
   return basename((listed ?? "").replaceAll('"', "").trim());
 }
 
-// The daemon's warnings and errors over the whole run, the last fifty of them;
-// the logs go with the home at the end.
+// The daemon's warnings and errors over the whole run, the logs going with the home at the end: the
+// last thousand, each without the text of the statement a slow one names (its summary and time stay),
+// so that a failure can be set against what the daemon met at that moment.
 function daemonWarnings() {
   const folder = join(home, "data", "logs");
   const lines = [];
   for (const name of existsSync(folder) ? readdirSync(folder).sort() : []) {
     for (const line of readFileSync(join(folder, name), "utf8").split("\n")) {
-      if (/\b(WARN|ERROR)\b/.test(line)) lines.push(line);
+      if (/\b(WARN|ERROR)\b/.test(line)) lines.push(line.replace(/db\.statement="(?:[^"\\]|\\.)*"/, "db.statement=…"));
     }
   }
-  return { count: lines.length, last: lines.slice(-50) };
+  return { count: lines.length, last: lines.slice(-1000) };
 }
 
 // Tokens are given whole days at most; while the daemon is stopped, a batch
