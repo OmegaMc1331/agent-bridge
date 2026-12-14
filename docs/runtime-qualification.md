@@ -182,7 +182,7 @@ AGENT_BRIDGE_BIN=<published agent-bridge> node scripts/endurance.mjs --scenario 
 
 **Where it can run.** Not on the hosted runners, which stop a job after six hours. It needs a machine used for nothing else for the whole day, with enough memory that nothing on it stops the run: S-15 peaked at 129 MiB for the daemon on the runners; the harness, at under 100 MiB; at least 8 GiB of memory with 4 GiB free throughout, four processor cores, 10 GB of free disk, and a power plan that never sleeps. Run it detached from any interactive session (a service, `nohup`, or a scheduled task), so that nothing that ends the session ends the run, and keep the machine's own logs of the period to tell a harness stop from a machine event.
 
-**State.** Not run for v1.0.0-rc.2: no such machine was available in the final qualification ([FQ-Q01](final-qualification/RESULTS.md)).
+**State.** Not run for v1.0.0-rc.2 nor for v1.0.0-rc.3: no such machine was available ([FQ-Q01](final-qualification/RESULTS.md)), and by the maintainer's decision it is not split into shorter runs. It is to be run, as above, on the published binary of the candidate meant to become 1.0.0; until it has passed, that candidate is not ready for a stable release.
 
 ## Session activity
 
