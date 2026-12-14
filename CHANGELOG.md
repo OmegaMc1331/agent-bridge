@@ -4,6 +4,33 @@ All notable changes to Agent Bridge are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [1.0.0-rc.3] - 2026-12-14
+
+The third release candidate of 1.0.0, published as a pre-release: installers keep installing v0.5.1 unless you name the candidate. It is v1.0.0-rc.2 with the fixes its final qualification asked for, and nothing else. The integration API stays at version 1.1, the adapter protocol at 1.0 and the database at schema 5. What was found is in the [audit](docs/v1.0.0-rc.3-audit.md); what was run, in the [qualification](docs/v1.0.0-rc.3-qualification.md).
+
+### Fixed
+
+- **A terminal view behind its program after a change of the scrollback** (FQ-F16): changing the number of history lines while a program that keeps part of the screen for itself was drawing, as tmux does with its status line, made the open view scroll the whole screen where the program scrolls only its region. The view then stayed wrong until the program set its region again; it was seen when a tab was moved to another group in WebKit on macOS, two rows behind tmux. A view now keeps the region, and a cursor waiting at the end of a line, when the scrollback changes.
+- **A view closed while it was being rebuilt** no longer acts on its closed terminal.
+- **Keyboard focus** (FQ-F13): the tab of the open terminal, the rows of the supervision table, the entries of the folder browser and two lists of the Git panel show the focus outline when reached with the keyboard. They had none.
+- **Codex** (FQ-F09): the end of a Codex turn is reported as Codex waiting at its prompt (`input_requested`), never as a completed turn. Codex runs its `notify` program after an answer and after an error alike, with nothing that tells them apart, and a failed turn was shown as "Turn completed".
+- **OpenCode** (FQ-F10): an answer stopped by the user is reported as interrupted (`turn_interrupted`); it was reported as failed. Any other error is still a failed turn, and the end of a turn is still unknown.
+- **Hook command** (FQ-F06): `agent-bridge adapter hook` and `agent-bridge adapter notify` read the one JSON value they are given without waiting for the end of their input, and end with success at most four seconds after they start, whatever Agent Bridge and the agent do.
+
+### Changed
+
+- Version 1.0.0-rc.3 for the product and both SDKs.
+- Settings → Integrations: Codex declares `input_requested` (seen with 0.175.0) instead of `turn_completed`; OpenCode declares `turn_interrupted` (seen with 1.19.4). These adapters stay experimental; their events changed within adapter protocol 1.0 ([compatibility policy](docs/compatibility-policy.md)).
+
+### Known limitations
+
+- Agent Bridge cannot tell from Codex whether a turn succeeded, nor from OpenCode whether an idle session finished its answer; the terminal shows it.
+- Claude Code runs no hook when a turn is interrupted: the state stays "turn running" until its next event, and is marked stale after 15 minutes. A `Stop` hook reported as failed once in 19 turns with rc.2 was not reproduced; its cause is not established. No real Claude Code turn was run for this candidate.
+- In WebKit on the hosted macOS Intel runner, the first page of a new browser sometimes never loaded during the test campaigns (6 of 450 repetitions; once in 100 with v1.0.0-rc.2), though the daemon answered the same page at once. Why is not known.
+- S-15, the four-hour endurance scenario, failed on hosted Windows runners in two of the candidate's four runs, each time while the runner held up the test and the daemon; the published v1.0.0-rc.2 failed the same way in one of three runs ([qualification](docs/v1.0.0-rc.3-qualification.md#s-15-on-windows)).
+- The other known limitations of v1.0.0-rc.1 and v1.0.0-rc.2 remain.
+- The continuous 24-hour endurance run (S-16) is still to be done.
+
 ## [1.0.0-rc.2] - 2026-12-12
 
 The second release candidate of 1.0.0, published as a pre-release: installers keep installing v0.5.1 unless you name the candidate. It is v1.0.0-rc.1 with one addition made past the feature freeze, a built-in profile for Google's Antigravity CLI. The integration API stays at version 1.1, the adapter protocol at 1.0 and the database at schema 5.
@@ -372,7 +399,8 @@ First release.
 - Documentation: architecture, agent profiles, session lifecycle, terminal protocol and REST API, security, platform support, testing and performance.
 - Test suites: Rust unit and integration tests, web unit tests, Playwright end-to-end tests in Chromium and Firefox, terminal fidelity checks against recordings of real programs, a real-agent check and performance measurements.
 
-[Unreleased]: https://github.com/OmegaMc1331/agent-bridge/compare/v1.0.0-rc.2...HEAD
+[Unreleased]: https://github.com/OmegaMc1331/agent-bridge/compare/v1.0.0-rc.3...HEAD
+[1.0.0-rc.3]: https://github.com/OmegaMc1331/agent-bridge/releases/tag/v1.0.0-rc.3
 [1.0.0-rc.2]: https://github.com/OmegaMc1331/agent-bridge/releases/tag/v1.0.0-rc.2
 [1.0.0-rc.1]: https://github.com/OmegaMc1331/agent-bridge/releases/tag/v1.0.0-rc.1
 [0.5.1]: https://github.com/OmegaMc1331/agent-bridge/releases/tag/v0.5.1
