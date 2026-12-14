@@ -36,6 +36,9 @@ on:
       revocation_runs:
         description: Revocations in the quiet and load scenarios of the revocation job (a fifth in the others)
         default: "1000"
+      revocation_scenarios:
+        description: Scenarios of the revocation job, by the name of their results (all, or a comma-separated list)
+        default: all
       stub_runs:
         description: SIGINT trials per shell for the installer test stub
         default: "200"
@@ -999,6 +1002,7 @@ jobs:
         shell: bash
     env:
       RUNS: ${{ inputs.revocation_runs || '1000' }}
+      ONLY: ${{ inputs.revocation_scenarios || 'all' }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -1033,6 +1037,7 @@ jobs:
           scenario() {
             local name=$1
             shift
+            case ",$ONLY," in *",all,"* | *",$name,"*) ;; *) return 0 ;; esac
             node scripts/revocation.mjs --out "revocation/$name.json" "$@" 2>&1 | tee "revocation/$name.log" || failed=1
           }
           scenario quiet --scenario quiet --runs "$RUNS"
@@ -1045,6 +1050,8 @@ jobs:
           scenario database-lock --scenario database-lock --lock-ms 1500 --runs "$few"
           # Beyond the daemon's five-second wait for the lock: the revocation's write fails.
           scenario database-lock-7s --scenario database-lock --lock-ms 7000 --runs 5
+          # The same, then the token tried after a restart and the revocation made again.
+          scenario failed-write --scenario failed-write --lock-ms 7000 --runs 10
           exit "$failed"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: ${{ !cancelled() }}

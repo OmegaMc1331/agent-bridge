@@ -863,7 +863,11 @@ results.checks = {
   noErrors: results.errors.length === 0,
 };
 // A revocation answered as failed may be lost on a restart; one made again must hold.
-if (SCENARIO === "failed-write") results.checks.refusedOnceMadeAgain = runs.every((run) => run.again !== 200 || (run.afterAgain === "token_revoked" && run.recordedAfterAgain));
+if (SCENARIO === "failed-write") {
+  results.checks.refusedOnceMadeAgain = runs.every((run) => run.again !== 200 || (run.afterAgain === "token_revoked" && run.recordedAfterAgain));
+  // Whatever the answer, a restart must not change whether the token is accepted.
+  results.checks.sameAfterRestart = runs.every((run) => run.whileRunning === run.afterRestart);
+}
 if (SCENARIO === "restart") results.checks.databaseAgrees = runs.every((run) => run.recorded === (run.afterRestart === "token_revoked"));
 results.passed = Object.values(results.checks).every(Boolean);
 if (options.out) {
