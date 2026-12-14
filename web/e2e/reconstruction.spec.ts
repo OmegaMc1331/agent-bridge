@@ -78,11 +78,28 @@ const observers = {} as Record<Name, Observer>;
 const pageErrors: string[] = [];
 
 // The first load of the page went unanswered for 90 s, rarely, in WebKit on macOS Intel, with rc.2 as with
-// rc.3. When it takes more than 20 s, this asks the daemon for the same page from here, at each loopback
-// address, and lists what listens on and connects to its port, so that a recurrence says whether the daemon
-// answers.
+// rc.3. When it takes more than 20 s, this lists the connections to the daemon's port with what each has
+// queued (netstat) and has sent and received (nettop), before asking the daemon for the same page from
+// here, at each loopback address, and listing the processes on the port: so that a recurrence says whether
+// the browser sent its request and whether the daemon read it and answered.
+function run(command: string, args: string[], port: number): string {
+  try {
+    const out = execFileSync(command, args, { encoding: "utf8", timeout: 10_000 });
+    return out
+      .split("\n")
+      .filter(
+        (line, index) => index < 2 || line.includes(`.${String(port)}`) || line.includes(`:${String(port)}`),
+      )
+      .join("\n");
+  } catch (error) {
+    return String(error);
+  }
+}
+
 async function diagnoseSlowLoad(): Promise<void> {
   const { port } = state();
+  const queued = run("netstat", ["-an", "-p", "tcp"], port);
+  const flows = run("nettop", ["-m", "tcp", "-L", "1", "-x", "-n", "-J", "bytes_in,bytes_out"], port);
   const answers = await Promise.all(
     ["127.0.0.1", "[::1]", "localhost"].map(async (host) => {
       const began = Date.now();
@@ -96,14 +113,15 @@ async function diagnoseSlowLoad(): Promise<void> {
       }
     }),
   );
-  let sockets: string;
-  try {
-    sockets = execFileSync("lsof", ["-nP", `-iTCP:${String(port)}`], { encoding: "utf8", timeout: 5_000 });
-  } catch (error) {
-    sockets = String(error);
-  }
+  const sockets = run("lsof", ["-nP", `-iTCP:${String(port)}`], port);
   console.log(
-    `the page took more than 20 s to load; the daemon asked from the test:\n${answers.join("\n")}\nsockets on its port:\n${sockets}`,
+    [
+      "the page took more than 20 s to load",
+      `connections on the port, before the test's own requests:\n${queued}`,
+      `bytes of each connection:\n${flows}`,
+      `the daemon asked from the test:\n${answers.join("\n")}`,
+      `processes on the port:\n${sockets}`,
+    ].join("\n"),
   );
 }
 
