@@ -33,6 +33,9 @@ on:
       diagnostic_env:
         description: Diagnostics only, never a qualification, a NAME=value set for the S-15 daemon
         default: ""
+      revocation_runs:
+        description: Revocations in the quiet and load scenarios of the revocation job (a fifth in the others)
+        default: "1000"
       stub_runs:
         description: SIGINT trials per shell for the installer test stub
         default: "200"
@@ -43,7 +46,7 @@ on:
         description: The published release the performance jobs compare with
         default: v0.5.1
       jobs:
-        description: Jobs to run, all or a comma-separated list of activity, scenarios, git, restoration, stub, performance, integrations, sdk-matrix, endurance, liveness and extended-endurance
+        description: Jobs to run, all or a comma-separated list of activity, scenarios, git, restoration, stub, performance, integrations, sdk-matrix, endurance, liveness, extended-endurance and revocation
         default: all
 
 permissions:
@@ -980,6 +983,75 @@ jobs:
           name: liveness-${{ matrix.os }}-${{ matrix.channel || matrix.browser }}
           path: failures
           retention-days: 14
+
+  revocation:
+    name: Revocation stages (${{ matrix.os }})
+    if: ${{ !inputs.jobs || inputs.jobs == 'all' || contains(format(',{0},', inputs.jobs), ',revocation,') }}
+    needs: web
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 180
+    defaults:
+      run:
+        shell: bash
+    env:
+      RUNS: ${{ inputs.revocation_runs || '1000' }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable branch
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: web-dist
+          path: web/dist
+      - name: Build
+        run: cargo build --release --locked -p agent-bridge -p bridge-fixture
+      - name: The published binary under test
+        if: ${{ inputs.release != '' }}
+        env:
+          RELEASE: ${{ inputs.release }}
+        run: |
+          set -euo pipefail
+          binary=$(bash scripts/use-published-binary.sh "$RELEASE" "$RUNNER_TEMP/published" 2> published-binary.txt)
+          cat published-binary.txt
+          echo "AGENT_BRIDGE_BIN=$binary" >> "$GITHUB_ENV"
+      - name: Each scenario
+        run: |
+          set -uo pipefail
+          mkdir -p revocation
+          some=$(( RUNS / 5 ))
+          few=$(( RUNS / 20 ))
+          failed=0
+          scenario() {
+            local name=$1
+            shift
+            node scripts/revocation.mjs --out "revocation/$name.json" "$@" 2>&1 | tee "revocation/$name.log" || failed=1
+          }
+          scenario quiet --scenario quiet --runs "$RUNS"
+          scenario load --scenario load --runs "$RUNS"
+          for name in events cpu git terminal; do scenario "$name" --scenario "$name" --runs "$some"; done
+          scenario replay --scenario replay --runs "$few"
+          scenario slow-consumer --scenario slow-consumer --runs "$few"
+          scenario expiry --scenario expiry --runs "$few"
+          scenario restart --scenario restart --runs "$few"
+          scenario database-lock --scenario database-lock --lock-ms 1500 --runs "$few"
+          # Beyond the daemon's five-second wait for the lock: the revocation's write fails.
+          scenario database-lock-7s --scenario database-lock --lock-ms 7000 --runs 5
+          exit "$failed"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: ${{ !cancelled() }}
+        with:
+          name: revocation-${{ matrix.os }}
+          path: revocation
+          retention-days: 30
 
   extended-endurance:
     name: S-15 extended endurance (${{ matrix.os }}, ${{ matrix.share == 'half' && 'half' || 'full' }})
