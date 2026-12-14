@@ -1065,9 +1065,17 @@ jobs:
             name="$name-diagnostic-${DIAGNOSTIC_ENV%%=*}"
             echo "Diagnostic run with $DIAGNOSTIC_ENV"
           fi
+          if [ "$RUNNER_OS" = Windows ]; then
+            # The machine's counters beside the run, to tell a slow daemon from a machine short of
+            # processor, memory or disk at that moment.
+            stop="$(cygpath -u "$RUNNER_TEMP")/sampler-stop"
+            pwsh -NoProfile -File scripts/windows-sampler.ps1 -Out "endurance/system-$name.jsonl" -StopFile "$(cygpath -w "$stop")" &
+            sampler=$!
+            trap 'touch "$stop"; wait "$sampler"' EXIT
+          fi
           node scripts/endurance.mjs --scenario S-15 --minutes "$minutes" --sessions 12 --worktrees 4 --projects 3 \
             --tickers 6 --viewers 12 --readers 20 --subscriptions 90 --restarts "$RESTARTS" --session-cycle-minutes 7 \
-            --out "endurance/$name.json" | tee "endurance/$name.log"
+            --probe-seconds 1 --progress "endurance/progress-$name.jsonl" --out "endurance/$name.json" | tee "endurance/$name.log"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: ${{ !cancelled() && steps.wanted.outputs.run == 'true' }}
         with:

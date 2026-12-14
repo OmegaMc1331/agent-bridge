@@ -15,6 +15,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, readlinkSync, statSync, writeFileSync } from "node:fs";
 import net from "node:net";
 import os from "node:os";
+import { monitorEventLoopDelay } from "node:perf_hooks";
 import { basename, dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { parseArgs } from "node:util";
@@ -41,6 +42,9 @@ const { values: options } = parseArgs({
     tickers: { type: "string", default: "0" },
     viewers: { type: "string", default: "0" },
     "session-cycle-minutes": { type: "string", default: "0" },
+    // How often to time the daemon's health check (0: never). It reads neither the database nor Git, so
+    // a slow answer while the test process was running is the daemon, or the machine, not scheduled.
+    "probe-seconds": { type: "string", default: "0" },
   },
 });
 const SCENARIO = options.scenario;
@@ -57,6 +61,7 @@ const READERS = Number(options.readers);
 const SUBSCRIPTIONS = Number(options.subscriptions);
 const RESTARTS = Number(options.restarts);
 const SAMPLE_MS = Number(options["sample-seconds"]) * 1000;
+const PROBE_MS = Number(options["probe-seconds"]) * 1000;
 const IDLE_MS = Number(options["idle-seconds"]) * 1000;
 const API = "/api/integrations/v1";
 // The bounds this run holds the daemon to (docs/event-stream-security.md).
@@ -86,7 +91,8 @@ const results = {
   restarts: [],
   errors: [],
   counts: {},
-  latency: Object.fromEntries(["echo", "revocation", "expiry", "frozenRelease", "viewerAttach"].map((name) => [name, new LatencyHistogram()])),
+  latency: Object.fromEntries(["echo", "revocation", "expiry", "frozenRelease", "viewerAttach", ...(PROBE_MS > 0 ? ["health"] : [])].map((name) => [name, new LatencyHistogram()])),
+  slowHealth: [],
   harnessStalls: { longestMs: 0, overOneSecond: [] },
   overBound: [],
   tolerated: [],
@@ -113,6 +119,11 @@ setInterval(() => {
   }
 }, STALL_TICK_MS).unref();
 
+// The test process's event-loop delay, read and reset at each sample.
+const eventLoop = monitorEventLoopDelay({ resolution: 20 });
+eventLoop.enable();
+let slowestHealth = 0; // the daemon's slowest health check since the last sample
+
 // How busy the whole machine is, each second, from the processor times of every core.
 const loads = []; // { at, busy } with busy from 0 to 1
 const cpuTimes = () =>
@@ -138,9 +149,11 @@ const busyBetween = (from, to) => {
 
 // Why a latency went over its bound. It stays a failure whatever the cause; the cause tells a slow
 // daemon from a test process that was not running (L-17) or a machine with no processor time left.
+const stalledBetween = (from, to) => stalls.filter((stall) => stall.at >= from && stall.at - stall.ms <= to).reduce((sum, stall) => sum + stall.ms, 0);
+
 function overBound(kind, from, to, bound) {
   const late = to - from;
-  const stalled = stalls.filter((stall) => stall.at >= from && stall.at - stall.ms <= to).reduce((sum, stall) => sum + stall.ms, 0);
+  const stalled = stalledBetween(from, to);
   const busy = busyBetween(from, to);
   const cause = stalled >= late - bound ? "test process stalled" : busy !== null && busy >= 0.95 ? "machine saturated" : "product";
   results.overBound.push({ at: elapsed(), kind, ms: round(late), stalledMs: round(stalled), machineBusy: busy === null ? null : round(busy * 100), cause });
@@ -856,6 +869,26 @@ async function main() {
     }
   })();
 
+  const probing = (async () => {
+    while (PROBE_MS > 0 && now() < until && !stopping) {
+      await sleep(PROBE_MS);
+      if (restarting) continue;
+      const started = now();
+      try {
+        await (await fetch(`http://127.0.0.1:${port()}/api/v1/health`)).arrayBuffer();
+      } catch {
+        if (!restarting) count("health_probe_failed");
+        continue;
+      }
+      const ms = now() - started;
+      results.latency.health.record(ms);
+      slowestHealth = Math.max(slowestHealth, ms);
+      if (ms > 500 && results.slowHealth.length < 1000) {
+        results.slowHealth.push({ at: elapsed(), ms: round(ms), stalledMs: round(stalledBetween(started, now())), machineBusy: round((busyBetween(started, now()) ?? 0) * 100) });
+      }
+    }
+  })();
+
   const sampling = (async () => {
     while (now() < until && !stopping) {
       await sleep(SAMPLE_MS);
@@ -986,7 +1019,7 @@ async function main() {
     }
   })();
 
-  await Promise.all([...typing, eventSocketLoop, ...reading, gitReading, lifecycle, ingesting, cycling, sampling, restarting_, ...viewing, sessionCycles]);
+  await Promise.all([...typing, eventSocketLoop, ...reading, gitReading, lifecycle, ingesting, cycling, sampling, probing, restarting_, ...viewing, sessionCycles]);
   await Promise.all(expiring);
   stopping = true;
   for (const typist of typists) typist.close();
@@ -1195,10 +1228,14 @@ async function sample(phase) {
     // The test process itself and the machine, to tell the daemon's growth from the harness's or
     // from a machine running short of memory.
     harness: (({ rss, heapUsed, external, arrayBuffers }) => ({ rss, heapUsed, external, arrayBuffers }))(process.memoryUsage()),
+    harnessEventLoop: { p99Ms: round(eventLoop.percentile(99) / 1e6), maxMs: round(eventLoop.max / 1e6) },
+    slowestHealthMs: PROBE_MS > 0 ? round(slowestHealth) : undefined,
     systemFreeBytes: os.freemem(),
     systemTotalBytes: os.totalmem(),
     status,
   };
+  eventLoop.reset();
+  slowestHealth = 0;
   results.samples.push({ ...entry, status: undefined });
   if (options.progress) appendFileSync(options.progress, `${JSON.stringify({ ...entry, status: undefined })}\n`);
   return entry;
