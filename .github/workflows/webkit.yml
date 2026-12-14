@@ -21,7 +21,7 @@ on:
         description: How many times the whole suite runs in WebKit on Apple silicon
         default: "5"
       jobs:
-        description: n07, n07x (N-07 in the other engines, on Linux and the Macs), renderer, suite, safari, or all
+        description: n07, n07x (N-07 in the other engines, on Linux and the Macs), renderer, suite, safari, navigation, or all
         default: all
 
 permissions:
@@ -207,4 +207,89 @@ jobs:
         with:
           name: safari-${{ matrix.os }}
           path: engine
+          retention-days: 30
+
+  # FQ2-Q04: the first load of the page, alone and many times (scripts/first-navigation.mjs), in WebKit
+  # on the Intel Mac where it sometimes never loaded, against the other ways of reaching a page there and
+  # the other engines, Safari and Apple silicon; with the loopback packets' headers recorded.
+  navigation:
+    name: First navigation (${{ matrix.os }}, ${{ matrix.engine }}, ${{ matrix.modes }})
+    if: ${{ inputs.jobs == 'all' || contains(format(',{0},', inputs.jobs), ',navigation,') }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-15-intel, engine: webkit, modes: "cold:300" }
+          - { os: macos-15-intel, engine: webkit, modes: "warm-daemon:150,new-context:150,new-page:150" }
+          - { os: macos-15-intel, engine: webkit, modes: "ipv4:150,minimal:150,independent:150" }
+          - { os: macos-15-intel, engine: chromium, modes: "cold:100,independent:50" }
+          - { os: macos-15-intel, engine: firefox, modes: "cold:100,independent:50" }
+          - { os: macos-15-intel, engine: safari, modes: "cold:40,warm-daemon:40,independent:20" }
+          - { os: macos-latest, engine: webkit, modes: "cold:150" }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 240
+    env:
+      RELEASE: ${{ inputs.release }}
+      ENGINE: ${{ matrix.engine }}
+      MODES: ${{ matrix.modes }}
+      NAME: navigation-${{ matrix.os }}-${{ matrix.engine }}-${{ strategy.job-index }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable branch
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: The test fixture
+        run: cargo build --locked --release -p bridge-fixture
+      - name: Browsers
+        working-directory: web
+        shell: bash
+        run: |
+          npm ci
+          if [ "$ENGINE" != safari ]; then npx playwright install --with-deps "$ENGINE"; fi
+      - name: The daemon
+        shell: bash
+        run: |
+          set -euo pipefail
+          binary=$(bash scripts/use-published-binary.sh "$RELEASE" "$RUNNER_TEMP/published" 2> published-binary.txt)
+          cat published-binary.txt
+          echo "AGENT_BRIDGE_BIN=$binary" >> "$GITHUB_ENV"
+      - name: safaridriver
+        if: ${{ matrix.engine == 'safari' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          /usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" /Applications/Safari.app/Contents/Info.plist
+          sudo safaridriver --enable
+          safaridriver -p 4444 > "$RUNNER_TEMP/safaridriver.log" 2>&1 &
+          for attempt in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:4444/status; then echo; exit 0; fi
+            sleep 1
+          done
+          cat "$RUNNER_TEMP/safaridriver.log"
+          exit 1
+      - name: Run
+        shell: bash
+        run: |
+          set -uo pipefail
+          sw_vers
+          mkdir -p navigation
+          # Headers only (no -A or -X): no request or answer content is recorded.
+          sudo tcpdump -i lo0 -nn -tt -l tcp > "$RUNNER_TEMP/tcp.txt" 2> "$RUNNER_TEMP/tcpdump.log" &
+          sleep 2
+          BRIDGE_FIXTURE_BIN="$PWD/target/release/bridge-fixture" node scripts/first-navigation.mjs --engine "$ENGINE" --modes "$MODES" \
+            --capture "$RUNNER_TEMP/tcp.txt" --out "navigation/$NAME.json" 2>&1 | tee "navigation/$NAME.log"
+          status=${PIPESTATUS[0]}
+          sudo pkill tcpdump || true
+          gzip -c "$RUNNER_TEMP/tcp.txt" > "navigation/$NAME-tcp.txt.gz"
+          exit "$status"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: ${{ !cancelled() }}
+        with:
+          name: ${{ env.NAME }}
+          path: navigation
           retention-days: 30
