@@ -26,6 +26,9 @@
 //   slow-consumer  the stream is not read: its queue and connection are full when it is revoked
 //   expiry         the token expires at the moment it is revoked
 //   restart        the daemon is stopped while the revocation is made, then started again
+//   failed-write   the write lock is held longer than the daemon waits for it (--lock-ms, 7000 by
+//                  default here), so that recording the revocation fails; then the token is tried
+//                  before and after a restart, and the revocation is made again
 //
 //   AGENT_BRIDGE_BIN=<agent-bridge> BRIDGE_FIXTURE_BIN=<bridge-fixture> \
 //     node scripts/revocation.mjs --scenario load --runs 1000 --out revocation-load.json
@@ -50,14 +53,14 @@ const { values: options } = parseArgs({
 });
 const SCENARIO = options.scenario;
 const RUNS = Number(options.runs);
-const LOCK_MS = Number(options["lock-ms"]);
+const LOCK_MS = options.scenario === "failed-write" && options["lock-ms"] === "1500" ? 7000 : Number(options["lock-ms"]);
 const BACKLOG = Number(options.backlog);
-const SCENARIOS = ["quiet", "events", "cpu", "git", "terminal", "load", "database-lock", "replay", "slow-consumer", "expiry", "restart"];
+const SCENARIOS = ["quiet", "events", "cpu", "git", "terminal", "load", "database-lock", "replay", "slow-consumer", "expiry", "restart", "failed-write"];
 if (!SCENARIOS.includes(SCENARIO)) throw new Error(`--scenario is one of ${SCENARIOS.join(", ")}`);
 // The bound S-14 and S-15 hold a revocation's notice to (scripts/endurance.mjs).
 const BOUND_MS = 1000;
 const API = "/api/integrations/v1";
-const WITH_EVENTS = !["quiet", "expiry", "restart"].includes(SCENARIO);
+const WITH_EVENTS = !["quiet", "expiry", "restart", "failed-write"].includes(SCENARIO);
 
 const harness = createHarness("agent-bridge-revocation-");
 const { bridge, fixture, home, env, cli, daemonInfo, api, browserToken, gitRepository, cleanup } = harness;
@@ -69,7 +72,7 @@ const results = {
   machine: machine(),
   binary: identify(bridge),
   scenario: SCENARIO,
-  options: { runs: RUNS, lockMs: SCENARIO === "database-lock" ? LOCK_MS : undefined, backlog: ["replay", "slow-consumer"].includes(SCENARIO) ? BACKLOG : undefined },
+  options: { runs: RUNS, lockMs: ["database-lock", "failed-write"].includes(SCENARIO) ? LOCK_MS : undefined, backlog: ["replay", "slow-consumer"].includes(SCENARIO) ? BACKLOG : undefined },
   runs: [],
   errors: [],
 };
@@ -622,6 +625,7 @@ async function main() {
 
   if (SCENARIO === "expiry") return expiries(project);
   if (SCENARIO === "restart") return restarts();
+  if (SCENARIO === "failed-write") return failedWrites();
   for (let index = 0; index < RUNS; index++) {
     try {
       if (SCENARIO === "database-lock") await revokeOnce(index, { asking: writeLock() });
@@ -769,6 +773,54 @@ async function restarts() {
   }
 }
 
+// A revocation the daemon could not record: what it answers, whether the token is refused while the
+// daemon runs, after a restart, and once the revocation is made again.
+async function failedWrites() {
+  const info = async (secret) => {
+    const answer = await call(secret, "GET", `${API}/info`);
+    return answer.status === 401 ? answer.body?.error?.code : answer.status;
+  };
+  for (let index = 0; index < RUNS; index++) {
+    try {
+      const token = await createToken(["events:read"]);
+      const stream = new Stream(token.secret);
+      await stream.open();
+      const lock = await writeLock()();
+      const asked = now();
+      const answer = await call(owner, "POST", `/api/v1/integration-tokens/${token.id}/revoke`);
+      const answeredMs = round(now() - asked);
+      await lock.released;
+      const told = await stream.next(["token_revoked", "shutdown"], 3_000);
+      const run = {
+        run: index,
+        answer: answer.status,
+        answerCode: answer.body?.error?.code ?? null,
+        answeredMs,
+        told: told?.kind ?? null,
+        toldMs: told ? round(told.at - asked) : null,
+        whileRunning: await info(token.secret),
+        recordedWhileRunning: observer.revokedAt.get(token.id)?.revoked_at != null,
+      };
+      const { pid } = daemonInfo();
+      cli(["stop", "--yes"]);
+      while (alive(pid)) await sleep(50);
+      cli(["start"]);
+      owner = await retried(browserToken);
+      openObserver();
+      run.afterRestart = await info(token.secret);
+      run.recordedAfterRestart = observer.revokedAt.get(token.id)?.revoked_at != null;
+      run.again = (await call(owner, "POST", `/api/v1/integration-tokens/${token.id}/revoke`)).status;
+      run.afterAgain = await info(token.secret);
+      run.recordedAfterAgain = observer.revokedAt.get(token.id)?.revoked_at != null;
+      results.runs.push(run);
+      stream.close();
+      await call(owner, "DELETE", `/api/v1/integration-tokens/${token.id}`);
+    } catch (error) {
+      failure(`failed write ${index}`, error);
+    }
+  }
+}
+
 try {
   await main();
 } catch (error) {
@@ -807,9 +859,11 @@ results.checks = {
   completed: !results.crashed && runs.length === RUNS,
   nothingAfterRefusal: results.reachedAfterRefusal === 0,
   refusedOnceAnswered: runs.filter(answeredRevoked).every((run) => (run.afterwards ?? run.afterRestart) === "token_revoked" || (SCENARIO === "expiry" && run.afterwards === "token_expired")),
-  everyStreamTold: runs.every((run) => run.told !== null || (SCENARIO === "restart" && run.answer !== 200)),
+  everyStreamTold: runs.every((run) => run.told !== null || (["restart", "failed-write"].includes(SCENARIO) && run.answer !== 200)),
   noErrors: results.errors.length === 0,
 };
+// A revocation answered as failed may be lost on a restart; one made again must hold.
+if (SCENARIO === "failed-write") results.checks.refusedOnceMadeAgain = runs.every((run) => run.again !== 200 || (run.afterAgain === "token_revoked" && run.recordedAfterAgain));
 if (SCENARIO === "restart") results.checks.databaseAgrees = runs.every((run) => run.recorded === (run.afterRestart === "token_revoked"));
 results.passed = Object.values(results.checks).every(Boolean);
 if (options.out) {
