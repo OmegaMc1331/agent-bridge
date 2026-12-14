@@ -31,7 +31,7 @@ Nothing new listens on the network, calls a remote service or sends telemetry. A
 | A manifest or profile runs code | A manifest describes and cannot name a program; a profile is data, never run on import, and must be reviewed before it can start a session; the review covers the version shown, and changing what the profile runs needs a new one | EXT-29, EXT-31, HARD-19 |
 | An exported profile carries a secret | The default export holds no variable value, no argument and the program by its file name only, whatever they look like; a custom export holds only the fields picked, shown first as the file itself | EXT-30, HARD-16 to HARD-18 |
 | An adapter breaks your agent setup | Built-in adapters change no file of the agent; they add an option or a variable to the sessions Agent Bridge launches; turning one off removes only the files Agent Bridge wrote, and keeps any it finds changed | EXT-26, EXT-27 |
-| Agent Bridge being down blocks the agent | Hooks and notify commands give up after about two seconds, print nothing and exit 0 whatever happens | EXT-25 |
+| Agent Bridge being down blocks the agent | Hooks and notify commands give up after about two seconds, print nothing and exit 0 whatever happens; since v1.0.0-rc.3 they also end at most four seconds after they start when the agent keeps their input open | EXT-25, RC3-14 |
 
 ## What is not protected
 

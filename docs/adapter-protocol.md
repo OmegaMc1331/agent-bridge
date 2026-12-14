@@ -139,7 +139,7 @@ An adapter must never slow its agent down or make it fail because Agent Bridge i
 - do not retry in a loop and do not keep a queue on disk: an event that could not be sent is lost, and the state shown in Agent Bridge returns to unknown or becomes stale;
 - never write to the agent's output.
 
-`agent-bridge adapter hook` and `adapter notify`, which the built-in adapters use, exit with code 0, print nothing and return within about two seconds whatever happens: Agent Bridge stopped, a closed port, a server that never answers, malformed answers, `401`, `429` or another protocol version (EXT-25).
+`agent-bridge adapter hook` and `adapter notify`, which the built-in adapters use, exit with code 0 and print nothing whatever happens. They give up on Agent Bridge after about two seconds: Agent Bridge stopped, a closed port, a server that never answers, malformed answers, `401`, `429` or another protocol version (EXT-25). Since v1.0.0-rc.3 they read the one JSON value they are given without waiting for the end of their input, and end at most four seconds after they start, even when the agent keeps their input open or the system holds them up (RC3-14).
 
 ## Versions
 
