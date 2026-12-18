@@ -837,13 +837,18 @@ async function main() {
         lastRun = now();
         const previous = env;
         try {
-          await call(current(), "POST", `/api/v1/sessions/${observed.id}/restart`);
-          env = await readCredential(previous.AGENT_BRIDGE_EXECUTION_ID);
-          const stale = await call(previous.AGENT_BRIDGE_ADAPTER_TOKEN, "POST", `${API}/agent-events`, {
-            body: { ...event, event_id: crypto.randomUUID(), occurred_at: Date.now() },
-          });
-          count("runs_cycled");
-          if (stale.status !== 401) failure("ended run credential", `answered ${stale.status}`);
+          const restarted = await call(current(), "POST", `/api/v1/sessions/${observed.id}/restart`);
+          if (restarted.status !== 200) {
+            // The run did not end, so its credential is not tested: the failed restart is the error.
+            failure("run cycle", `restart answered ${restarted.status} ${JSON.stringify(restarted.body)}`);
+          } else {
+            env = await readCredential(previous.AGENT_BRIDGE_EXECUTION_ID);
+            const stale = await call(previous.AGENT_BRIDGE_ADAPTER_TOKEN, "POST", `${API}/agent-events`, {
+              body: { ...event, event_id: crypto.randomUUID(), occurred_at: Date.now() },
+            });
+            count("runs_cycled");
+            if (stale.status !== 401) failure("ended run credential", `answered ${stale.status}`);
+          }
         } catch (error) {
           failure("run cycle", error);
         }
