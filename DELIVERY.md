@@ -2,6 +2,20 @@
 
 Release: **Agent Bridge v1.0.0-rc.3 — Final Reliability Fixes**, a GitHub pre-release. v0.5.1 stays the latest stable release. The candidate is v1.0.0-rc.2 with the fixes its [final qualification](docs/FINAL_QUALIFICATION.md) asked for, and nothing else. The reports of the earlier candidates are DELIVERY.md at their tags: [v1.0.0-rc.1](https://github.com/OmegaMc1331/agent-bridge/blob/v1.0.0-rc.1/DELIVERY.md), [v1.0.0-rc.2](https://github.com/OmegaMc1331/agent-bridge/blob/v1.0.0-rc.2/DELIVERY.md) and, for the final qualification of rc.2, [this file at `9688d62`](https://github.com/OmegaMc1331/agent-bridge/blob/9688d62/DELIVERY.md).
 
+## Final Qualification II (2026-12-14 to 2026-12-19)
+
+A targeted qualification of the published v1.0.0-rc.3, to close the criteria it left open; it changed no product code and published nothing. Report: [FINAL_QUALIFICATION_II.md](docs/FINAL_QUALIFICATION_II.md); evidence in [docs/final-qualification-ii/](docs/final-qualification-ii/). The rc.3 delivery report below is kept as it was at publication.
+
+- **Verdict: ADDITIONAL QUALIFICATION REQUIRED.**
+- **Criteria:** 39 PASS, 4 PARTIAL, 0 FAIL, 1 BLOCKED, 1 NOT TESTED. Critical criteria: 35 of 40 PASS, against 36 after rc.3, because FQ-AC10 moved from PASS to PARTIAL. Still open: FQ-AC06 (BLOCKED), FQ-AC10, FQ-AC14, FQ-AC20 and FQ-AC30 (all PARTIAL), and FQ-AC25 (NOT TESTED, not critical).
+- **S-15 on Windows** failed both 4-hour runs. The hosted runner was servicing itself (Windows Update, the Modules Installer, DISM), and the machine sampler names these processes at the same two moments in both runs. In those minutes Agent Bridge sent revocation notices late and lost writes.
+- **Revocation** was measured stage by stage, 1,000 times without load and 1,000 under load, on Windows and Linux. No event was ever delivered after a refusal. A stream is told only once the revocation is written, so a slow write delays the notice past the 1-second bound (FQ2-F01). A revocation whose write fails is lifted at the next restart (FQ2-F02).
+- **Claude Code 2.1.347** ran 37 real turns: 36 right, and one refused by the account's usage limit, which Agent Bridge reported as a failed turn.
+- **WebKit on macOS Intel:** the rare first-load stall is localised inside the browser, after Agent Bridge's complete answer.
+- **Security:** no vulnerability; xterm.js stays pinned at 6.0.0; the OpenAPI document is unchanged.
+- **New product defects:** three of Medium severity, FQ2-F01, FQ2-F02 and FQ2-F05, open for the maintainer's decision, fix or documentation. No fix was merged and no rc.4 was made.
+- **Git:** branch `final-qualification-ii` holds tests, scripts, workflows and documents only. Every commit has the configured identity and carries no trailer. Tags and releases are unchanged, and v0.5.1 is still the latest release.
+
 ## Executive summary
 
 - **FQ-F16, a terminal view left behind in WebKit:** the cause is established. In xterm.js 6.0.0, a change of the scrollback resizes both buffers to their own size, which resets the scrolling region a program set (tmux, for its status line) and a cursor waiting to wrap, without telling the program. A view now keeps both. In WebKit, no view was behind its program in 450 repetitions of the scenarios on the macOS Apple silicon runner and in the 444 that ran on the Intel one, against 11 and 32 of 100 with rc.2's terminal code. WebKit and Safari remain supported as before.
@@ -116,3 +130,9 @@ The details, with every scenario and its evidence, are in the [v1.0.0-rc.3 quali
 ## Stable release readiness
 
 **ADDITIONAL QUALIFICATION REQUIRED.** Of the final qualification's 45 criteria, 40 pass on rc.3's evidence; FQ-AC14 (no real Claude Code turn), FQ-AC20 (the first page load in WebKit on macOS Intel) and FQ-AC30 (S-15 on Windows not clean in every run) are PARTIAL, FQ-AC06 (S-16) is BLOCKED and FQ-AC25 (screen reader) NOT TESTED ([qualification](docs/v1.0.0-rc.3-qualification.md#the-final-qualifications-criteria)). No known defect requires a fix; what remains is qualification: the continuous 24-hour run on the candidate meant for 1.0.0, real Claude Code turns, signed-in agents on Linux and macOS, the page load on an Intel Mac, S-15 on a Windows machine that is not held up, and a screen reader. v1.0.0 was not published, and no rc.4 was started.
+
+**Update after Final Qualification II (2026-12-19): still ADDITIONAL QUALIFICATION REQUIRED.**
+
+- **Criteria:** 39 of 45 pass and 35 of 40 critical. FQ-AC10 is now PARTIAL: rc.3's late revocation has a cause in the product, FQ2-F01. FQ-AC06, FQ-AC14, FQ-AC20, FQ-AC25 and FQ-AC30 are unchanged.
+- **The sentence above that no known defect requires a fix** no longer holds. FQ2-F01, FQ2-F02 and FQ2-F05 are Medium product defects, not release-blocking by the qualification's scale. Each is to be fixed in a new candidate or documented, by the maintainer's decision.
+- **Details:** see [FINAL_QUALIFICATION_II.md](docs/FINAL_QUALIFICATION_II.md).

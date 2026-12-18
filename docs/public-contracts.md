@@ -22,7 +22,7 @@ The product version (`agent-bridge --version`, `product_version`) is separate fr
 | Retention of events and notifications | [supervision.md](supervision.md) | — | Stable behaviour, configurable | SUP-17 |
 | Adapter protocol: credential, `POST /agent-events`, event types, answers | [adapter-protocol.md](adapter-protocol.md) | 1.0 | Stable | EXT-18; RC-23 |
 | Adapter environment variables (`AGENT_BRIDGE_URL`, `AGENT_BRIDGE_ADAPTER`, `AGENT_BRIDGE_ADAPTER_TOKEN`, `AGENT_BRIDGE_SESSION_ID`, `AGENT_BRIDGE_EXECUTION_ID`) | [adapter-protocol.md](adapter-protocol.md#how-an-adapter-gets-its-credential) | 1.0 | Stable | EXT-18, EXT-26 |
-| `agent-bridge hook <adapter>` | [developing-an-adapter.md](developing-an-adapter.md) | 1.0 | Stable: always exits with 0 and prints nothing | EXT-25 |
+| `agent-bridge adapter hook <adapter>`, `agent-bridge adapter notify <adapter>` | [agent-integrations.md](agent-integrations.md) | 1.0 | Stable: always exit with 0 and print nothing | EXT-25 |
 | Built-in adapters (Claude Code, Codex CLI, OpenCode) and what each reports | [agent-integrations.md](agent-integrations.md) | — | Claude Code: stable; Codex CLI and OpenCode: experimental. In v1.0.0-rc.3, within the protocol's types: Codex's end of turn is `input_requested` (`prompt`), no longer `turn_completed`; an OpenCode answer stopped by the user is `turn_interrupted`, no longer `turn_failed` | EXT-26; RC-23; RC3-09, RC3-10; the real Claude Code runs |
 | Integration manifest | [developing-an-adapter.md](developing-an-adapter.md) | `manifest_version` 1 | Stable | EXT-26; `a_manifest_describes_and_cannot_ask_for_more` |
 | Portable agent profile | [profile-format.md](profile-format.md) | `format_version` 1 | Stable | EXT-30, HARD-16 to HARD-19 |
