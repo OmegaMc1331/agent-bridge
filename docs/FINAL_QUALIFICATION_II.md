@@ -22,7 +22,7 @@ What the phase established:
 - **S-15 on Windows** fails because the hosted runner services itself twice during a 4-hour job. Windows Update, the Modules Installer and DISM took up to 3.4 of 4 cores, and the disk was 0 % idle for about a minute. The sampler names the processes, at the same moments in both runs (FQ2-F06). Agent Bridge's own behaviour in those minutes revealed two product defects (FQ2-F01, FQ2-F05).
 - **Revocation** was measured stage by stage, 1,000 times without load and 1,000 under load, on Windows and Linux. With a normal disk, streams are told within 21 ms at P99. No event offered after a refusal ever reached a stream: about 41,000 were offered, none arrived. But a stream is told only after the revocation is written. With a slow write the notice exceeds the 1-second bound: 1.07, 1.17 and 1.49 s in S-15 on Windows with the test running (FQ2-F01). A revocation whose write fails is lifted at the next restart (FQ2-F02). The bound is kept.
 - **Claude Code 2.1.347** ran 37 real turns with the published rc.3. 36 were right, including approvals, interruptions and turns finished with no view attached. The 37th was refused by the account's usage limit; Agent Bridge reported it as `turn_failed`, as it should. That refusal stopped the series under the first-failure rule (FQ2-F09). FQ-F06 was not seen in 31 complete turns, which bounds its rate below 9.2 % without excluding it.
-- **WebKit on macOS Intel.** One first load in 300 stalled. The packet headers show Agent Bridge's whole answer reaching WebKit's network process within 2.7 ms, after which the page never asked for its script (FQ2-F08). No failure was seen in 450 warm WebKit loads, nor in Safari, Chromium, Firefox or Apple silicon. The independent-server control is being run again.
+- **WebKit on macOS Intel.** One first load in 300 stalled. The packet headers show Agent Bridge's whole answer reaching WebKit's network process within 2.7 ms, after which the page never asked for its script (FQ2-F08). No failure was seen in the other 1,050 WebKit loads on that runner, including 300 against a server that is not Agent Bridge, nor in Safari, Chromium, Firefox or Apple silicon.
 - **Security and contracts.** No vulnerability. xterm.js is pinned at exactly 6.0.0. The OpenAPI document is unchanged and consistent. One documentation error was corrected: the hook command's name (FQ2-F03).
 
 Three product defects of Medium severity are open, all in the storage and revocation path: FQ2-F01, FQ2-F02 and FQ2-F05. None is release-blocking by the qualification's scale, but the maintainer must decide, for each, a fix in a new candidate or its documentation.
@@ -103,14 +103,17 @@ T4 to T6, the stages inside the daemon, cannot be seen without instrumenting the
 
 **FQ2-Q04.** Run [49415899957](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49415899957), `scripts/first-navigation.mjs`, 60-second timeout, no retry, TCP headers of the loopback interface.
 
-**WebKit on macOS Intel**, 1 failure in 750 loads:
+**WebKit on macOS Intel**, 1 failure in 1,350 loads:
 
 | Mode | Loads | Failed |
 |---|---|---|
-| Cold browser | 300 | 1 (0.33 %; upper bound 1.8 % at 95 %) |
+| Cold browser | 300 | 1 (0.33 %; below 1.6 % at 95 % confidence, one-sided) |
 | Warm daemon | 150 | 0 |
 | New context | 150 | 0 |
 | New page | 150 | 0 |
+| IPv4 only (rerun) | 150 | 0 |
+| Page without scripts (rerun) | 150 | 0 |
+| Server that is not Agent Bridge (rerun) | 300 | 0 |
 
 **Other engines**, no failure:
 
@@ -123,7 +126,7 @@ T4 to T6, the stages inside the daemon, cannot be seen without instrumenting the
 
 **The failed load.** WebKit's network process received the daemon's complete 1,238-byte answer 2.7 ms after its request. Its receive queue then stood empty, and no further request came for 59 s (FQ2-F08).
 
-**The job lost to the runner.** The job holding the IPv4, script-free page and independent-server controls was lost to the runner ("lost communication with the server", no log or artifact). It was run again alone in run [50407754830](https://github.com/OmegaMc1331/agent-bridge/actions/runs/50407754830): _result pending_.
+**The job lost to the runner.** The job holding the IPv4, script-free page and independent-server controls was lost to the runner ("lost communication with the server", no log or artifact). It was run again alone in run [50407754830](https://github.com/OmegaMc1331/agent-bridge/actions/runs/50407754830): 0 failures in 600 loads (IPv4 only 150, a page without scripts 150, a server that is not Agent Bridge 300). At the observed rate, 0 in 300 against the other server is a chance result about one time in three, so it does not separate the two servers.
 
 FQ-AC20 stays **PARTIAL**: the stall is localised outside Agent Bridge, but its cause is unknown, and Safari's 100 loads are too few to exclude it. Details in [RESULTS.md](final-qualification-ii/RESULTS.md#fq2-q04-webkit-on-macos-intel).
 
@@ -137,7 +140,7 @@ FQ-AC20 stays **PARTIAL**: the stall is localised outside Agent Bridge, but its 
 
 ## Accessibility
 
-**FQ2-Q07: NOT TESTED, by decision.** Only Narrator is available on the PC, and no screen reader pass was made. The automated axe checks and the keyboard suite passed in CI on the branch. FQ-AC25, which is not critical, stays **NOT TESTED**.
+**FQ2-Q07: NOT TESTED, by decision.** Only Narrator is available on the PC, and no screen reader pass was made. The automated axe checks and the keyboard suite passed in CI on the branch ([50409539047](https://github.com/OmegaMc1331/agent-bridge/actions/runs/50409539047), 24 of 24 jobs). FQ-AC25, which is not critical, stays **NOT TESTED**.
 
 ## Security and contract verification
 

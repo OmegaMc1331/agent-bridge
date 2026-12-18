@@ -7,7 +7,7 @@ The checkpoint of the phase, kept up to date so that the work can be resumed fro
 | Branch | `final-qualification-ii`, from `a6811e8` |
 | Product qualified | v1.0.0-rc.3: published binaries ([BASELINE.md](BASELINE.md)); product code of `762e351` |
 | State (2026-12-19) | Every work item ended or blocked; report written ([FINAL_QUALIFICATION_II.md](../FINAL_QUALIFICATION_II.md)); verdict ADDITIONAL QUALIFICATION REQUIRED |
-| Still running | Browser engines [50407754830](https://github.com/OmegaMc1331/agent-bridge/actions/runs/50407754830): the lost navigation job again (IPv4, page without scripts, independent server) |
+| Still running | Nothing |
 | Blockers | S-16: no machine for 24 hours (FQ-AC06 BLOCKED); S-15 on Windows: no hosted runner free of servicing (FQ2-F06); Claude Code: the account's quota (FQ2-F09) |
 | Pause | 2026-12-15 to 2026-12-19, the account's usage limit; the session's temporary folder was cleared meanwhile (the Claude Code steps' local result files were lost, their summaries kept) |
 
@@ -32,9 +32,9 @@ The checkpoint of the phase, kept up to date so that the work can be resumed fro
 | [49415077759](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49415077759) | Runtime qualification | `a7b0b65` | `jobs=revocation`, `release=v1.0.0-rc.3` | Revocation stages, Windows and Linux x64: every check passed; FQ2-F01 measured |
 | [49418978439](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49418978439) | Runtime qualification | `2622985` | `jobs=revocation`, `revocation_scenarios=failed-write` | FQ2-F02 confirmed, 10 of 10 on both systems (job failed as intended) |
 | [49415899957](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49415899957) | Browser engines | `7587e0d` | `jobs=navigation`, `release=v1.0.0-rc.3` | 6 of 7 jobs ran; WebKit Intel cold 1 of 300 failed (FQ2-F08); one job lost to the runner |
-| [50407754830](https://github.com/OmegaMc1331/agent-bridge/actions/runs/50407754830) | Browser engines | `3892b3e` | `jobs=navigation`, `navigation=[{"os":"macos-15-intel","engine":"webkit","modes":"ipv4:150,minimal:150,independent:300"}]` | Running |
+| [50407754830](https://github.com/OmegaMc1331/agent-bridge/actions/runs/50407754830) | Browser engines | `3892b3e` | `jobs=navigation`, `navigation=[{"os":"macos-15-intel","engine":"webkit","modes":"ipv4:150,minimal:150,independent:300"}]` | The lost job again: 0 of 600 failed |
 | [49416747137](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49416747137) | CI | `7587e0d` | — | All jobs passed but two macOS jobs never given a runner (capacity) |
-| [50409539047](https://github.com/OmegaMc1331/agent-bridge/actions/runs/50409539047) | CI | `4db9ea3` | — | Running; dependency audit passed (1,662 advisories, no vulnerability) |
+| [50409539047](https://github.com/OmegaMc1331/agent-bridge/actions/runs/50409539047) | CI | `4db9ea3` | — | 24 of 24; dependency audit: 1,662 advisories, no vulnerability |
 
 ## Claude Code turns on the PC
 
@@ -56,4 +56,4 @@ The checkpoint of the phase, kept up to date so that the work can be resumed fro
 
 ## Next action
 
-Record the result of 50407754830 in [RESULTS.md](RESULTS.md#fq2-q04-webkit-on-macos-intel) and the report; then the maintainer's decisions listed in the report.
+The maintainer's decisions listed in the [report](../FINAL_QUALIFICATION_II.md#maintainer-decision).

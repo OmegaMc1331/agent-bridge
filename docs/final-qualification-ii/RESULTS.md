@@ -27,7 +27,7 @@ All times are seconds from the start of the run. Machine counters come from the 
 |---|---|---|---|---|
 | 1 | 14,210 | A revocation told after 1,074.4 ms | Harness not stopped, processor 18.8 % busy; the daemon's `UPDATE integration_tokens SET revoked_at` took 1.09 s; DISM servicing (`DismHost`, `TiWorker`), the disk 26–52 % idle | FQ2-F01 on a slow disk |
 | 1 | 14,227 | Harness stopped for 16.1 s | A `SELECT` of 15.5 s and an `INSERT` of 22.7 s, then for 50 s every write waits 5.5 s and fails, "database is locked"; disk 0 % idle (queue 2) at 14,231 and 14,262 s | Storage stall caused by servicing |
-| 1 | 14,233–14,275 | 8 token creations answered `500`; a session `DELETE` and a session `POST` answered `500` | The same 50 s; the daemon also could not record when tokens were used, nor a run's start and end, nor its final screen, nor a session's exit | FQ2-F05 |
+| 1 | 14,233–14,282 | 8 token creations answered `500` (one every 6–10 s); a session `DELETE` (14,259) and a session `POST` (14,275) answered `500` | The same 50 s; the daemon also could not record when tokens were used, nor a run's start and end, nor its final screen, nor a session's exit | FQ2-F05 |
 | 1 | 14,269 | "Ended run credential answered 202" | The restart before it answered `500` (its first write, at 03:05:30 UTC, failed on the lock), so the run had not ended and its credential was still valid; the harness tested that credential anyway | FQ2-F07 (test defect, fixed in `4db9ea3`) |
 | 1 | 14,352 | A revocation told after 7,027 ms | `wuaucltcore` (the Windows Update client) using 3.4 of the 4 cores; harness stopped 5.1–5.8 s at a time | Machine saturated |
 | 1 | 14,352–14,358 | 53 keystrokes with no echo within 10 s | The same seconds; the harness's own 10-second clock includes its 5.7 s stops | Machine saturated; whether the daemon was late too is not separable |
@@ -160,7 +160,7 @@ The job's `sameAfterRestart` check fails as intended, so the run is marked faile
 
 ## FQ2-Q04: WebKit on macOS Intel
 
-**Result.** One first load of 300 never completed in WebKit on macOS Intel (cold browser). The packet headers place the stall inside WebKit, after the page's answer had reached its network process; Agent Bridge answered the request in full within 2.7 ms. The controls had no failure: the browser kept open, a new context, a new page, Chromium, Firefox, Safari and Apple silicon. The timeout was 60 s, as before, and nothing was retried. FQ-AC20 stays PARTIAL. The stall is not an Agent Bridge defect, but its cause inside WebKit is unknown, and 100 Safari loads are too few to show Safari is free of it.
+**Result.** One first load of 300 never completed in WebKit on macOS Intel (cold browser); none of the other 1,050 WebKit loads on that runner failed. The packet headers place the stall inside WebKit, after the page's answer had reached its network process; Agent Bridge answered the request in full within 2.7 ms. The controls had no failure: the browser kept open, a new context, a new page, Chromium, Firefox, Safari and Apple silicon. The timeout was 60 s, as before, and nothing was retried. FQ-AC20 stays PARTIAL. The stall is not an Agent Bridge defect, but its cause inside WebKit is unknown, and 100 Safari loads are too few to show Safari is free of it.
 
 | Item | Value |
 |---|---|
@@ -168,7 +168,7 @@ The job's `sameAfterRestart` check fails as intended, so the run is marked faile
 | Product | published v1.0.0-rc.3, macOS archives `a38d8989…` (Intel) and `f0e5adf3…` (Apple silicon), checked against `SHA256SUMS` |
 | Runners | `macos-15-intel`: Darwin 24.6.0, Intel Core i7-8700B, 4 cores, 14 GiB. `macos-latest`: Darwin 25.6.0, Apple M1 (virtual), 3 cores. Node 24.23.0, Playwright's WebKit 27.2, Chromium 159.0.8154.6, Firefox 159.0, Safari 27.2 (`safaridriver`) |
 | Per navigation | a new browser (or context, or page, by mode), `page.goto` to the daemon's sign-in URL with the 60-second timeout; times of launch, page, document request and answer, `load`, the interface ready (`[data-testid=welcome]`); at 20 s without load, a diagnosis (sockets, queues, processes of the browser and of Agent Bridge, the same page fetched by Node.js); TCP headers of the loopback interface (`tcpdump -i lo0`, no payload). The sign-in fragment is never recorded |
-| When | 2026-12-14 23:06–2026-12-15 00:02 UTC; the rerun 2026-12-18 from 23:08 UTC |
+| When | 2026-12-14 23:06–2026-12-15 00:02 UTC; the rerun 2026-12-18 23:08:54–23:26:13 UTC |
 
 | Runner, engine | Mode | Loads | Failed | Total ms P50 / P95 / P99 / max |
 |---|---|---|---|---|
@@ -176,7 +176,9 @@ The job's `sameAfterRestart` check fails as intended, so the run is marked faile
 | Intel, WebKit | warm daemon (the daemon kept running) | 150 | 0 | 1,377 / 1,550 / 1,810 / 2,269 |
 | Intel, WebKit | new context (browser kept open) | 150 | 0 | 854 / 993 / 1,331 / 1,714 |
 | Intel, WebKit | new page (context kept open) | 150 | 0 | 806 / 840 / 893 / 1,281 |
-| Intel, WebKit | IPv4 only, a page without scripts, a server that is not Agent Bridge | 150 + 150 + 300 | _the job was lost in the first run (below); rerun pending_ | |
+| Intel, WebKit | IPv4 only (rerun) | 150 | 0 | 1,682 / 2,686 / 3,265 / 7,157 |
+| Intel, WebKit | a page without scripts, `/api/v1/health` (rerun) | 150 | 0 | 1,168 / 1,528 / 1,707 / 1,782 |
+| Intel, WebKit | a server that is not Agent Bridge (rerun) | 300 | 0 | 1,018 / 1,247 / 1,672 / 2,462 |
 | Intel, Chromium | cold; a server that is not Agent Bridge | 100; 50 | 0; 0 | 1,508 / 3,560 / 4,574 / 4,782; 793 / 1,471 / 2,923 / 2,923 |
 | Intel, Firefox | cold; a server that is not Agent Bridge | 100; 50 | 0; 0 | 6,719 / 10,086 / 10,962 / 11,281; 5,621 / 6,979 / 7,522 / 7,522 |
 | Intel, Safari | cold; warm daemon; a server that is not Agent Bridge | 40; 40; 20 | 0; 0; 0 | 1,936 / 2,569 / 14,024 / 14,024; 1,977 / 4,020 / 5,625 / 5,625; 749 / 966 / 1,092 / 1,092 |
@@ -197,12 +199,12 @@ A good load sends 876 bytes on its first connection (the page, then its script) 
 
 **What it shows.**
 
-- **The rates.** WebKit on Intel failed once in 300 cold loads (0.33 %; the 95 % upper bound is 1.8 %). The rc.3 campaigns saw 6 failures in 450 (1.3 %) and rc.2 once in 100.
+- **The rates.** WebKit on Intel failed once in 300 cold loads (0.33 %; below 1.6 % at 95 % confidence, one-sided, as every bound in this phase). Safari's 0 in 100 bounds its rate only below 3 %, so it cannot be distinguished from WebKit's. The rc.3 campaigns saw 6 failures in 450 (1.3 %) and rc.2 once in 100.
 - **The controls.** No failure in 450 loads with a WebKit browser already running, nor in 150 on Apple silicon, 150 in Chromium, 150 in Firefox or 100 in Safari. With so few failures, these counts cannot show that the other configurations are free of the stall. They show only that none was seen.
 - **Agent Bridge's part.** The one failure has TCP evidence that Agent Bridge answered in full and at once. Agent Bridge has no part between the network process receiving the answer and the page using it.
 - **What would close FQ-AC20.** A decision of the maintainer to keep the known issue documented for Playwright's WebKit on macOS Intel, with this localisation; or a cause found in WebKit. Safari and WebKit stay in the support scope, which only the maintainer may change.
 
-**The lost job.** In the first run the job "First navigation (macos-15-intel, webkit, ipv4:150,minimal:150,independent:150)" ran from 23:06:51 to 00:01:55 UTC and ended with "The hosted runner lost communication with the server". Its log and artifact were never uploaded (`BlobNotFound`), so nothing of it is counted. The `navigation` input (`3892b3e`) lets one job of the comparison run alone, and it was run again with the independent server's count raised to 300.
+**The lost job.** In the first run the job "First navigation (macos-15-intel, webkit, ipv4:150,minimal:150,independent:150)" ran from 23:06:51 to 00:01:55 UTC and ended with "The hosted runner lost communication with the server". Its log and artifact were never uploaded (`BlobNotFound`), so nothing of it is counted. The `navigation` input (`3892b3e`) lets one job of the comparison run alone, and it was run again with the independent server's count raised to 300: 600 loads, none failed. With a rate near 0.33 %, 0 in 300 against the independent server is what chance gives about one time in three, so it neither shows nor excludes the stall outside Agent Bridge. The packet headers of the one failure are what localise it.
 
 ## FQ2-Q05: continuous endurance
 

@@ -167,7 +167,7 @@ Every defect, limitation and surprise met in Final Qualification II, with its ev
 - **Product version:** v1.0.0-rc.3 (also seen with rc.2's code).
 - **Reproduction:** `scripts/first-navigation.mjs --engine webkit --modes cold:300` on `macos-15-intel`.
 - **Expected:** every load completes.
-- **Actual:** 1 of 300 cold loads in this phase; 6 of 450 in rc.3's campaigns; 1 of 100 with rc.2. TCP headers of the failed load: request sent at 850.7 ms, the whole 1,238-byte answer at 853.4 ms, the client socket's receive queue empty, no further request for 59 s, the connection reset when the browser closed. Details in [RESULTS.md](RESULTS.md#fq2-q04-webkit-on-macos-intel).
+- **Actual:** 1 of 300 cold loads in this phase, and none of the other 1,050 WebKit loads on that runner (browser kept open, new context, new page, IPv4 only, a page without scripts, 300 against a server that is not Agent Bridge, too few to tell the servers apart); 6 of 450 in rc.3's campaigns; 1 of 100 with rc.2. TCP headers of the failed load: request sent at 850.7 ms, the whole 1,238-byte answer at 853.4 ms, the client socket's receive queue empty, no further request for 59 s, the connection reset when the browser closed. Details in [RESULTS.md](RESULTS.md#fq2-q04-webkit-on-macos-intel).
 - **Evidence:** run [49415899957](https://github.com/OmegaMc1331/agent-bridge/actions/runs/49415899957), artifact `navigation-macos-15-intel-webkit-0`.
 - **Root cause:** inside WebKit, between the network process and the page process; not established further.
 - **Release impact:** FQ-AC20 stays PARTIAL. The documented known issue in [platform-support.md](../platform-support.md) now has its localisation.
