@@ -23,6 +23,9 @@ on:
       jobs:
         description: n07, n07x (N-07 in the other engines, on Linux and the Macs), renderer, suite, safari, navigation, or all
         default: all
+      navigation:
+        description: The navigation job's runs, as a JSON list of {os, engine, modes}; empty for the whole comparison
+        default: ""
 
 permissions:
   contents: read
@@ -218,14 +221,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { os: macos-15-intel, engine: webkit, modes: "cold:300" }
-          - { os: macos-15-intel, engine: webkit, modes: "warm-daemon:150,new-context:150,new-page:150" }
-          - { os: macos-15-intel, engine: webkit, modes: "ipv4:150,minimal:150,independent:150" }
-          - { os: macos-15-intel, engine: chromium, modes: "cold:100,independent:50" }
-          - { os: macos-15-intel, engine: firefox, modes: "cold:100,independent:50" }
-          - { os: macos-15-intel, engine: safari, modes: "cold:40,warm-daemon:40,independent:20" }
-          - { os: macos-latest, engine: webkit, modes: "cold:150" }
+        include: ${{ fromJSON(inputs.navigation || '[{"os":"macos-15-intel","engine":"webkit","modes":"cold:300"},{"os":"macos-15-intel","engine":"webkit","modes":"warm-daemon:150,new-context:150,new-page:150"},{"os":"macos-15-intel","engine":"webkit","modes":"ipv4:150,minimal:150,independent:150"},{"os":"macos-15-intel","engine":"chromium","modes":"cold:100,independent:50"},{"os":"macos-15-intel","engine":"firefox","modes":"cold:100,independent:50"},{"os":"macos-15-intel","engine":"safari","modes":"cold:40,warm-daemon:40,independent:20"},{"os":"macos-latest","engine":"webkit","modes":"cold:150"}]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 240
     env:
