@@ -116,6 +116,17 @@ the working tree /home/you/src/repo-feature is not available
 | `404 not_found`: `session not found` | The session does not exist, or is outside what the token may see; the two answers are the same on purpose | Check the identifier and the token's resources |
 | `429` | Too many requests or streams for this token | Wait for the time given in `Retry-After` ([limits](integration-api.md#limits)) |
 
+## A revocation or a deletion answers 503
+
+| Answer | Meaning | What to do |
+|---|---|---|
+| `503 revocation_not_saved` | The token is refused from now on, but its revocation could be written neither to `revocations.pending` nor to the database: after a restart it would be accepted again | Find why the data folder cannot be written (full disk, permissions, another program holding the database), then revoke the token again |
+| `503 storage_unavailable` on a deletion | The token is revoked, durably, but the database could not delete it | Delete it again later |
+
+## The database is busy
+
+Another program holding Agent Bridge's database (a backup tool, a database browser, an antivirus scan), or a disk that stalls, makes writes wait. Requests that write wait up to 5 seconds and then fail with `500 internal`, leaving nothing behind: try again. What Agent Bridge writes on its own, such as the end of a session, a run or a Git operation, supervision events and revocations, waits up to 2 minutes and is written once the database is free. `GET /api/v1/status` reports under `storage` the writes that met a busy database (`writes_retried`), those given up (`writes_failed`, each also logged as an error) and the revocations the database does not hold yet (`revocations_pending`). Sessions and runs left recorded as running by a write that was given up are marked interrupted at the next start.
+
 ## The installer was interrupted
 
 Run the installer again. A replacement that was under way is finished or undone first (`Restored Agent Bridge …, left by an interrupted installation.`), and the previous binary is never lost ([installer transactions](installer-transactions.md)). The data folder is never touched by the installers.

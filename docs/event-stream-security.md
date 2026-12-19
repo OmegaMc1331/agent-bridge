@@ -6,7 +6,7 @@
 
 | Cause | What the client receives last | When |
 |---|---|---|
-| The token is revoked (or deleted) | `token_revoked` (`"reason": "revoked"`) | At once: revocation wakes every stream of the token |
+| The token is revoked (or deleted) | `token_revoked` (`"reason": "revoked"`) | At once: revocation wakes every stream of the token before anything is written, so a busy or failing database does not delay it (since v1.0.0-rc.4) |
 | The adapter run of a credential ends | `token_revoked` (`"reason": "run_ended"`) | At once |
 | The token expires | `token_expired` (`"reason": "expired"`) | Within about a second of its expiry time, quiet or busy |
 | The client leaves the stream unread | `too_slow` (`"reason": "consumer_too_slow"`) | After 60 seconds without room in its queue |
@@ -25,7 +25,7 @@ Revocation and expiry are checked at every step a stream takes, not only while i
 3. **While waiting for room** in the client's queue (64 events), the stream wakes on a revocation, on a shutdown, at the token's expiry time (reading the clock again at least every second, so a changed clock or a computer waking from sleep is noticed), and after 60 seconds without progress.
 4. **When an event is handed to the connection.** The response side checks the token again before taking each event from the queue. When a stream ends, everything still queued is dropped.
 
-From the moment a revocation is recorded, or a token's expiry time passes, no event is handed to the connection. Events handed over before that moment may still be in the operating system's buffers or already received; Agent Bridge cannot take back what was sent, and does not claim to.
+From the moment a revocation takes effect, or a token's expiry time passes, no event is handed to the connection. A revocation takes effect in memory before it is written anywhere ([security invariants](v1.0.0-rc.4/SECURITY-INVARIANTS.md)). Events handed over before that moment may still be in the operating system's buffers or already received; Agent Bridge cannot take back what was sent, and does not claim to.
 
 ### Resources
 

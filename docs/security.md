@@ -137,7 +137,7 @@ Supervision ([supervision.md](supervision.md)) observes sessions from the outsid
 ## Integrations (v0.5.0)
 
 - **A separate API for programs.** `/api/integrations/v1` takes integration tokens, adapter credentials and the command line's owner token, never a browser session; requests a browser sends (`Origin` or `Sec-Fetch-*` headers) are refused whatever the token, and the `Host` checks above apply. Integration tokens cannot use the internal API.
-- **Tokens** are 256-bit secrets from the operating system, stored as SHA-256 digests, compared in constant time, shown once, limited to read scopes and optionally to some projects, a working tree, a session or a run, and revocable at once. No scope manages tokens, settings, adapters, integrations or profiles.
+- **Tokens** are 256-bit secrets from the operating system, stored as SHA-256 digests, compared in constant time, shown once, limited to read scopes and optionally to some projects, a working tree, a session or a run, and revocable at once. A revocation takes effect before anything is written, and is answered as done only once it is on the disk, so a restart cannot undo it ([security invariants](v1.0.0-rc.4/SECURITY-INVARIANTS.md)). No scope manages tokens, settings, adapters, integrations or profiles.
 - **Adapter credentials** exist in memory only, for one adapter, session and run, and end with the run, the adapter or the daemon. They can only report events from a closed list with no free text.
 - **Nothing is run from data.** Manifests describe and cannot name a program; imported profiles cannot start a session until reviewed; no plugin, library or download is loaded.
 - **No outside service.** Integrations add no telemetry, remote service or network listener.

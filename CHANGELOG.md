@@ -4,6 +4,14 @@ All notable changes to Agent Bridge are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Fixed
+
+These were found by Final Qualification II of v1.0.0-rc.3 ([findings](docs/final-qualification-ii/FINDINGS.md)); the guarantees are listed in the [security invariants](docs/v1.0.0-rc.4/SECURITY-INVARIANTS.md).
+
+- **A revoked token's streams were told only once the database recorded the revocation** (FQ2-F01): a slow or locked database delayed the `token_revoked` notice past the one-second bound, by as long as the write took. A revocation now takes effect and wakes the token's streams before anything is written.
+- **A revocation the database could not record was undone by a restart** (FQ2-F02): when the database stayed locked past its five-second wait, the revocation answered `500`, the token was refused while Agent Bridge ran, and accepted again after a restart. A revocation is now written to `revocations.pending` in the data folder and synced to the disk before it is answered as done; the database receives it afterwards, and a restart applies what it did not get. If it can be saved nowhere, the answer is `503 revocation_not_saved` and the token stays refused until Agent Bridge stops. Deleting a token revokes it durably first; a deletion the database refuses answers `503 storage_unavailable` and leaves the token revoked.
+- **Writes dropped while the database was locked** (FQ2-F05): when another program, or a stalled disk, kept the database locked past five seconds, the end of a session, its final screen, the start and end of a run, the end of a Git operation and a batch of supervision events were logged as failed and dropped. They are now written again once the database is free, for up to two minutes, and a write given up is counted (`storage.writes_failed` in `GET /api/v1/status`) and logged as an error. Only a busy database is retried, so nothing is written twice. A session's record after its process was started or stopped waits out a busy database for up to 30 seconds instead of failing the request. When tokens were last used is kept for the next write instead of being dropped.
+
 ## [1.0.0-rc.3] - 2026-12-14
 
 The third release candidate of 1.0.0, published as a pre-release: installers keep installing v0.5.1 unless you name the candidate. It is v1.0.0-rc.2 with the fixes its final qualification asked for, and nothing else. The integration API stays at version 1.1, the adapter protocol at 1.0 and the database at schema 5. What was found is in the [audit](docs/v1.0.0-rc.3-audit.md); what was run, in the [qualification](docs/v1.0.0-rc.3-qualification.md).
