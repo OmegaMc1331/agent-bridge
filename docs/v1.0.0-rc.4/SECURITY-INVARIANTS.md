@@ -84,7 +84,7 @@ SQLite answers "database is locked" when another connection keeps the write lock
 
 ### S1: a request that has done nothing yet fails explicitly
 
-A request whose first write fails, such as creating a token or a session or renaming a session, answers with an error and leaves nothing behind. When the database stayed busy for the 5-second busy timeout, the error is `503 storage_busy` with `Retry-After: 5`; any other storage error is `500 internal`. A client that is told the request failed can trust that nothing was kept, and may repeat it. Test: `rc4_a_request_that_meets_a_locked_database_says_so_and_saves_nothing`. The storage campaign checks this for each request: what was answered as done is in the database, and what failed left nothing (`accepted`, `rejected`).
+A request whose first write fails, such as creating a token or a session or renaming a session, answers with an error and leaves nothing behind. When the database stayed busy for the 5-second busy timeout, the error is `503 storage_busy` with `Retry-After: 5`; any other storage error is `500 internal`. A request that first waited for a connection (S5) can take about 10 s to say so: the storage campaign saw one such rename on Linux. A client that is told the request failed can trust that nothing was kept, and may repeat it. Test: `rc4_a_request_that_meets_a_locked_database_says_so_and_saves_nothing`. The storage campaign checks this for each request: what was answered as done is in the database, and what failed left nothing (`accepted`, `rejected`).
 
 ### S2: a write that records what a request already did waits out a busy database
 
@@ -135,10 +135,11 @@ Sessions and runs that a stopped daemon left recorded as running are marked inte
 ## What is not guaranteed
 
 - **The answer to a revocation still waits for the disk.** T3 syncs a small file. On a disk that stalls, the `200` waits for it. The effect (T1) and the notice to streams (T2) do not.
+- **Reads can wait for a connection.** When writes waiting out a lock hold all four connections, a read of the internal API waits for one, about 5 s at most, and a request's write can take about 10 s to answer `503 storage_busy` (S1, S5). Authorization and revocation read no database and do not wait.
 - **Some writes still have no retry and no counter.** Each is made again later instead:
   - the periodic save of the screens of running sessions, every 15 s;
   - the extension of a browser sign-in, which is kept in memory and written at the next extension;
   - the state of the built-in adapters, refreshed when the daemon starts;
   - the removal of old supervision records, every 5 minutes.
 - **A record can stay stale after a long outage.** If a write of S2 still fails after 30 s, the request answers an error while its process is started or stopped. The record is corrected by the next write to that session, or by the next start.
-- **Going back to an earlier version.** v1.0.0-rc.3 and v0.5.1 do not read `revocations.pending`. A revocation that the database never received before such a downgrade would be lost. That needs the database to have refused the write through the revocation's whole life. The schema is still version 5, so going back needs no restore.
+- **Going back to an earlier version.** v1.0.0-rc.3 and v0.5.1 do not read `revocations.pending`. A revocation that the database never received before such a downgrade would be lost. That needs the database to have refused the write through the revocation's whole life. The [compatibility policy](../compatibility-policy.md#data) asks that `revocations.pending` be absent or empty before going back, and says how to empty it. The schema is still version 5, so going back needs no restore.

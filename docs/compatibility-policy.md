@@ -42,6 +42,7 @@ What may change from one version of Agent Bridge to the next. It applies to the 
 - Upgrading migrates the database by itself and first copies the old file to `agent-bridge.db.schema-<version>.<time>.backup` in the data folder. A migration that fails leaves the database as it was (tested from the databases of v0.1.0 and v0.2.3).
 - An older Agent Bridge refuses to open a database written with a newer schema, with a message naming both versions; nothing is changed (`reopening_keeps_data_and_newer_schemas_are_refused`).
 - 1.0.0-rc.1 and 1.0.0-rc.2 keep schema 5, the schema of v0.5.0 and v0.5.1: going back to v0.5.1 after using a candidate needs no restore (RC-38, [data management](data-management.md)).
+- 1.0.0-rc.4 keeps schema 5 too, and adds `revocations.pending` to the data folder: revocations the database has not recorded yet ([data management](data-management.md)). Earlier versions do not read that file, so a revocation still in it would be forgotten. Before going back to an earlier version, stop Agent Bridge and check that `revocations.pending` is absent or empty. If it is not, start Agent Bridge again while no other program holds its database, and stop it once more: the revocations are then in the database, which every version reads.
 - A built-in agent profile added by a later version reaches an existing installation once and is never recreated after you delete it; a profile of yours with its id or program is kept instead ([agent profiles](agent-profiles.md#built-in-profiles-added-by-a-later-version)).
 
 ## Platforms
