@@ -20,9 +20,11 @@ use uuid::Uuid;
 
 mod integrations;
 pub mod maintenance;
+mod retry;
 mod supervision;
 
 pub use integrations::{GeneratedFile, IntegrationRecord, TokenRecord};
+pub use retry::{Attempts, BACKGROUND_PATIENCE, REQUEST_PATIENCE, WriteStats};
 pub use supervision::{
     AGENT_RULES_SEEDED, EventQuery, MAX_EVENT_PAGE, NotificationQuery, RULES_SEEDED, Trimmed,
 };
@@ -92,6 +94,7 @@ pub enum SessionsWithin<'a> {
 pub struct Database {
     pool: SqlitePool,
     path: PathBuf,
+    retries: std::sync::Arc<retry::Retries>,
 }
 
 impl Database {
@@ -130,6 +133,7 @@ impl Database {
         Ok(Self {
             pool,
             path: path.to_path_buf(),
+            retries: std::sync::Arc::default(),
         })
     }
 
