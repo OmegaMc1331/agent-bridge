@@ -1118,8 +1118,12 @@ fn rc4_a_session_that_ends_while_the_database_is_locked_is_recorded_once_it_is_f
     let id = session["id"].as_str().expect("id").to_owned();
 
     let lock = WriteLock::hold(&daemon.home);
-    // The program exits after 2 s; its records wait longer than the 5 s busy timeout.
-    std::thread::sleep(Duration::from_secs(9));
+    // The program exits after 2 s. The lock is held until the daemon has given
+    // up a first attempt at its records and is waiting to try again.
+    wait_for("a write tried again", Duration::from_secs(60), || {
+        let (_, status) = daemon.call("GET", "/api/v1/status", Some(&token), None);
+        (status["storage"]["writes_retried"].as_u64() > Some(0)).then_some(())
+    });
     let (status, during) =
         daemon.call("GET", &format!("/api/v1/sessions/{id}"), Some(&token), None);
     assert_eq!(

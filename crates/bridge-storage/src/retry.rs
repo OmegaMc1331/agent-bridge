@@ -212,8 +212,16 @@ mod tests {
         let path = folder.path().join("bridge.db");
         let database = Database::open(&path).await.unwrap();
         let lock = holder(&path).await;
+        // Released once a write has been tried again: SQLite's busy timeout
+        // adds up the pauses it means to make, and a loaded machine can
+        // stretch them, so the first attempt may wait well past 5 s.
+        let watched = database.clone();
         let released = tokio::spawn(async move {
-            tokio::time::sleep(Duration::from_millis(6500)).await;
+            let started = tokio::time::Instant::now();
+            while watched.write_stats().retried == 0 && started.elapsed() < Duration::from_secs(60)
+            {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
             release(lock).await;
         });
         let attempts = AtomicU32::new(0);
