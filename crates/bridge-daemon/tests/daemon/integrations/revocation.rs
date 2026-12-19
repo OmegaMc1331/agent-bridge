@@ -293,3 +293,52 @@ fn rc4_no_request_that_starts_after_a_revocation_is_answered_is_authorized() {
         "a request started after the revocation was answered {late:?}"
     );
 }
+
+// The answer to a durable revocation reads nothing from the database, so it is
+// not held up while every connection waits out the lock for other writes.
+#[test]
+fn rc4_a_revocation_is_answered_at_once_while_other_writes_wait_for_the_database() {
+    let daemon = Daemon::start();
+    let owner = daemon.info.token.clone();
+    let (token, secret) = create_token(&daemon, &owner, &["projects:read"], None);
+    let id = token["id"].as_str().expect("id").to_owned();
+
+    let lock = WriteLock::hold(&daemon.home);
+    let writers: Vec<JoinHandle<u16>> = (0..6)
+        .map(|index| {
+            let agent = daemon.agent();
+            let url = daemon.url("/api/v1/integration-tokens");
+            let bearer = format!("Bearer {owner}");
+            std::thread::spawn(move || {
+                agent
+                    .post(&url)
+                    .header("Authorization", &bearer)
+                    .send_json(
+                        json!({ "name": format!("waiting {index}"), "scopes": ["projects:read"] }),
+                    )
+                    .map(|response| response.status().as_u16())
+                    .unwrap_or(0)
+            })
+        })
+        .collect();
+    std::thread::sleep(Duration::from_millis(500));
+    let asked = Instant::now();
+    let (status, answer) = daemon.cli("POST", &revoke_path(&id), None);
+    let answered = asked.elapsed();
+    lock.release();
+
+    assert_eq!(status, 200, "{answer}");
+    assert_eq!(answer["state"], "revoked", "{answer}");
+    assert!(
+        answered < BOUND,
+        "the revocation was answered after {answered:?} while other writes waited"
+    );
+    assert_eq!(refused(&daemon, &secret).0, 401);
+    for writer in writers {
+        let status = writer.join().expect("writer");
+        assert!(
+            status == 201 || status == 503,
+            "a write that met the lock either waited it out or said so: {status}"
+        );
+    }
+}

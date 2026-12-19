@@ -34,7 +34,7 @@ T2 follows T1 without waiting for the disk or the database. Each stream checks t
 
 ### R3: success is answered only once the revocation is durable
 
-`200` is sent only after T3 has completed, or, if the file could not be written, after the database committed the revocation. A revocation answered with success survives any later stop of the daemon, including a killed process or a crash of the system after T4.
+`200` is sent only after T3 has completed, or, if the file could not be written, after the database committed the revocation. A revocation answered with success survives any later stop of the daemon, including a killed process or a crash of the system after T4. The answer itself is built from memory (S5), so a revocation that is durable is never answered with an error because the database is busy.
 
 ### R4: a restart never undoes a revocation that was answered with success
 
@@ -115,7 +115,11 @@ Only SQLite's `SQLITE_BUSY` and `SQLITE_LOCKED`, and the pool finding no free co
 
 ### S5: retried writes cannot take every connection
 
-At most two of the pool's four connections are held by writes being retried. Reads and new requests always find a connection.
+At most two of the pool's four connections are held by writes being retried. A request's own write holds a connection for at most the busy timeout, 5 s. When writes waiting for the lock hold all four connections, a read waits for one, until one of those writes succeeds or gives up: about 5 s at most. Nothing on the paths of R1, R2, R3 and R9 reads the database, so authorization, the revocation, its notice and its answer never wait for a connection.
+
+The first runs of the storage campaign ([REGRESSION-RESULTS.md](REGRESSION-RESULTS.md)) found that the answer to a revocation still read the token back from the database, and waited 5 s for a connection when other writes held them all. It is now built from memory.
+
+- `rc4_a_revocation_is_answered_at_once_while_other_writes_wait_for_the_database`: six token creations wait out the lock while a token is revoked; the revocation is answered within 1 s. Before the change it was answered after 5.03 s.
 
 ### S6: what waits is bounded
 

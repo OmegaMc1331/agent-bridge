@@ -98,6 +98,11 @@ pub struct TokenState {
     revoked_at: AtomicI64,
     /// Whether the database holds the revocation.
     saved: AtomicBool,
+    /// When the token was last let in, 0 if never.
+    used_at: AtomicI64,
+    /// The token as it was loaded or created. Only its revocation and its use
+    /// change afterwards, and they are kept above.
+    record: TokenRecord,
 }
 
 impl TokenState {
@@ -116,7 +121,18 @@ impl TokenState {
             expires_at: record.expires_at,
             revoked_at: AtomicI64::new(record.revoked_at.unwrap_or(0)),
             saved: AtomicBool::new(record.revoked_at.is_some()),
+            used_at: AtomicI64::new(record.last_used_at.unwrap_or(0)),
+            record: record.clone(),
         })
+    }
+
+    /// The token as it stands, read from memory only.
+    fn current(&self) -> TokenRecord {
+        TokenRecord {
+            last_used_at: Some(self.used_at.load(Ordering::Relaxed)).filter(|at| *at != 0),
+            revoked_at: self.revoked_at(),
+            ..self.record.clone()
+        }
     }
 
     fn revoked_at(&self) -> Option<i64> {
@@ -276,7 +292,9 @@ impl Integrations {
                 if !state.active(now_ms()) {
                     return Err(unauthorized("token_expired", "this token has expired"));
                 }
-                self.used.lock().insert(state.id.clone(), now_ms());
+                let now = now_ms();
+                self.used.lock().insert(state.id.clone(), now);
+                state.used_at.fetch_max(now, Ordering::Relaxed);
                 Ok(Caller::Integration(state))
             }
             ADAPTER_TOKEN => {
@@ -449,6 +467,12 @@ impl Integrations {
         }
     }
 
+    /// A token as it stands, without reading the database: a revocation is
+    /// answered from memory, so its answer does not wait for the database.
+    pub fn token(&self, id: &str) -> Option<TokenRecord> {
+        self.tokens.read().get(id).map(|state| state.current())
+    }
+
     pub fn last_used(&self, id: &str) -> Option<i64> {
         self.used.lock().get(id).copied()
     }
@@ -494,6 +518,18 @@ mod tests {
             expires_at,
             revoked_at: AtomicI64::new(0),
             saved: AtomicBool::new(false),
+            used_at: AtomicI64::new(0),
+            record: TokenRecord {
+                id: "0123456789abcdef".to_owned(),
+                name: "test".to_owned(),
+                secret_hash: String::new(),
+                scopes: Vec::new(),
+                resources: serde_json::json!({ "kind": "all" }),
+                created_at: 0,
+                expires_at,
+                last_used_at: None,
+                revoked_at: None,
+            },
         });
         let revoked = Arc::clone(&state);
         (Caller::Integration(state), move || {

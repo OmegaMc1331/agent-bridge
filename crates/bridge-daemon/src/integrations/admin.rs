@@ -215,15 +215,6 @@ pub async fn create_token(
     ))
 }
 
-async fn token_record(app: &App, id: &str) -> Result<TokenRecord, ApiError> {
-    app.database
-        .list_tokens()
-        .await?
-        .into_iter()
-        .find(|record| record.id == id)
-        .ok_or_else(|| ApiError::not_found("integration token"))
-}
-
 pub async fn revoke_token(
     State(app): State<Arc<App>>,
     UrlPath(id): UrlPath<String>,
@@ -231,7 +222,13 @@ pub async fn revoke_token(
     app.integrations.revoke_token(&app.database, &id).await?;
     tracing::info!(token = %id, "integration token revoked");
     let _ = app.events.send(Event::IntegrationsChanged);
-    Ok(Json(token_view(&app, token_record(&app, &id).await?)))
+    // Read from memory: a revocation that is durable is answered as done
+    // whatever the database is doing.
+    let record = app
+        .integrations
+        .token(&id)
+        .ok_or_else(|| ApiError::not_found("integration token"))?;
+    Ok(Json(token_view(&app, record)))
 }
 
 pub async fn delete_token(
