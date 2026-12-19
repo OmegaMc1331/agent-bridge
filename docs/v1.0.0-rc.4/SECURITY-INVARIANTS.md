@@ -84,7 +84,7 @@ SQLite answers "database is locked" when another connection keeps the write lock
 
 ### S1: a request that has done nothing yet fails explicitly
 
-A request whose first write fails, such as creating a token or a session or renaming a session, answers with an error, `500 internal`, and leaves nothing behind. A client that is told the request failed can trust that nothing was kept, and may repeat it. The storage campaign checks this for each request: what was answered as done is in the database, and what failed left nothing (`accepted`, `rejected`).
+A request whose first write fails, such as creating a token or a session or renaming a session, answers with an error and leaves nothing behind. When the database stayed busy for the 5-second busy timeout, the error is `503 storage_busy` with `Retry-After: 5`; any other storage error is `500 internal`. A client that is told the request failed can trust that nothing was kept, and may repeat it. Test: `rc4_a_request_that_meets_a_locked_database_says_so_and_saves_nothing`. The storage campaign checks this for each request: what was answered as done is in the database, and what failed left nothing (`accepted`, `rejected`).
 
 ### S2: a write that records what a request already did waits out a busy database
 

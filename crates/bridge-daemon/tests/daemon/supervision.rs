@@ -1154,3 +1154,29 @@ fn rc4_a_session_that_ends_while_the_database_is_locked_is_recorded_once_it_is_f
     );
     assert_eq!(overview(&daemon, &token)["journal"]["lost"], 0);
 }
+
+// FQ2-F05: a request whose write meets a database locked past the busy timeout
+// says so, and leaves nothing behind.
+#[test]
+fn rc4_a_request_that_meets_a_locked_database_says_so_and_saves_nothing() {
+    let daemon = Daemon::start();
+    let body = json!({ "name": "made while locked", "scopes": ["projects:read"] });
+
+    let lock = WriteLock::hold(&daemon.home);
+    let (status, answer) = daemon.cli("POST", "/api/v1/integration-tokens", Some(body.clone()));
+    lock.release();
+    assert_eq!(status, 503, "{answer}");
+    assert_eq!(answer["error"]["code"], "storage_busy", "{answer}");
+
+    let (_, tokens) = daemon.cli("GET", "/api/v1/integration-tokens", None);
+    assert!(
+        !tokens
+            .as_array()
+            .expect("tokens")
+            .iter()
+            .any(|token| token["name"] == "made while locked"),
+        "nothing was saved: {tokens}"
+    );
+    let (status, made) = daemon.cli("POST", "/api/v1/integration-tokens", Some(body));
+    assert_eq!(status, 201, "once the database is free: {made}");
+}

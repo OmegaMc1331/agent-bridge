@@ -129,6 +129,17 @@ impl From<StorageError> for ApiError {
                 Self::conflict("already_exists", format!("{what} already exists"))
             }
             StorageError::Invalid(message) => Self::unprocessable("invalid_input", message),
+            busy if busy.is_busy() => {
+                tracing::warn!(error = %busy, "a request met a busy database");
+                Self {
+                    retry_after: Some(5),
+                    ..Self::new(
+                        StatusCode::SERVICE_UNAVAILABLE,
+                        "storage_busy",
+                        "the database is busy, held by another program or a slow disk: nothing was saved; try again",
+                    )
+                }
+            }
             other => Self::internal(other),
         }
     }
