@@ -12,7 +12,7 @@ use bridge_core::runtime::{RuntimeExit, SessionRuntime, Supervisor};
 use bridge_core::supervision::StopReason;
 use bridge_core::terminal::TerminalSize;
 use bridge_core::validate;
-use bridge_storage::Database;
+use bridge_storage::{BACKGROUND_PATIENCE, Database, REQUEST_PATIENCE};
 use parking_lot::Mutex;
 use tokio::sync::{OwnedMutexGuard, broadcast, watch};
 use uuid::Uuid;
@@ -244,7 +244,12 @@ impl Sessions {
             }
         }
         session.updated_at = now;
-        self.database.save_session(session).await?;
+        // The process is already started: its record waits out a busy database.
+        self.database
+            .retrying("record a started session", REQUEST_PATIENCE, || {
+                self.database.save_session(session)
+            })
+            .await?;
         let started = started.as_ref().map(|run| *run).map_err(String::as_str);
         self.supervision
             .launched(session, started, restarted, execution_id)
@@ -330,7 +335,13 @@ impl Sessions {
             }
             self.supervisor.remove(id, runtime.instance());
         }
-        self.database.delete_terminal_state(id).await?;
+        self.database
+            .retrying(
+                "clear the terminal of a restarted session",
+                REQUEST_PATIENCE,
+                || self.database.delete_terminal_state(id),
+            )
+            .await?;
         self.persisted.lock().remove(&id);
         session.status = SessionStatus::Starting;
         session.error = None;
@@ -413,12 +424,21 @@ impl Sessions {
         }
         if let Err(error) = self
             .database
-            .save_terminal_state(id, &exit.snapshot, exit.ended_at)
+            .retrying("save the final terminal state", BACKGROUND_PATIENCE, || {
+                self.database
+                    .save_terminal_state(id, &exit.snapshot, exit.ended_at)
+            })
             .await
         {
             tracing::warn!(session = %id, %error, "could not save the final terminal state");
         }
-        let session = match self.database.get_session(id).await {
+        let session = match self
+            .database
+            .retrying("read an exited session", BACKGROUND_PATIENCE, || {
+                self.database.get_session(id)
+            })
+            .await
+        {
             Ok(session) => session,
             Err(error) => {
                 tracing::error!(session = %id, %error, "could not load the exited session");
@@ -441,7 +461,13 @@ impl Sessions {
         session.process_id = None;
         session.updated_at = now_ms();
         tracing::info!(session = %id, code = ?session.exit_code, signal = ?session.exit_signal, "session exited");
-        if let Err(error) = self.database.save_session(&session).await {
+        if let Err(error) = self
+            .database
+            .retrying("record a session exit", BACKGROUND_PATIENCE, || {
+                self.database.save_session(&session)
+            })
+            .await
+        {
             tracing::error!(session = %id, %error, "could not record the session exit");
         }
         self.publish(&session);

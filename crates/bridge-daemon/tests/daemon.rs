@@ -154,6 +154,71 @@ impl Drop for Daemon {
 
 type Socket = WebSocket<MaybeTlsStream<TcpStream>>;
 
+/// Another program holding the database's write lock until released, as
+/// `scripts/revocation.mjs` does.
+struct WriteLock {
+    release: Option<mpsc::Sender<()>>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl WriteLock {
+    fn hold(home: &tempfile::TempDir) -> Self {
+        let database = home.path().join("data").join("agent-bridge.db");
+        let (held, is_held) = mpsc::channel();
+        let (release, released) = mpsc::channel::<()>();
+        let thread = std::thread::spawn(move || {
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .expect("runtime");
+            runtime.block_on(async {
+                use sqlx::Connection;
+                let options = sqlx::sqlite::SqliteConnectOptions::new()
+                    .filename(&database)
+                    .busy_timeout(Duration::from_secs(20));
+                let mut connection = sqlx::SqliteConnection::connect_with(&options)
+                    .await
+                    .expect("database");
+                sqlx::query("BEGIN IMMEDIATE")
+                    .execute(&mut connection)
+                    .await
+                    .expect("write lock");
+                held.send(()).expect("held");
+                let _ = released.recv();
+                sqlx::query("ROLLBACK")
+                    .execute(&mut connection)
+                    .await
+                    .expect("released");
+                let _ = connection.close().await;
+            });
+        });
+        is_held.recv_timeout(WAIT).expect("the write lock is held");
+        Self {
+            release: Some(release),
+            thread: Some(thread),
+        }
+    }
+
+    fn release(mut self) {
+        self.end();
+    }
+
+    fn end(&mut self) {
+        if let Some(release) = self.release.take() {
+            let _ = release.send(());
+        }
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
+impl Drop for WriteLock {
+    fn drop(&mut self) {
+        self.end();
+    }
+}
+
 fn connect(
     daemon: &Daemon,
     path: &str,

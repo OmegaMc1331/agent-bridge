@@ -17,7 +17,7 @@ use bridge_core::supervision::{
     EventKind, EventPayload, Execution, ExecutionState, MAX_DETAIL_CHARS, Notification, StopReason,
     SupervisionEvent, bounded, program_name,
 };
-use bridge_storage::Database;
+use bridge_storage::{BACKGROUND_PATIENCE, Database, REQUEST_PATIENCE};
 use parking_lot::{Mutex, RwLock};
 use serde::Serialize;
 use tokio::sync::{Notify, broadcast, mpsc, watch};
@@ -310,7 +310,13 @@ impl Supervision {
         restarted: bool,
         execution_id: Uuid,
     ) {
-        let number = match self.database.next_execution_number(session.id).await {
+        let number = match self
+            .database
+            .retrying("number a run", REQUEST_PATIENCE, || {
+                self.database.next_execution_number(session.id)
+            })
+            .await
+        {
             Ok(number) => number,
             Err(error) => {
                 tracing::warn!(session = %session.id, %error, "could not number the run");
@@ -387,7 +393,13 @@ impl Supervision {
                 )
             }
         };
-        if let Err(error) = self.database.insert_execution(&execution).await {
+        if let Err(error) = self
+            .database
+            .retrying("record a run", REQUEST_PATIENCE, || {
+                self.database.insert_execution(&execution)
+            })
+            .await
+        {
             tracing::warn!(session = %session.id, %error, "could not record the run");
         }
         self.offer(recorded);
@@ -485,7 +497,13 @@ impl Supervision {
         execution.exit_code = code;
         execution.exit_signal.clone_from(&signal);
         execution.ended_at = Some(ended_at);
-        if let Err(error) = self.database.finish_execution(&execution).await {
+        if let Err(error) = self
+            .database
+            .retrying("record the end of a run", BACKGROUND_PATIENCE, || {
+                self.database.finish_execution(&execution)
+            })
+            .await
+        {
             tracing::warn!(session = %session, %error, "could not record the end of a run");
         }
         self.offer(event(
@@ -822,18 +840,35 @@ pub async fn run_journal(
 // from the journal when it reconnects.
 async fn save(supervision: &Supervision, batch: &mut Vec<SupervisionEvent>) {
     let desktop = supervision.preferences.read().desktop_notifications;
-    let mut decided = 0u64;
-    let saved = supervision
-        .database
-        .insert_journal(batch, |recorded| {
-            let profile = supervision.profile_of(recorded.session_id);
-            let decision = supervision
-                .rules
-                .decide(recorded, profile.as_ref(), desktop)?;
-            decided += 1;
-            Some((decision.notification, decision.dedupe_key))
-        })
-        .await;
+    let mut decided: u64;
+    // A busy database is waited out: the batch is kept, and events offered
+    // meanwhile wait in the bounded channel and its overflow.
+    let mut attempts = bridge_storage::Attempts::new(BACKGROUND_PATIENCE);
+    let saved = loop {
+        decided = 0;
+        let saved = supervision
+            .database
+            .insert_journal(batch, |recorded| {
+                let profile = supervision.profile_of(recorded.session_id);
+                let decision = supervision
+                    .rules
+                    .decide(recorded, profile.as_ref(), desktop)?;
+                decided += 1;
+                Some((decision.notification, decision.dedupe_key))
+            })
+            .await;
+        let error = match saved {
+            Ok(created) => break Ok(created),
+            Err(error) => error,
+        };
+        if !supervision
+            .database
+            .again("save supervision events", &mut attempts, &error)
+            .await
+        {
+            break Err(error);
+        }
+    };
     match saved {
         Ok(created) => {
             let counters = &supervision.counters;

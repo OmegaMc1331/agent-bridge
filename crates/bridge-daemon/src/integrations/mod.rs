@@ -316,10 +316,16 @@ impl Integrations {
 
     /// Writes when tokens were last used, at most once a minute, so a busy
     /// integration does not write to the database on every request.
+    /// A write that fails is kept for the next one.
     pub async fn save_use(&self, database: &Database) {
         let uses: Vec<(String, i64)> = self.used.lock().drain().collect();
         if let Err(error) = database.record_token_use(&uses).await {
-            tracing::warn!(%error, "could not record when integration tokens were used");
+            tracing::warn!(%error, "could not record when integration tokens were used; trying again later");
+            let mut used = self.used.lock();
+            for (id, at) in uses {
+                let latest = used.entry(id).or_insert(at);
+                *latest = (*latest).max(at);
+            }
         }
     }
 }

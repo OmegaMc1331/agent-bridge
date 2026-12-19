@@ -310,6 +310,7 @@ pub async fn serve(options: ServeOptions, ready: impl FnOnce(&Ready) + Send) -> 
         () = termination_signal() => tracing::info!("termination signal received"),
     }
     tracing::info!("stopping sessions");
+    database.stop_retrying();
     let _ = app.events.send(Event::Shutdown);
     if !app.repos.wait_for_operations(OPERATION_DRAIN).await {
         tracing::warn!("Git operations were still running when Agent Bridge stopped");

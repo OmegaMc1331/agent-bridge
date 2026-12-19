@@ -1105,3 +1105,52 @@ fn notification_rules_are_validated_and_defaults_cannot_be_deleted() {
     );
     assert_eq!(status, 204);
 }
+
+// FQ2-F05: what the daemon writes on its own when a session ends waits out a
+// database locked past the busy timeout, instead of being dropped.
+#[test]
+fn rc4_a_session_that_ends_while_the_database_is_locked_is_recorded_once_it_is_free() {
+    let daemon = Daemon::start();
+    let token = daemon.info.token.clone();
+    fixture_profile(&daemon, &token, "napper", &["sleep", "2"]);
+    let project = import_project(&daemon, &token);
+    let session = create_session(&daemon, &token, &project, "napper");
+    let id = session["id"].as_str().expect("id").to_owned();
+
+    let lock = WriteLock::hold(&daemon.home);
+    // The program exits after 2 s; its records wait longer than the 5 s busy timeout.
+    std::thread::sleep(Duration::from_secs(9));
+    let (status, during) =
+        daemon.call("GET", &format!("/api/v1/sessions/{id}"), Some(&token), None);
+    assert_eq!(
+        status, 200,
+        "a read does not wait for the write lock: {during}"
+    );
+    lock.release();
+
+    let exited = wait_for("the recorded exit", WAIT, || {
+        let (_, session) =
+            daemon.call("GET", &format!("/api/v1/sessions/{id}"), Some(&token), None);
+        (session["status"] == "exited").then_some(session)
+    });
+    assert_eq!(exited["exit_code"], 0, "{exited}");
+    let ended = wait_for_kind(
+        &daemon,
+        &token,
+        &format!("&session_id={id}"),
+        "session_exited",
+        WAIT,
+    );
+    assert_eq!(ended["payload"]["code"], 0, "{ended}");
+    let runs = executions(&daemon, &token, &session);
+    assert_eq!(runs.len(), 1, "{runs:?}");
+    assert_eq!(runs[0]["state"], "exited", "{runs:?}");
+
+    let (_, status) = daemon.call("GET", "/api/v1/status", Some(&token), None);
+    assert_eq!(status["storage"]["writes_failed"], 0, "{status}");
+    assert!(
+        status["storage"]["writes_retried"].as_u64() > Some(0),
+        "the writes met the lock: {status}"
+    );
+    assert_eq!(overview(&daemon, &token)["journal"]["lost"], 0);
+}

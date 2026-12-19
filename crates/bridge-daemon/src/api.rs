@@ -97,6 +97,14 @@ pub struct Status {
     git: GitStatus,
     sessions: SessionCounts,
     integrations: IntegrationCounts,
+    storage: StorageCounts,
+}
+
+/// Writes that met a busy database since the daemon started.
+#[derive(Serialize)]
+struct StorageCounts {
+    writes_retried: u64,
+    writes_failed: u64,
 }
 
 #[derive(Serialize)]
@@ -154,6 +162,13 @@ pub async fn status(State(app): State<Arc<App>>) -> ApiResult<Status> {
             subscriptions: app.integrations.limits.subscriptions(),
             limits: app.integrations.limits.stats(),
             enabled: app.integrations.registry.enabled_ids(),
+        },
+        storage: {
+            let writes = app.database.write_stats();
+            StorageCounts {
+                writes_retried: writes.retried,
+                writes_failed: writes.failed,
+            }
         },
     }))
 }

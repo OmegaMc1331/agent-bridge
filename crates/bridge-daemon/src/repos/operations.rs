@@ -269,7 +269,15 @@ async fn finish(
             operation.error = Some(error.message().to_owned());
         }
     }
-    if let Err(error) = app.database.finish_operation(&operation).await {
+    if let Err(error) = app
+        .database
+        .retrying(
+            "record the end of a Git operation",
+            bridge_storage::BACKGROUND_PATIENCE,
+            || app.database.finish_operation(&operation),
+        )
+        .await
+    {
         tracing::error!(operation = %operation.id, %error, "could not record the end of a Git operation");
     }
     tracing::info!(
