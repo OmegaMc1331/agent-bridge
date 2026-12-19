@@ -29,6 +29,12 @@
 //   failed-write   the write lock is held longer than the daemon waits for it (--lock-ms, 7000 by
 //                  default here), so that recording the revocation fails; then the token is tried
 //                  before and after a restart, and the revocation is made again
+//   refused-write  the database refuses the revocation's write (a trigger raises an error), as a
+//                  storage failure that is not a lock would; then as failed-write
+//   killed         the daemon is killed (no shutdown) from 8 ms before to 30 ms after the revocation
+//                  is asked, the write lock held in every other run, then started again
+//
+// --streams N opens N streams with each token (1 by default); every one must be told.
 //
 //   AGENT_BRIDGE_BIN=<agent-bridge> BRIDGE_FIXTURE_BIN=<bridge-fixture> \
 //     node scripts/revocation.mjs --scenario load --runs 1000 --out revocation-load.json
@@ -48,19 +54,21 @@ const { values: options } = parseArgs({
     runs: { type: "string", default: "100" },
     "lock-ms": { type: "string", default: "1500" },
     backlog: { type: "string", default: "3000" },
+    streams: { type: "string", default: "1" },
     out: { type: "string" },
   },
 });
 const SCENARIO = options.scenario;
 const RUNS = Number(options.runs);
-const LOCK_MS = options.scenario === "failed-write" && options["lock-ms"] === "1500" ? 7000 : Number(options["lock-ms"]);
+const LOCK_MS = ["failed-write", "killed"].includes(options.scenario) && options["lock-ms"] === "1500" ? 7000 : Number(options["lock-ms"]);
 const BACKLOG = Number(options.backlog);
-const SCENARIOS = ["quiet", "events", "cpu", "git", "terminal", "load", "database-lock", "replay", "slow-consumer", "expiry", "restart", "failed-write"];
+const STREAMS = Math.max(1, Number(options.streams));
+const SCENARIOS = ["quiet", "events", "cpu", "git", "terminal", "load", "database-lock", "replay", "slow-consumer", "expiry", "restart", "failed-write", "refused-write", "killed"];
 if (!SCENARIOS.includes(SCENARIO)) throw new Error(`--scenario is one of ${SCENARIOS.join(", ")}`);
 // The bound S-14 and S-15 hold a revocation's notice to (scripts/endurance.mjs).
 const BOUND_MS = 1000;
 const API = "/api/integrations/v1";
-const WITH_EVENTS = !["quiet", "expiry", "restart", "failed-write"].includes(SCENARIO);
+const WITH_EVENTS = !["quiet", "expiry", "restart", "failed-write", "refused-write", "killed"].includes(SCENARIO);
 
 const harness = createHarness("agent-bridge-revocation-");
 const { bridge, fixture, home, env, cli, daemonInfo, api, browserToken, gitRepository, cleanup } = harness;
@@ -72,7 +80,7 @@ const results = {
   machine: machine(),
   binary: identify(bridge),
   scenario: SCENARIO,
-  options: { runs: RUNS, lockMs: ["database-lock", "failed-write"].includes(SCENARIO) ? LOCK_MS : undefined, backlog: ["replay", "slow-consumer"].includes(SCENARIO) ? BACKLOG : undefined },
+  options: { runs: RUNS, streams: STREAMS, lockMs: ["database-lock", "failed-write", "killed"].includes(SCENARIO) ? LOCK_MS : undefined, backlog: ["replay", "slow-consumer"].includes(SCENARIO) ? BACKLOG : undefined },
   runs: [],
   errors: [],
 };
@@ -502,12 +510,18 @@ async function revokeOnce(index, { token: given, stream: streamOptions, prepare,
   const token = given ?? (await createToken(["events:read"]));
   const stream = new Stream(token.secret, streamOptions);
   await stream.open();
+  const others = [];
+  for (let count = 1; count < STREAMS; count++) {
+    const other = new Stream(token.secret);
+    await other.open();
+    others.push(other);
+  }
   const extra = (await prepare?.(stream, token)) ?? {};
   const prober = probe(token.secret, now() + 30_000);
   await prober.warmed;
   const lock = await asking?.();
   const asked = now();
-  const recording = recordedAt(token.id, asked + 30_000);
+  const recording = recordedAt(token.id, asked + 30_000 + (lock ? LOCK_MS : 0));
   let answer;
   try {
     answer = await call(owner, "POST", `/api/v1/integration-tokens/${token.id}/revoke`);
@@ -518,6 +532,7 @@ async function revokeOnce(index, { token: given, stream: streamOptions, prepare,
   await lock?.released;
   extra.afterAnswer?.(answered);
   const told = await stream.next(["token_revoked", "token_expired", "shutdown", "resync_required"], 30_000);
+  const othersTold = await Promise.all(others.map((other) => other.next(["token_revoked", "token_expired", "shutdown", "resync_required"], 30_000)));
   const probed = await prober.done;
   const recorded = await recording;
   // Events go on being offered after the refusal, so that any that reached the stream would show.
@@ -544,9 +559,14 @@ async function revokeOnce(index, { token: given, stream: streamOptions, prepare,
     receivedAfterAsked: stream.events.filter((event) => event.at > asked).length,
     ...extra.record,
   };
+  if (others.length) {
+    run.streamsTold = 1 + othersTold.filter(Boolean).length - (told ? 0 : 1);
+    run.lastToldMs = othersTold.some((other) => !other) || !told ? null : from(Math.max(told.at, ...othersTold.map((other) => other.at)));
+    for (const other of others) other.close();
+  }
   if (expiresAt !== undefined) run.expiryMs = from(expiresAt);
   if (lock) run.lockReleasedMs = from(lock.releasedAt);
-  const late = run.toldMs === null || run.toldMs > BOUND_MS;
+  const late = run.toldMs === null || run.toldMs > BOUND_MS || (others.length > 0 && (run.lastToldMs === null || run.lastToldMs > BOUND_MS));
   if (late) {
     run.stalledMs = round(stalledBetween(asked, told?.at ?? now()));
     run.machineBusy = busyBetween(asked, told?.at ?? now());
@@ -555,6 +575,79 @@ async function revokeOnce(index, { token: given, stream: streamOptions, prepare,
   await call(owner, "DELETE", `/api/v1/integration-tokens/${token.id}`).catch((error) => failure("delete", error));
   results.runs.push(run);
   return run;
+}
+
+// The database refuses to record revocations until allowed again, as a storage failure that is
+// not a lock would: the daemon must not wait for it, and must not retry it as if it were busy.
+function refuseRevocations() {
+  const writer = new DatabaseSync(databasePath);
+  writer.exec("PRAGMA busy_timeout = 10000");
+  writer.exec("CREATE TRIGGER refuse_revocation BEFORE UPDATE OF revoked_at ON integration_tokens BEGIN SELECT RAISE(ABORT, 'injected storage failure'); END");
+  return {
+    released: Promise.resolve(),
+    allow: () => {
+      writer.exec("DROP TRIGGER refuse_revocation");
+      writer.close();
+    },
+  };
+}
+
+// The revocation while the daemon is killed: whatever its answer, a revocation answered as done
+// must hold after the restart, and the database must agree with what the daemon then does.
+async function kills() {
+  for (let index = 0; index < RUNS; index++) {
+    try {
+      const token = await createToken(["events:read"]);
+      const stream = new Stream(token.secret);
+      await stream.open();
+      const { pid, port: to } = daemonInfo();
+      const locked = index % 2 === 1;
+      const lock = locked ? await writeLock()() : null;
+      const offset = Math.random() * 38 - 8;
+      const kill = () => {
+        try {
+          process.kill(pid, "SIGKILL");
+        } catch (error) {
+          failure(`kill ${index}`, error);
+        }
+      };
+      if (offset < 0) {
+        kill();
+        await sleep(-offset);
+      } else setTimeout(kill, offset);
+      const asked = now();
+      let answer;
+      try {
+        answer = (await call(owner, "POST", `/api/v1/integration-tokens/${token.id}/revoke`, undefined, { retry: false, to })).status;
+      } catch (error) {
+        answer = String(error?.cause?.code ?? error?.cause?.message ?? error.message);
+      }
+      const answeredMs = round(now() - asked);
+      while (alive(pid)) await sleep(20);
+      stream.close();
+      if (lock) {
+        // The holder outlives the daemon; let it go before the next start.
+        await lock.released;
+      }
+      cli(["start"]);
+      owner = await retried(browserToken);
+      openObserver();
+      const after = await call(token.secret, "GET", `${API}/info`);
+      const row = observer.prepare("SELECT revoked_at FROM integration_tokens WHERE id = ?").get(token.id);
+      results.runs.push({
+        run: index,
+        locked,
+        offsetMs: round(offset),
+        answer,
+        answeredMs,
+        afterRestart: after.status === 401 ? after.body?.error?.code : after.status,
+        recorded: row?.revoked_at != null,
+      });
+      await call(owner, "DELETE", `/api/v1/integration-tokens/${token.id}`);
+    } catch (error) {
+      failure(`killed ${index}`, error);
+    }
+  }
 }
 
 // Holds the database's write lock from just before the request for LOCK_MS.
@@ -625,7 +718,8 @@ async function main() {
 
   if (SCENARIO === "expiry") return expiries(project);
   if (SCENARIO === "restart") return restarts();
-  if (SCENARIO === "failed-write") return failedWrites();
+  if (SCENARIO === "failed-write" || SCENARIO === "refused-write") return failedWrites();
+  if (SCENARIO === "killed") return kills();
   for (let index = 0; index < RUNS; index++) {
     try {
       if (SCENARIO === "database-lock") await revokeOnce(index, { asking: writeLock() });
@@ -785,12 +879,12 @@ async function failedWrites() {
       const token = await createToken(["events:read"]);
       const stream = new Stream(token.secret);
       await stream.open();
-      const lock = await writeLock()();
+      const lock = SCENARIO === "failed-write" ? await writeLock()() : refuseRevocations();
       const asked = now();
       const answer = await call(owner, "POST", `/api/v1/integration-tokens/${token.id}/revoke`);
       const answeredMs = round(now() - asked);
-      await lock.released;
       const told = await stream.next(["token_revoked", "shutdown"], 3_000);
+      await lock.released;
       const run = {
         run: index,
         answer: answer.status,
@@ -800,10 +894,12 @@ async function failedWrites() {
         toldMs: told ? round(told.at - asked) : null,
         whileRunning: await info(token.secret),
         recordedWhileRunning: observer.revokedAt.get(token.id)?.revoked_at != null,
+        pendingWhileRunning: (await api("GET", "/api/v1/status")).storage?.revocations_pending ?? null,
       };
       const { pid } = daemonInfo();
       cli(["stop", "--yes"]);
       while (alive(pid)) await sleep(50);
+      lock.allow?.();
       cli(["start"]);
       owner = await retried(browserToken);
       openObserver();
@@ -848,7 +944,13 @@ results.stages = Object.fromEntries(
   }),
 );
 results.told = runs.reduce((counts, run) => ((counts[run.told ?? "nothing"] = (counts[run.told ?? "nothing"] ?? 0) + 1), counts), {});
-results.overBound = runs.filter((run) => run.toldMs === null || run.toldMs > BOUND_MS).length;
+const overBound = (run) => {
+  // The client of slow-consumer reads nothing for two seconds after the answer, on purpose.
+  const told = SCENARIO === "slow-consumer" ? run.toldAfterResumeMs : run.toldMs;
+  return told === null || told === undefined || told > BOUND_MS || (STREAMS > 1 && (run.lastToldMs === null || run.lastToldMs > BOUND_MS));
+};
+const timed = !["restart", "killed", "expiry"].includes(SCENARIO);
+results.overBound = timed ? runs.filter(overBound).length : null;
 results.eventsAfterRefusal = values("eventsAfterRefusal").reduce((sum, value) => sum + value, 0);
 results.reachedAfterRefusal = values("reachedAfterRefusal").reduce((sum, value) => sum + value, 0);
 results.emitter = WITH_EVENTS ? emitter.counts : undefined;
@@ -859,16 +961,20 @@ results.checks = {
   completed: !results.crashed && runs.length === RUNS,
   nothingAfterRefusal: results.reachedAfterRefusal === 0,
   refusedOnceAnswered: runs.filter(answeredRevoked).every((run) => (run.afterwards ?? run.afterRestart) === "token_revoked" || (SCENARIO === "expiry" && run.afterwards === "token_expired")),
-  everyStreamTold: runs.every((run) => run.told !== null || (["restart", "failed-write"].includes(SCENARIO) && run.answer !== 200)),
+  everyStreamTold: runs.every((run) => (run.told !== null && (STREAMS === 1 || run.streamsTold === STREAMS)) || (["restart", "killed", "failed-write", "refused-write"].includes(SCENARIO) && run.answer !== 200) || SCENARIO === "killed"),
   noErrors: results.errors.length === 0,
 };
+// The bound S-14 and S-15 hold every notice to, a check since v1.0.0-rc.4 (FQ2-F01).
+if (timed) results.checks.withinBound = results.overBound === 0;
 // A revocation answered as failed may be lost on a restart; one made again must hold.
-if (SCENARIO === "failed-write") {
+if (SCENARIO === "failed-write" || SCENARIO === "refused-write") {
   results.checks.refusedOnceMadeAgain = runs.every((run) => run.again !== 200 || (run.afterAgain === "token_revoked" && run.recordedAfterAgain));
   // Whatever the answer, a restart must not change whether the token is accepted.
   results.checks.sameAfterRestart = runs.every((run) => run.whileRunning === run.afterRestart);
+  // A revocation answered as done is in the database once the daemon has started again.
+  results.checks.recordedAfterRestart = runs.every((run) => run.answer !== 200 || run.recordedAfterRestart);
 }
-if (SCENARIO === "restart") results.checks.databaseAgrees = runs.every((run) => run.recorded === (run.afterRestart === "token_revoked"));
+if (SCENARIO === "restart" || SCENARIO === "killed") results.checks.databaseAgrees = runs.every((run) => run.recorded === (run.afterRestart === "token_revoked"));
 results.passed = Object.values(results.checks).every(Boolean);
 if (options.out) {
   mkdirSync(dirname(options.out), { recursive: true });
