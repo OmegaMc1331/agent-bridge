@@ -35,6 +35,11 @@ impl Paths {
         self.root.join("agent-bridge.db")
     }
 
+    /// Revocations the database does not hold yet ([`crate::integrations::revocations`]).
+    pub fn revocations(&self) -> PathBuf {
+        self.root.join("revocations.pending")
+    }
+
     pub fn discovery(&self) -> PathBuf {
         self.root.join("daemon.json")
     }

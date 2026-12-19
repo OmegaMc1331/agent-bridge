@@ -100,11 +100,13 @@ pub struct Status {
     storage: StorageCounts,
 }
 
-/// Writes that met a busy database since the daemon started.
+/// Writes that met a busy database since the daemon started, and revocations
+/// the database does not hold yet.
 #[derive(Serialize)]
 struct StorageCounts {
     writes_retried: u64,
     writes_failed: u64,
+    revocations_pending: usize,
 }
 
 #[derive(Serialize)]
@@ -168,6 +170,7 @@ pub async fn status(State(app): State<Arc<App>>) -> ApiResult<Status> {
             StorageCounts {
                 writes_retried: writes.retried,
                 writes_failed: writes.failed,
+                revocations_pending: app.integrations.pending_revocations(),
             }
         },
     }))

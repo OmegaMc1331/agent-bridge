@@ -40,7 +40,10 @@ pub struct TokenView {
 
 fn token_view(app: &App, record: TokenRecord) -> TokenView {
     let now = now_ms();
-    let state = if record.revoked_at.is_some() {
+    let revoked_at = record
+        .revoked_at
+        .or_else(|| app.integrations.revoked_at(&record.id));
+    let state = if revoked_at.is_some() {
         "revoked"
     } else if record.expires_at.is_some_and(|expires| expires <= now) {
         "expired"
@@ -58,7 +61,7 @@ fn token_view(app: &App, record: TokenRecord) -> TokenView {
         resources: record.resources,
         created_at: record.created_at,
         expires_at: record.expires_at,
-        revoked_at: record.revoked_at,
+        revoked_at,
         state,
     }
 }

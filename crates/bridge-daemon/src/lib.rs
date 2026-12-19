@@ -168,7 +168,8 @@ pub async fn serve(options: ServeOptions, ready: impl FnOnce(&Ready) + Send) -> 
     let (events, _) = broadcast::channel(256);
     let (supervision, journal) = supervision::Supervision::new(database.clone(), events.clone());
     supervision.load().await;
-    let integrations = Arc::new(integrations::Integrations::load(&database).await?);
+    let integrations =
+        Arc::new(integrations::Integrations::load(&database, paths.revocations()).await?);
     let app = Arc::new(App {
         port,
         pid: std::process::id(),
@@ -253,9 +254,13 @@ pub async fn serve(options: ServeOptions, ready: impl FnOnce(&Ready) + Send) -> 
         interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
             tokio::select! {
-                _ = interval.tick() => use_app.integrations.save_use(&use_app.database).await,
+                _ = interval.tick() => {
+                    use_app.integrations.save_use(&use_app.database).await;
+                    use_app.integrations.settle_pending(&use_app.database).await;
+                }
                 _ = use_shutdown.changed() => {
                     use_app.integrations.save_use(&use_app.database).await;
+                    use_app.integrations.settle_pending(&use_app.database).await;
                     return;
                 }
             }

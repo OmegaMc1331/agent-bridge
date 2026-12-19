@@ -2126,6 +2126,9 @@ mod isolation;
 #[path = "integrations/profiles.rs"]
 mod profiles;
 
+#[path = "integrations/revocation.rs"]
+mod revocation;
+
 fn ends_with(kinds: &[String], tail: &[&str]) -> bool {
     kinds.len() >= tail.len()
         && kinds[kinds.len() - tail.len()..]

@@ -7,15 +7,17 @@ mod launch;
 pub mod limits;
 mod profiles;
 mod registry;
+pub mod revocations;
 mod stream;
 
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 
 use axum::http::StatusCode;
 use bridge_core::model::now_ms;
-use bridge_storage::{Database, TokenRecord};
+use bridge_storage::{BACKGROUND_PATIENCE, Database, REQUEST_PATIENCE, TokenRecord};
 use parking_lot::{Mutex, RwLock};
 use tokio::sync::watch;
 
@@ -62,18 +64,23 @@ pub fn issue(kind: &str) -> std::io::Result<Issued> {
     })
 }
 
+fn hex_of(text: &str, bytes: usize) -> bool {
+    text.len() == bytes * 2
+        && text
+            .bytes()
+            .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+fn parse_id(id: &str) -> bool {
+    hex_of(id, ID_BYTES)
+}
+
 pub fn parse(token: &str) -> Option<(&str, &str, &str)> {
     let mut parts = token.splitn(3, '_');
     let kind = parts.next()?;
     let id = parts.next()?;
     let secret = parts.next()?;
-    let hex_of = |text: &str, bytes: usize| {
-        text.len() == bytes * 2
-            && text
-                .bytes()
-                .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
-    };
-    (hex_of(id, ID_BYTES) && hex_of(secret, SECRET_BYTES)).then_some((kind, id, secret))
+    (parse_id(id) && hex_of(secret, SECRET_BYTES)).then_some((kind, id, secret))
 }
 
 pub fn secret_matches(secret: &str, hash: &str) -> bool {
@@ -86,7 +93,11 @@ pub struct TokenState {
     secret_hash: String,
     pub access: Access,
     pub expires_at: Option<i64>,
-    revoked: AtomicBool,
+    /// When the token was revoked, 0 while it is not. Set before anything is
+    /// written, so the revocation takes effect at once.
+    revoked_at: AtomicI64,
+    /// Whether the database holds the revocation.
+    saved: AtomicBool,
 }
 
 impl TokenState {
@@ -103,8 +114,25 @@ impl TokenState {
             secret_hash: record.secret_hash.clone(),
             access: Access::new(scopes?, resources),
             expires_at: record.expires_at,
-            revoked: AtomicBool::new(record.revoked_at.is_some()),
+            revoked_at: AtomicI64::new(record.revoked_at.unwrap_or(0)),
+            saved: AtomicBool::new(record.revoked_at.is_some()),
         })
+    }
+
+    fn revoked_at(&self) -> Option<i64> {
+        Some(self.revoked_at.load(Ordering::SeqCst)).filter(|at| *at != 0)
+    }
+
+    /// Revokes the token in memory and returns when it was revoked: now, or
+    /// earlier if it already was.
+    fn take_effect(&self, now: i64) -> i64 {
+        match self
+            .revoked_at
+            .compare_exchange(0, now.max(1), Ordering::SeqCst, Ordering::SeqCst)
+        {
+            Ok(_) => now.max(1),
+            Err(earlier) => earlier,
+        }
     }
 
     pub fn active(&self, now: i64) -> bool {
@@ -112,7 +140,7 @@ impl TokenState {
     }
 
     fn lapse(&self, now: i64) -> Option<Lapse> {
-        if self.revoked.load(Ordering::Relaxed) {
+        if self.revoked_at().is_some() {
             Some(Lapse::Revoked)
         } else if self.expires_at.is_some_and(|expires| expires <= now) {
             Some(Lapse::Expired)
@@ -183,17 +211,30 @@ pub struct Integrations {
     tokens: RwLock<HashMap<String, Arc<TokenState>>>,
     used: Mutex<HashMap<String, i64>>,
     revocations: watch::Sender<u64>,
+    pending: Arc<revocations::Pending>,
     pub adapters: adapters::Credentials,
     pub limits: Limits,
     pub registry: Registry,
 }
 
 impl Integrations {
-    pub async fn load(database: &Database) -> anyhow::Result<Self> {
+    /// Reads the tokens, and applies the revocations a previous daemon could
+    /// not write to the database before it stopped.
+    pub async fn load(database: &Database, pending: PathBuf) -> anyhow::Result<Self> {
+        let pending = revocations::Pending::load(pending.clone()).map_err(|error| {
+            anyhow::anyhow!(
+                "could not read the pending revocations in {}: {error}",
+                pending.display()
+            )
+        })?;
+        let left: HashMap<String, i64> = pending.entries().into_iter().collect();
         let mut tokens = HashMap::new();
         for record in database.list_tokens().await? {
             match TokenState::from_record(&record) {
                 Some(state) => {
+                    if let Some(at) = left.get(&record.id) {
+                        state.take_effect(*at);
+                    }
                     tokens.insert(record.id.clone(), Arc::new(state));
                 }
                 None => {
@@ -201,14 +242,23 @@ impl Integrations {
                 }
             }
         }
-        Ok(Self {
+        let integrations = Self {
             tokens: RwLock::new(tokens),
             used: Mutex::new(HashMap::new()),
             revocations: watch::Sender::new(0),
+            pending: Arc::new(pending),
             adapters: adapters::Credentials::default(),
             limits: Limits::default(),
             registry: Registry::load(database).await?,
-        })
+        };
+        if !left.is_empty() {
+            tracing::info!(
+                count = left.len(),
+                "applying revocations a previous daemon had not written to the database"
+            );
+            integrations.settle_pending(database).await;
+        }
+        Ok(integrations)
     }
 
     pub fn authenticate(&self, token: &str) -> Result<Caller, ApiError> {
@@ -220,7 +270,7 @@ impl Integrations {
                 if !secret_matches(secret, &state.secret_hash) {
                     return Err(invalid());
                 }
-                if state.revoked.load(Ordering::Relaxed) {
+                if state.revoked_at().is_some() {
                     return Err(unauthorized("token_revoked", "this token was revoked"));
                 }
                 if !state.active(now_ms()) {
@@ -289,25 +339,114 @@ impl Integrations {
         Ok((record, issued.token))
     }
 
-    pub async fn revoke_token(&self, database: &Database, id: &str) -> Result<bool, ApiError> {
+    /// Revokes a token. It takes effect before anything is written: from then
+    /// on every request with the token is refused and its event streams end.
+    /// Success is returned only once the revocation is durable, in the pending
+    /// revocations file or in the database. If neither can be written, the
+    /// token stays refused while this daemon runs and the error says so.
+    pub async fn revoke_token(&self, database: &Database, id: &str) -> Result<(), ApiError> {
         let Some(state) = self.tokens.read().get(id).cloned() else {
             return Err(ApiError::not_found("integration token"));
         };
-        let revoked = !state.revoked.swap(true, Ordering::Relaxed);
-        database.revoke_token(id, now_ms()).await?;
+        let at = state.take_effect(now_ms());
         self.announce_revocation();
-        Ok(revoked)
+        if state.saved.load(Ordering::SeqCst) || self.pending.contains(id) {
+            return Ok(());
+        }
+        let recorded = {
+            let pending = Arc::clone(&self.pending);
+            let id = id.to_owned();
+            tokio::task::spawn_blocking(move || pending.record(&id, at))
+                .await
+                .unwrap_or_else(|error| Err(std::io::Error::other(error)))
+        };
+        match recorded {
+            Ok(()) => {
+                let database = database.clone();
+                let pending = Arc::clone(&self.pending);
+                let id = id.to_owned();
+                tokio::spawn(async move {
+                    let written = database
+                        .retrying("record a revocation", BACKGROUND_PATIENCE, || {
+                            database.revoke_token(&id, at)
+                        })
+                        .await;
+                    if written.is_ok() {
+                        state.saved.store(true, Ordering::SeqCst);
+                        settle(&pending, vec![id]).await;
+                    }
+                });
+                Ok(())
+            }
+            Err(error) => {
+                tracing::error!(token = %id, %error, file = %self.pending.path().display(), "could not write a revocation to the pending revocations file");
+                let written = database
+                    .retrying("record a revocation", REQUEST_PATIENCE, || {
+                        database.revoke_token(id, at)
+                    })
+                    .await;
+                if written.is_ok() {
+                    state.saved.store(true, Ordering::SeqCst);
+                    return Ok(());
+                }
+                Err(ApiError::new(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "revocation_not_saved",
+                    "the token is refused from now on, but its revocation could not be saved: it would be accepted again after Agent Bridge restarts; revoke it again",
+                ))
+            }
+        }
     }
 
+    /// Deletes a token: it is revoked first, durably, then removed.
     pub async fn delete_token(&self, database: &Database, id: &str) -> Result<(), ApiError> {
-        let state = self.tokens.write().remove(id);
-        let Some(state) = state else {
-            return Err(ApiError::not_found("integration token"));
-        };
-        state.revoked.store(true, Ordering::Relaxed);
-        self.announce_revocation();
-        database.delete_token(id).await?;
+        self.revoke_token(database, id).await?;
+        if let Err(error) = database.delete_token(id).await {
+            tracing::error!(token = %id, %error, "could not delete an integration token");
+            return Err(ApiError::new(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "storage_unavailable",
+                "the token is revoked, but it could not be deleted; try again",
+            ));
+        }
+        self.tokens.write().remove(id);
+        settle(&self.pending, vec![id.to_owned()]).await;
         Ok(())
+    }
+
+    /// When a token was revoked, as this daemon knows it: a revocation the
+    /// database does not hold yet included.
+    pub fn revoked_at(&self, id: &str) -> Option<i64> {
+        self.tokens
+            .read()
+            .get(id)
+            .and_then(|state| state.revoked_at())
+    }
+
+    pub fn pending_revocations(&self) -> usize {
+        self.pending.len()
+    }
+
+    /// Writes to the database the revocations it does not hold yet, once
+    /// each, and forgets those it now holds.
+    pub async fn settle_pending(&self, database: &Database) {
+        let mut settled = Vec::new();
+        for (id, at) in self.pending.entries() {
+            match database.revoke_token(&id, at).await {
+                Ok(_) => {
+                    if let Some(state) = self.tokens.read().get(&id) {
+                        state.saved.store(true, Ordering::SeqCst);
+                    }
+                    settled.push(id);
+                }
+                Err(error) => {
+                    tracing::warn!(token = %id, %error, "a pending revocation could not be written to the database yet");
+                }
+            }
+        }
+        if !settled.is_empty() {
+            settle(&self.pending, settled).await;
+        }
     }
 
     pub fn last_used(&self, id: &str) -> Option<i64> {
@@ -330,6 +469,14 @@ impl Integrations {
     }
 }
 
+async fn settle(pending: &Arc<revocations::Pending>, ids: Vec<String>) {
+    let pending = Arc::clone(pending);
+    let settled = tokio::task::spawn_blocking(move || pending.settle(&ids)).await;
+    if let Ok(Err(error)) = settled {
+        tracing::warn!(%error, "could not empty the pending revocations file; it is applied again at the next start");
+    }
+}
+
 pub fn now_plus_days(days: u32) -> i64 {
     now_ms() + i64::from(days) * 24 * 60 * 60 * 1000
 }
@@ -345,11 +492,12 @@ mod tests {
             secret_hash: String::new(),
             access: Access::owner(),
             expires_at,
-            revoked: AtomicBool::new(false),
+            revoked_at: AtomicI64::new(0),
+            saved: AtomicBool::new(false),
         });
         let revoked = Arc::clone(&state);
         (Caller::Integration(state), move || {
-            revoked.revoked.store(true, Ordering::Relaxed);
+            revoked.take_effect(now_ms());
         })
     }
 
