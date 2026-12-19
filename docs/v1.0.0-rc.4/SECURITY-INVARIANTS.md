@@ -84,7 +84,7 @@ SQLite answers "database is locked" when another connection keeps the write lock
 
 ### S1: a request that has done nothing yet fails explicitly
 
-A request whose first write fails, such as creating a token or a session or renaming a session, answers with an error and leaves nothing behind. When the database stayed busy for the 5-second busy timeout, the error is `503 storage_busy` with `Retry-After: 5`; any other storage error is `500 internal`. A request that first waited for a connection (S5) can take about 10 s to say so: the storage campaign saw one such rename on Linux. A client that is told the request failed can trust that nothing was kept, and may repeat it. Test: `rc4_a_request_that_meets_a_locked_database_says_so_and_saves_nothing`. The storage campaign checks this for each request: what was answered as done is in the database, and what failed left nothing (`accepted`, `rejected`).
+A request whose first write fails, such as creating a token or a session or renaming a session, answers with an error and leaves nothing behind. When the database stayed busy for the 5-second busy timeout, the error is `503 storage_busy` with `Retry-After: 5`; any other storage error is `500 internal`. A request that first waited for a connection (S5) can take about 10 s to say so: the storage campaign saw one such rename on Linux. On macOS, SQLite's own waits stretch on a loaded system, and the campaign measured up to 14.6 s. A client that is told the request failed can trust that nothing was kept, and may repeat it. Test: `rc4_a_request_that_meets_a_locked_database_says_so_and_saves_nothing`. The storage campaign checks this for each request: what was answered as done is in the database, and what failed left nothing (`accepted`, `rejected`).
 
 ### S2: a write that records what a request already did waits out a busy database
 
@@ -115,7 +115,7 @@ Only SQLite's `SQLITE_BUSY` and `SQLITE_LOCKED`, and the pool finding no free co
 
 ### S5: retried writes cannot take every connection
 
-At most two of the pool's four connections are held by writes being retried. A request's own write holds a connection for at most the busy timeout, 5 s. When writes waiting for the lock hold all four connections, a read waits for one, until one of those writes succeeds or gives up: about 5 s at most. Nothing on the paths of R1, R2, R3 and R9 reads the database, so authorization, the revocation, its notice and its answer never wait for a connection.
+At most two of the pool's four connections are held by writes being retried. A request's own write holds a connection for at most the busy timeout, 5 s. When writes waiting for the lock hold all four connections, a read waits for one, until one of those writes succeeds or gives up: about 5 s, longer on a loaded Mac. Nothing on the paths of R1, R2, R3 and R9 reads the database, so authorization, the revocation, its notice and its answer never wait for a connection.
 
 The first runs of the storage campaign ([REGRESSION-RESULTS.md](REGRESSION-RESULTS.md)) found that the answer to a revocation still read the token back from the database, and waited 5 s for a connection when other writes held them all. It is now built from memory.
 
@@ -135,7 +135,7 @@ Sessions and runs that a stopped daemon left recorded as running are marked inte
 ## What is not guaranteed
 
 - **The answer to a revocation still waits for the disk.** T3 syncs a small file. On a disk that stalls, the `200` waits for it. The effect (T1) and the notice to streams (T2) do not.
-- **Reads can wait for a connection.** When writes waiting out a lock hold all four connections, a read of the internal API waits for one, about 5 s at most, and a request's write can take about 10 s to answer `503 storage_busy` (S1, S5). Authorization and revocation read no database and do not wait.
+- **Reads can wait for a connection.** When writes waiting out a lock hold all four connections, a read of the internal API waits for one, about 5 s, and a request's write can take about 10 s to answer `503 storage_busy`, up to 15 s on a loaded Mac (S1, S5). Authorization and revocation read no database and do not wait.
 - **Some writes still have no retry and no counter.** Each is made again later instead:
   - the periodic save of the screens of running sessions, every 15 s;
   - the extension of a browser sign-in, which is kept in memory and written at the next extension;
