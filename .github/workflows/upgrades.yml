@@ -4,24 +4,32 @@ name: Upgrades of a published release
 # published release with data written by it: the update keeps every piece of user data, a second
 # install says so, a downgrade is refused unless asked for, and then done; the release is
 # uninstalled and installed again without losing data (tests/installers/upgrade.test.mjs).
+# Given a CI run, the candidate archives that run built are installed instead, before publication.
 on:
   workflow_dispatch:
     inputs:
       release:
         description: The published release to install
-        default: v1.0.0-rc.2
+        default: v1.0.0-rc.3
+      from:
+        description: The published releases to update from, as a JSON list
+        default: '["v0.4.0", "v0.5.0", "v0.5.1", "v1.0.0-rc.1", "v1.0.0-rc.2", "v1.0.0-rc.3"]'
+      candidate_run:
+        description: A CI run whose candidate archives to install instead of the release, before publication
+        default: ""
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   upgrade:
-    name: ${{ matrix.from }} to ${{ inputs.release }} (${{ matrix.os }})
+    name: ${{ matrix.from }} to ${{ inputs.candidate_run && format('the candidate of run {0}', inputs.candidate_run) || inputs.release }} (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
         os: [windows-latest, ubuntu-latest, ubuntu-24.04-arm, macos-latest, macos-15-intel]
-        from: [v0.4.0, v0.5.0, v0.5.1, v1.0.0-rc.1, v1.0.0-rc.2]
+        from: ${{ fromJSON(inputs.from) }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     defaults:
@@ -31,6 +39,7 @@ jobs:
       INSTALLER_CANDIDATE_DIR: ${{ github.workspace }}/candidate
       INSTALLER_PREVIOUS_DIR: ${{ github.workspace }}/previous
       RELEASE: ${{ inputs.release }}
+      CANDIDATE_RUN: ${{ inputs.candidate_run }}
       FROM: ${{ matrix.from }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
@@ -39,11 +48,21 @@ jobs:
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: 24
+      - name: The candidate archives of the CI run
+        if: inputs.candidate_run != ''
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: candidate-${{ matrix.os }}
+          path: candidate
+          run-id: ${{ inputs.candidate_run }}
+          github-token: ${{ github.token }}
       - name: The published archives
         run: |
           set -euo pipefail
           target="$(rustc -vV | sed -n 's/^host: //p')"
-          bash scripts/fetch-release.sh "$RELEASE" "$target" candidate
+          if [[ -z "$CANDIDATE_RUN" ]]; then
+            bash scripts/fetch-release.sh "$RELEASE" "$target" candidate
+          fi
           bash scripts/fetch-release.sh "$FROM" "$target" previous
           for folder in candidate previous; do
             for file in "$folder"/agent-bridge-v*; do
