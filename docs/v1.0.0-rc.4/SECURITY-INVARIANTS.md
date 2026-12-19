@@ -134,7 +134,7 @@ Sessions and runs that a stopped daemon left recorded as running are marked inte
 
 ## What is not guaranteed
 
-- **The answer to a revocation still waits for the disk.** T3 syncs a small file. On a disk that stalls, the `200` waits for it. The effect (T1) and the notice to streams (T2) do not.
+- **The answer to a revocation still waits for the disk.** T3 syncs a small file. On a disk that stalls, the `200` waits for it. The effect (T1) and the notice to streams (T2) do not. On a loaded Windows runner, one answer took 2,071 ms while the stream had been told at 0.6 ms.
 - **Reads can wait for a connection.** When writes waiting out a lock hold all four connections, a read of the internal API waits for one, about 5 s, and a request's write can take about 10 s to answer `503 storage_busy`, up to 15 s on a loaded Mac (S1, S5). Authorization and revocation read no database and do not wait.
 - **Some writes still have no retry and no counter.** Each is made again later instead:
   - the periodic save of the screens of running sessions, every 15 s;
