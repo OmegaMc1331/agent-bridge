@@ -2,6 +2,29 @@
 
 Release: **Agent Bridge v1.0.0-rc.3 — Final Reliability Fixes**, a GitHub pre-release. v0.5.1 stays the latest stable release. The candidate is v1.0.0-rc.2 with the fixes its [final qualification](docs/FINAL_QUALIFICATION.md) asked for, and nothing else. The reports of the earlier candidates are DELIVERY.md at their tags: [v1.0.0-rc.1](https://github.com/OmegaMc1331/agent-bridge/blob/v1.0.0-rc.1/DELIVERY.md), [v1.0.0-rc.2](https://github.com/OmegaMc1331/agent-bridge/blob/v1.0.0-rc.2/DELIVERY.md) and, for the final qualification of rc.2, [this file at `9688d62`](https://github.com/OmegaMc1331/agent-bridge/blob/9688d62/DELIVERY.md).
 
+## v1.0.0-rc.4: security and reliability hardening (2026-12-19)
+
+The fixes for FQ2-F01, FQ2-F02 and FQ2-F05, which the maintainer ruled release-blocking after Final Qualification II, on the branch `release/v1.0.0-rc.4`. Nothing is published: no tag, no release, no package. Reports:
+
+- [audit](docs/v1.0.0-rc.4-audit.md): causes, decisions, alternatives rejected;
+- [qualification](docs/v1.0.0-rc.4-qualification.md): the runs, the verdict, what Final Qualification III needs;
+- [security invariants](docs/v1.0.0-rc.4/SECURITY-INVARIANTS.md);
+- [regression results](docs/v1.0.0-rc.4/REGRESSION-RESULTS.md), with the raw results in [evidence](docs/v1.0.0-rc.4/evidence);
+- [release readiness](docs/v1.0.0-rc.4/RELEASE-READINESS.md): the 45 criteria.
+
+What came before is kept below as it was.
+
+- **Verdict: RC.4 CANDIDATE READY.** It publishes nothing: rc.4 needs the maintainer's approval, and rc.3 is not promoted.
+- **FQ2-F01:** a revocation takes effect in memory and tells the token's streams before anything is written, so the notice no longer waits for the database. On Linux, Windows and macOS, 9,735 revocations were measured under load and with the database locked for up to 60 s. None was told after 1 s, and none of 181,553 events offered after a refusal reached a stream.
+- **FQ2-F02:** a revocation is written to `revocations.pending` and synced to the disk before it is answered as done. The database follows, and a restart applies what it missed. If it can be saved nowhere, the answer is `503 revocation_not_saved` and the token stays refused. Deleting a token revokes it durably first. Every revocation answered `200` held, after graceful restarts and after kills too. The cost is a disk sync in the answer: about 5 ms on Windows, and 2,071 ms once on a loaded runner, where that revocation's streams were told after 0.6 ms.
+- **FQ2-F05:** writes that meet a busy database are tried again within a bounded patience, and only when the database is busy. Writes given up are counted and logged. A request whose write finds the database busy answers `503 storage_busy`, with nothing saved. A new storage campaign, with locks of 1 to 60 s and a refused write, passed on three systems and on the maintainer's computer: nothing answered as done was lost, nothing refused was kept, and authorization never waited.
+- **Found and fixed during this phase:** RC4-F01, CI failing on `main` since the record of Final Qualification II (a version list); RC4-F02, the answer to a revocation waiting up to 5 s for a database connection, found by the storage campaign. **Documented, not fixed:** RC4-F03, an activity list a keyboard cannot reach in Safari while no session is loaded (Low, from rc.3 or earlier).
+- **Non-regression:** CI 24 of 24 jobs; runtime scenarios, Git operations, S-14 and installers on the five targets; upgrades from the published rc.1, rc.2 and rc.3 on the five; S-15 on four targets; the SDK matrix; the keyboard walk-through; no performance difference attributable to the candidate against rc.3.
+- **S-15 on Windows: BLOCKED.** No dedicated Windows machine without servicing was available. Two hosted runs passed and are kept as supplementary evidence only.
+- **Not run:** S-16 (24 h), Claude Code real turns, real agents on Linux and macOS, a screen reader. FQ2-F08 (WebKit on macOS Intel) is unchanged and awaits the maintainer's decision.
+- **Criteria:** 40 PASS, 3 PARTIAL, 0 FAIL, 1 BLOCKED, 1 NOT TESTED. Critical: 36 of 40 PASS (35 after Final Qualification II); FQ-AC10 goes from PARTIAL to PASS. Still open: FQ-AC06 (BLOCKED), FQ-AC14, FQ-AC20 and FQ-AC30 (PARTIAL).
+- **Git:** commits authored by OmegaMc1331 with the account's no-reply address, no trailer; no force push; tags and releases unchanged; v0.5.1 still the latest release.
+
 ## Final Qualification II (2026-12-14 to 2026-12-19)
 
 A targeted qualification of the published v1.0.0-rc.3, to close the criteria it left open; it changed no product code and published nothing. Report: [FINAL_QUALIFICATION_II.md](docs/FINAL_QUALIFICATION_II.md); evidence in [docs/final-qualification-ii/](docs/final-qualification-ii/). The rc.3 delivery report below is kept as it was at publication.
