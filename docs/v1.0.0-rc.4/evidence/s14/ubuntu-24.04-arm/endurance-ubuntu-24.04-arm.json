@@ -1,0 +1,5769 @@
+{
+  "machine": {
+    "os": "Linux 7.0.0-1020-azure",
+    "platform": "linux",
+    "arch": "arm64",
+    "cpu": "unknown",
+    "cores": 4,
+    "memoryGiB": 15.6,
+    "node": "v24.24.0",
+    "commit": "d38b3e4"
+  },
+  "scenario": "S-14",
+  "options": {
+    "minutes": 30,
+    "sessions": 10,
+    "worktrees": 3,
+    "readers": 20,
+    "subscriptions": 90,
+    "restarts": 2,
+    "projects": 1,
+    "tickers": 0,
+    "viewers": 0,
+    "sessionCycleMinutes": 0
+  },
+  "samples": [
+    {
+      "at": 5,
+      "phase": "baseline",
+      "rss": 21889024,
+      "privateBytes": 11202560,
+      "cpuMs": 90,
+      "handles": 80,
+      "sessions": 11,
+      "subscriptions": 0,
+      "requestsRunning": 0,
+      "rateBuckets": 0,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 2433512,
+      "sockets": 6,
+      "threads": 44,
+      "machineBusy": 3.5,
+      "harness": {
+        "rss": 89559040,
+        "heapUsed": 11775168,
+        "external": 4412470,
+        "arrayBuffers": 279403
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.3,
+        "maxMs": 38.5
+      },
+      "systemFreeBytes": 15191392256,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 15,
+      "phase": "load",
+      "rss": 36782080,
+      "privateBytes": 26095616,
+      "cpuMs": 700,
+      "handles": 189,
+      "sessions": 11,
+      "subscriptions": 92,
+      "requestsRunning": 0,
+      "rateBuckets": 22,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 3500592,
+      "sockets": 115,
+      "threads": 45,
+      "machineBusy": 4.4,
+      "harness": {
+        "rss": 144478208,
+        "heapUsed": 35540608,
+        "external": 8253757,
+        "arrayBuffers": 4057801
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.2,
+        "maxMs": 42.4
+      },
+      "systemFreeBytes": 15303094272,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 25,
+      "phase": "load",
+      "rss": 38830080,
+      "privateBytes": 28143616,
+      "cpuMs": 1310,
+      "handles": 193,
+      "sessions": 11,
+      "subscriptions": 92,
+      "requestsRunning": 0,
+      "rateBuckets": 22,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 4443640,
+      "sockets": 119,
+      "threads": 45,
+      "machineBusy": 4.1,
+      "harness": {
+        "rss": 173969408,
+        "heapUsed": 19631736,
+        "external": 5776575,
+        "arrayBuffers": 1580619
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.6,
+        "maxMs": 21.9
+      },
+      "systemFreeBytes": 15372992512,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 35,
+      "phase": "load",
+      "rss": 40275968,
+      "privateBytes": 29589504,
+      "cpuMs": 1920,
+      "handles": 189,
+      "sessions": 11,
+      "subscriptions": 92,
+      "requestsRunning": 0,
+      "rateBuckets": 21,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 4443640,
+      "sockets": 115,
+      "threads": 46,
+      "machineBusy": 3.6,
+      "harness": {
+        "rss": 183668736,
+        "heapUsed": 38678320,
+        "external": 10865238,
+        "arrayBuffers": 6673435
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.6,
+        "maxMs": 23.1
+      },
+      "systemFreeBytes": 15411912704,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 45,
+      "phase": "load",
+      "rss": 41631744,
+      "privateBytes": 30945280,
+      "cpuMs": 2540,
+      "handles": 190,
+      "sessions": 11,
+      "subscriptions": 93,
+      "requestsRunning": 0,
+      "rateBuckets": 22,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 4443640,
+      "sockets": 116,
+      "threads": 46,
+      "machineBusy": 3.7,
+      "harness": {
+        "rss": 185765888,
+        "heapUsed": 19205864,
+        "external": 5777273,
+        "arrayBuffers": 1585470
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.3,
+        "maxMs": 21.9
+      },
+      "systemFreeBytes": 15419293696,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 55,
+      "phase": "load",
+      "rss": 43094016,
+      "privateBytes": 32407552,
+      "cpuMs": 3140,
+      "handles": 190,
+      "sessions": 11,
+      "subscriptions": 92,
+      "requestsRunning": 0,
+      "rateBuckets": 22,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 4443640,
+      "sockets": 116,
+      "threads": 46,
+      "machineBusy": 3.4,
+      "harness": {
+        "rss": 188387328,
+        "heapUsed": 39261464,
+        "external": 11295735,
+        "arrayBuffers": 7103932
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.5,
+        "maxMs": 22.1
+      },
+      "systemFreeBytes": 15417479168,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 65,
+      "phase": "load",
+      "rss": 44490752,
+      "privateBytes": 33804288,
+      "cpuMs": 3780,
+      "handles": 188,
+      "sessions": 11,
+      "subscriptions": 92,
+      "requestsRunning": 0,
+      "rateBuckets": 21,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 4599336,
+      "sockets": 114,
+      "threads": 46,
+      "machineBusy": 3.7,
+      "harness": {
+        "rss": 192974848,
+        "heapUsed": 27426120,
+        "external": 8031652,
+        "arrayBuffers": 3839849
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.6,
+        "maxMs": 21.9
+      },
+      "systemFreeBytes": 15413964800,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 75,
+      "phase": "load",
+      "rss": 46141440,
+      "privateBytes": 35454976,
+      "cpuMs": 4440,
+      "handles": 188,
+      "sessions": 11,
+      "subscriptions": 93,
+      "requestsRunning": 2,
+      "rateBuckets": 22,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 4599336,
+      "sockets": 114,
+      "threads": 46,
+      "machineBusy": 3.7,
+      "harness": {
+        "rss": 193105920,
+        "heapUsed": 31081760,
+        "external": 9403441,
+        "arrayBuffers": 5211638
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.3,
+        "maxMs": 21.6
+      },
+      "systemFreeBytes": 15412019200,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 85,
+      "phase": "load",
+      "rss": 47476736,
+      "privateBytes": 36790272,
+      "cpuMs": 5070,
+      "handles": 190,
+      "sessions": 11,
+      "subscriptions": 92,
+      "requestsRunning": 0,
+      "rateBuckets": 22,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 4599336,
+      "sockets": 116,
+      "threads": 46,
+      "machineBusy": 3.6,
+      "harness": {
+        "rss": 193236992,
+        "heapUsed": 32901104,
+        "external": 10360028,
+        "arrayBuffers": 6168225
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.1,
+        "maxMs": 24
+      },
+      "systemFreeBytes": 15623290880,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 95,
+      "phase": "load",
+      "rss": 48799744,
+      "privateBytes": 38113280,
+      "cpuMs": 5700,
+      "handles": 191,
+      "sessions": 11,
+      "subscriptions": 92,
+      "requestsRunning": 0,
+      "rateBuckets": 21,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 4599336,
+      "sockets": 117,
+      "threads": 46,
+      "machineBusy": 3.5,
+      "harness": {
+        "rss": 195334144,
+        "heapUsed": 37171920,
+        "external": 11267743,
+        "arrayBuffers": 7075940
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.6,
+        "maxMs": 21.7
+      },
+      "systemFreeBytes": 15621750784,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 105,
+      "phase": "load",
+      "rss": 50167808,
+      "privateBytes": 39481344,
+      "cpuMs": 6340,
+      "handles": 188,
+      "sessions": 11,
+      "subscriptions": 93,
+      "requestsRunning": 0,
+      "rateBuckets": 22,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 4656680,
+      "sockets": 114,
+      "threads": 46,
+      "machineBusy": 3.7,
+      "harness": {
+        "rss": 195989504,
+        "heapUsed": 16187512,
+        "external": 5036509,
+        "arrayBuffers": 844706
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.5,
+        "maxMs": 21.7
+      },
+      "systemFreeBytes": 15620845568,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 115,
+      "phase": "load",
+      "rss": 51519488,
+      "privateBytes": 40833024,
+      "cpuMs": 6980,
+      "handles": 191,
+      "sessions": 11,
+      "subscriptions": 92,
+      "requestsRunning": 0,
+      "rateBuckets": 22,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 4656680,
+      "sockets": 117,
+      "threads": 46,
+      "machineBusy": 4.1,
+      "harness": {
+        "rss": 196382720,
+        "heapUsed": 47711232,
+        "external": 14651974,
+        "arrayBuffers": 10460171
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.2,
+        "maxMs": 22.2
+      },
+      "systemFreeBytes": 15600594944,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 125,
+      "phase": "load",
+      "rss": 52822016,
+      "privateBytes": 42135552,
+      "cpuMs": 7630,
+      "handles": 190,
+      "sessions": 11,
+      "subscriptions": 92,
+      "requestsRunning": 2,
+      "rateBuckets": 21,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 4656680,
+      "sockets": 116,
+      "threads": 46,
+      "machineBusy": 3.8,
+      "harness": {
+        "rss": 196382720,
+        "heapUsed": 22703160,
+        "external": 6857335,
+        "arrayBuffers": 2665532
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.4,
+        "maxMs": 21.8
+      },
+      "systemFreeBytes": 15621230592,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 135,
+      "phase": "load",
+      "rss": 54448128,
+      "privateBytes": 43761664,
+      "cpuMs": 8300,
+      "handles": 190,
+      "sessions": 11,
+      "subscriptions": 92,
+      "requestsRunning": 0,
+      "rateBuckets": 21,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 4767320,
+      "sockets": 116,
+      "threads": 46,
+      "machineBusy": 3.4,
+      "harness": {
+        "rss": 196382720,
+        "heapUsed": 32208240,
+        "external": 10664193,
+        "arrayBuffers": 6472390
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.7,
+        "maxMs": 22.4
+      },
+      "systemFreeBytes": 15618048000,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 145,
+      "phase": "load",
+      "rss": 54882304,
+      "privateBytes": 44195840,
+      "cpuMs": 8930,
+      "handles": 190,
+      "sessions": 11,
+      "subscriptions": 92,
+      "requestsRunning": 0,
+      "rateBuckets": 22,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 4767320,
+      "sockets": 116,
+      "threads": 46,
+      "machineBusy": 4.8,
+      "harness": {
+        "rss": 196382720,
+        "heapUsed": 21657840,
+        "external": 7056699,
+        "arrayBuffers": 2864896
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.2,
+        "maxMs": 21.4
+      },
+      "systemFreeBytes": 15624609792,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 155,
+      "phase": "load",
+      "rss": 55111680,
+      "privateBytes": 44425216,
+      "cpuMs": 9600,
+      "handles": 188,
+      "sessions": 11,
+      "subscriptions": 92,
+      "requestsRunning": 0,
+      "rateBuckets": 21,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 4767320,
+      "sockets": 114,
+      "threads": 46,
+      "machineBusy": 3.4,
+      "harness": {
+        "rss": 196382720,
+        "heapUsed": 22559792,
+        "external": 7266771,
+        "arrayBuffers": 3074968
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.1,
+        "maxMs": 21.2
+      },
+      "systemFreeBytes": 15622836224,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 165,
+      "phase": "load",
+      "rss": 55136256,
+      "privateBytes": 44449792,
+      "cpuMs": 10280,
+      "handles": 188,
+      "sessions": 11,
+      "subscriptions": 92,
+      "requestsRunning": 0,
+      "rateBuckets": 21,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 4767320,
+      "sockets": 114,
+      "threads": 46,
+      "machineBusy": 3.6,
+      "harness": {
+        "rss": 197169152,
+        "heapUsed": 34302968,
+        "external": 11500423,
+        "arrayBuffers": 7308620
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.6,
+        "maxMs": 21.7
+      },
+      "systemFreeBytes": 15622049792,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 175,
+      "phase": "load",
+      "rss": 55291904,
+      "privateBytes": 44605440,
+      "cpuMs": 10940,
+      "handles": 187,
+      "sessions": 11,
+      "subscriptions": 92,
+      "requestsRunning": 0,
+      "rateBuckets": 20,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 4898560,
+      "sockets": 113,
+      "threads": 46,
+      "machineBusy": 3.5,
+      "harness": {
+        "rss": 198873088,
+        "heapUsed": 39410080,
+        "external": 12907391,
+        "arrayBuffers": 8715588
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.5,
+        "maxMs": 22.9
+      },
+      "systemFreeBytes": 15619379200,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 185,
+      "phase": "load",
+      "rss": 55226368,
+      "privateBytes": 44539904,
+      "cpuMs": 11600,
+      "handles": 188,
+      "sessions": 11,
+      "subscriptions": 92,
+      "requestsRunning": 0,
+      "rateBuckets": 20,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 4898560,
+      "sockets": 114,
+      "threads": 46,
+      "machineBusy": 3.7,
+      "harness": {
+        "rss": 199135232,
+        "heapUsed": 28707888,
+        "external": 9517425,
+        "arrayBuffers": 5325622
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.3,
+        "maxMs": 22.2
+      },
+      "systemFreeBytes": 15618830336,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 195,
+      "phase": "load",
+      "rss": 55508992,
+      "privateBytes": 44822528,
+      "cpuMs": 12270,
+      "handles": 190,
+      "sessions": 11,
+      "subscriptions": 92,
+      "requestsRunning": 0,
+      "rateBuckets": 20,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 4898560,
+      "sockets": 116,
+      "threads": 46,
+      "machineBusy": 3.5,
+      "harness": {
+        "rss": 200052736,
+        "heapUsed": 27103704,
+        "external": 8785913,
+        "arrayBuffers": 4594110
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.5,
+        "maxMs": 21.9
+      },
+      "systemFreeBytes": 15616954368,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 205,
+      "phase": "load",
+      "rss": 55840768,
+      "privateBytes": 45154304,
+      "cpuMs": 12920,
+      "handles": 190,
+      "sessions": 11,
+      "subscriptions": 93,
+      "requestsRunning": 0,
+      "rateBuckets": 18,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 4955904,
+      "sockets": 116,
+      "threads": 46,
+      "machineBusy": 3.5,
+      "harness": {
+        "rss": 200052736,
+        "heapUsed": 40151856,
+        "external": 13942088,
+        "arrayBuffers": 9750285
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.6,
+        "maxMs": 22.4
+      },
+      "systemFreeBytes": 15615311872,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 215,
+      "phase": "load",
+      "rss": 55939072,
+      "privateBytes": 45252608,
+      "cpuMs": 13570,
+      "handles": 188,
+      "sessions": 11,
+      "subscriptions": 92,
+      "requestsRunning": 0,
+      "rateBuckets": 15,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 4955904,
+      "sockets": 114,
+      "threads": 46,
+      "machineBusy": 3.6,
+      "harness": {
+        "rss": 200052736,
+        "heapUsed": 33613320,
+        "external": 11267516,
+        "arrayBuffers": 7075713
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.3,
+        "maxMs": 21.5
+      },
+      "systemFreeBytes": 15606935552,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 225,
+      "phase": "load",
+      "rss": 55742464,
+      "privateBytes": 45056000,
+      "cpuMs": 14230,
+      "handles": 188,
+      "sessions": 11,
+      "subscriptions": 92,
+      "requestsRunning": 0,
+      "rateBuckets": 10,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 4955904,
+      "sockets": 114,
+      "threads": 46,
+      "machineBusy": 3.6,
+      "harness": {
+        "rss": 200708096,
+        "heapUsed": 49354440,
+        "external": 17636088,
+        "arrayBuffers": 13444285
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.1,
+        "maxMs": 21.3
+      },
+      "systemFreeBytes": 15606378496,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 235,
+      "phase": "load",
+      "rss": 56082432,
+      "privateBytes": 45395968,
+      "cpuMs": 14920,
+      "handles": 190,
+      "sessions": 11,
+      "subscriptions": 93,
+      "requestsRunning": 0,
+      "rateBuckets": 3,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 4955904,
+      "sockets": 116,
+      "threads": 46,
+      "machineBusy": 3.7,
+      "harness": {
+        "rss": 205033472,
+        "heapUsed": 34094192,
+        "external": 11726178,
+        "arrayBuffers": 7534375
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.6,
+        "maxMs": 23
+      },
+      "systemFreeBytes": 15605080064,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 245,
+      "phase": "load",
+      "rss": 65564672,
+      "privateBytes": 54878208,
+      "cpuMs": 17700,
+      "handles": 258,
+      "sessions": 11,
+      "subscriptions": 92,
+      "requestsRunning": 0,
+      "rateBuckets": 22,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 5041920,
+      "sockets": 184,
+      "threads": 46,
+      "machineBusy": 13.3,
+      "harness": {
+        "rss": 295866368,
+        "heapUsed": 85586880,
+        "external": 23066878,
+        "arrayBuffers": 18809539
+      },
+      "harnessEventLoop": {
+        "p99Ms": 26.9,
+        "maxMs": 40.1
+      },
+      "systemFreeBytes": 15498956800,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 256,
+      "phase": "load",
+      "rss": 65261568,
+      "privateBytes": 54575104,
+      "cpuMs": 21360,
+      "handles": 209,
+      "sessions": 11,
+      "subscriptions": 92,
+      "requestsRunning": 0,
+      "rateBuckets": 22,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 5041920,
+      "sockets": 135,
+      "threads": 46,
+      "machineBusy": 18.2,
+      "harness": {
+        "rss": 307564544,
+        "heapUsed": 47918736,
+        "external": 10366839,
+        "arrayBuffers": 6109500
+      },
+      "harnessEventLoop": {
+        "p99Ms": 22.4,
+        "maxMs": 27.6
+      },
+      "systemFreeBytes": 15491264512,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 266,
+      "phase": "load",
+      "rss": 65372160,
+      "privateBytes": 54685696,
+      "cpuMs": 24900,
+      "handles": 210,
+      "sessions": 11,
+      "subscriptions": 92,
+      "requestsRunning": 3,
+      "rateBuckets": 21,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 5041920,
+      "sockets": 136,
+      "threads": 46,
+      "machineBusy": 18.2,
+      "harness": {
+        "rss": 311083008,
+        "heapUsed": 74563736,
+        "external": 8638081,
+        "arrayBuffers": 4380742
+      },
+      "harnessEventLoop": {
+        "p99Ms": 22.2,
+        "maxMs": 26.9
+      },
+      "systemFreeBytes": 15487324160,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 276,
+      "phase": "load",
+      "rss": 65552384,
+      "privateBytes": 54865920,
+      "cpuMs": 28550,
+      "handles": 216,
+      "sessions": 11,
+      "subscriptions": 92,
+      "requestsRunning": 0,
+      "rateBuckets": 22,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 5152512,
+      "sockets": 142,
+      "threads": 46,
+      "machineBusy": 19.1,
+      "harness": {
+        "rss": 313212928,
+        "heapUsed": 64051392,
+        "external": 17548825,
+        "arrayBuffers": 13291486
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.8,
+        "maxMs": 23.7
+      },
+      "systemFreeBytes": 15482957824,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 286,
+      "phase": "load",
+      "rss": 65675264,
+      "privateBytes": 54988800,
+      "cpuMs": 32220,
+      "handles": 207,
+      "sessions": 11,
+      "subscriptions": 92,
+      "requestsRunning": 0,
+      "rateBuckets": 22,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 5152512,
+      "sockets": 133,
+      "threads": 46,
+      "machineBusy": 17.7,
+      "harness": {
+        "rss": 318619648,
+        "heapUsed": 107742120,
+        "external": 19417369,
+        "arrayBuffers": 15160030
+      },
+      "harnessEventLoop": {
+        "p99Ms": 22.3,
+        "maxMs": 28.8
+      },
+      "systemFreeBytes": 15478898688,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 296,
+      "phase": "load",
+      "rss": 65683456,
+      "privateBytes": 54996992,
+      "cpuMs": 35730,
+      "handles": 222,
+      "sessions": 11,
+      "subscriptions": 92,
+      "requestsRunning": 0,
+      "rateBuckets": 21,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 5152512,
+      "sockets": 148,
+      "threads": 46,
+      "machineBusy": 18,
+      "harness": {
+        "rss": 320892928,
+        "heapUsed": 91721592,
+        "external": 25937572,
+        "arrayBuffers": 21680233
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.8,
+        "maxMs": 26
+      },
+      "systemFreeBytes": 15472054272,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 306,
+      "phase": "load",
+      "rss": 65916928,
+      "privateBytes": 55230464,
+      "cpuMs": 37750,
+      "handles": 187,
+      "sessions": 11,
+      "subscriptions": 93,
+      "requestsRunning": 0,
+      "rateBuckets": 22,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 5250816,
+      "sockets": 113,
+      "threads": 46,
+      "machineBusy": 11,
+      "harness": {
+        "rss": 323715072,
+        "heapUsed": 104934432,
+        "external": 21353197,
+        "arrayBuffers": 17095858
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.8,
+        "maxMs": 23.2
+      },
+      "systemFreeBytes": 15470379008,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 316,
+      "phase": "load",
+      "rss": 65953792,
+      "privateBytes": 55267328,
+      "cpuMs": 38420,
+      "handles": 188,
+      "sessions": 11,
+      "subscriptions": 92,
+      "requestsRunning": 0,
+      "rateBuckets": 22,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 5250816,
+      "sockets": 114,
+      "threads": 46,
+      "machineBusy": 4.4,
+      "harness": {
+        "rss": 177172480,
+        "heapUsed": 25938368,
+        "external": 8813881,
+        "arrayBuffers": 4556542
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.5,
+        "maxMs": 47.2
+      },
+      "systemFreeBytes": 15621664768,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 326,
+      "phase": "load",
+      "rss": 65970176,
+      "privateBytes": 55283712,
+      "cpuMs": 39060,
+      "handles": 187,
+      "sessions": 11,
+      "subscriptions": 92,
+      "requestsRunning": 0,
+      "rateBuckets": 21,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 5250816,
+      "sockets": 113,
+      "threads": 46,
+      "machineBusy": 4.1,
+      "harness": {
+        "rss": 193818624,
+        "heapUsed": 17525176,
+        "external": 5136323,
+        "arrayBuffers": 878984
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.2,
+        "maxMs": 21.3
+      },
+      "systemFreeBytes": 15604760576,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 336,
+      "phase": "load",
+      "rss": 66011136,
+      "privateBytes": 55324672,
+      "cpuMs": 39730,
+      "handles": 187,
+      "sessions": 11,
+      "subscriptions": 93,
+      "requestsRunning": 0,
+      "rateBuckets": 22,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 5304064,
+      "sockets": 113,
+      "threads": 46,
+      "machineBusy": 3.9,
+      "harness": {
+        "rss": 193949696,
+        "heapUsed": 20509080,
+        "external": 6769683,
+        "arrayBuffers": 2512344
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.8,
+        "maxMs": 22.8
+      },
+      "systemFreeBytes": 15600586752,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 346,
+      "phase": "load",
+      "rss": 66007040,
+      "privateBytes": 55320576,
+      "cpuMs": 40410,
+      "handles": 187,
+      "sessions": 11,
+      "subscriptions": 92,
+      "requestsRunning": 0,
+      "rateBuckets": 22,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 5304064,
+      "sockets": 113,
+      "threads": 46,
+      "machineBusy": 4.2,
+      "harness": {
+        "rss": 193949696,
+        "heapUsed": 30041008,
+        "external": 10657106,
+        "arrayBuffers": 6399767
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.6,
+        "maxMs": 21.8
+      },
+      "systemFreeBytes": 15599534080,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 356,
+      "phase": "load",
+      "rss": 66052096,
+      "privateBytes": 55365632,
+      "cpuMs": 41060,
+      "handles": 185,
+      "sessions": 11,
+      "subscriptions": 92,
+      "requestsRunning": 0,
+      "rateBuckets": 21,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 5304064,
+      "sockets": 111,
+      "threads": 46,
+      "machineBusy": 3.9,
+      "harness": {
+        "rss": 193949696,
+        "heapUsed": 20729920,
+        "external": 6735303,
+        "arrayBuffers": 2477964
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.3,
+        "maxMs": 21.5
+      },
+      "systemFreeBytes": 15599251456,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 366,
+      "phase": "load",
+      "rss": 66052096,
+      "privateBytes": 55365632,
+      "cpuMs": 41710,
+      "handles": 189,
+      "sessions": 11,
+      "subscriptions": 92,
+      "requestsRunning": 0,
+      "rateBuckets": 21,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 5304064,
+      "sockets": 115,
+      "threads": 46,
+      "machineBusy": 3.9,
+      "harness": {
+        "rss": 193949696,
+        "heapUsed": 30041992,
+        "external": 10586424,
+        "arrayBuffers": 6329085
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.2,
+        "maxMs": 21.6
+      },
+      "systemFreeBytes": 15597477888,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 376,
+      "phase": "load",
+      "rss": 66260992,
+      "privateBytes": 55574528,
+      "cpuMs": 42400,
+      "handles": 187,
+      "sessions": 11,
+      "subscriptions": 92,
+      "requestsRunning": 0,
+      "rateBuckets": 22,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 5472504,
+      "sockets": 113,
+      "threads": 46,
+      "machineBusy": 4,
+      "harness": {
+        "rss": 194998272,
+        "heapUsed": 19083664,
+        "external": 6047429,
+        "arrayBuffers": 1790090
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.7,
+        "maxMs": 22.7
+      },
+      "systemFreeBytes": 15594860544,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 386,
+      "phase": "load",
+      "rss": 66248704,
+      "privateBytes": 55562240,
+      "cpuMs": 43050,
+      "handles": 188,
+      "sessions": 11,
+      "subscriptions": 92,
+      "requestsRunning": 0,
+      "rateBuckets": 21,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 5472504,
+      "sockets": 114,
+      "threads": 46,
+      "machineBusy": 3.9,
+      "harness": {
+        "rss": 195260416,
+        "heapUsed": 30395368,
+        "external": 10622664,
+        "arrayBuffers": 6365325
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.5,
+        "maxMs": 21.8
+      },
+      "systemFreeBytes": 15592030208,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 396,
+      "phase": "load",
+      "rss": 66846720,
+      "privateBytes": 56160256,
+      "cpuMs": 43710,
+      "handles": 189,
+      "sessions": 11,
+      "subscriptions": 92,
+      "requestsRunning": 0,
+      "rateBuckets": 21,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 5472504,
+      "sockets": 115,
+      "threads": 46,
+      "machineBusy": 3.9,
+      "harness": {
+        "rss": 197881856,
+        "heapUsed": 29698816,
+        "external": 10094746,
+        "arrayBuffers": 5837407
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.2,
+        "maxMs": 21.3
+      },
+      "systemFreeBytes": 15589183488,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 406,
+      "phase": "load",
+      "rss": 66879488,
+      "privateBytes": 56193024,
+      "cpuMs": 44400,
+      "handles": 190,
+      "sessions": 11,
+      "subscriptions": 92,
+      "requestsRunning": 0,
+      "rateBuckets": 22,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 5558520,
+      "sockets": 116,
+      "threads": 46,
+      "machineBusy": 3.9,
+      "harness": {
+        "rss": 198012928,
+        "heapUsed": 17015808,
+        "external": 4824191,
+        "arrayBuffers": 566852
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.5,
+        "maxMs": 22.3
+      },
+      "systemFreeBytes": 15587983360,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 416,
+      "phase": "load",
+      "rss": 66932736,
+      "privateBytes": 56246272,
+      "cpuMs": 45030,
+      "handles": 187,
+      "sessions": 11,
+      "subscriptions": 92,
+      "requestsRunning": 0,
+      "rateBuckets": 21,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 5558520,
+      "sockets": 113,
+      "threads": 46,
+      "machineBusy": 3.8,
+      "harness": {
+        "rss": 198012928,
+        "heapUsed": 27634088,
+        "external": 9193571,
+        "arrayBuffers": 4936232
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.6,
+        "maxMs": 21.7
+      },
+      "systemFreeBytes": 15586951168,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 426,
+      "phase": "load",
+      "rss": 66867200,
+      "privateBytes": 56180736,
+      "cpuMs": 45700,
+      "handles": 190,
+      "sessions": 11,
+      "subscriptions": 92,
+      "requestsRunning": 0,
+      "rateBuckets": 21,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 5558520,
+      "sockets": 116,
+      "threads": 46,
+      "machineBusy": 3.8,
+      "harness": {
+        "rss": 198144000,
+        "heapUsed": 31314112,
+        "external": 10744579,
+        "arrayBuffers": 6487240
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.4,
+        "maxMs": 21.7
+      },
+      "systemFreeBytes": 15586074624,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 436,
+      "phase": "load",
+      "rss": 67035136,
+      "privateBytes": 56348672,
+      "cpuMs": 46350,
+      "handles": 189,
+      "sessions": 11,
+      "subscriptions": 93,
+      "requestsRunning": 0,
+      "rateBuckets": 22,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 5615864,
+      "sockets": 115,
+      "threads": 46,
+      "machineBusy": 3.8,
+      "harness": {
+        "rss": 198406144,
+        "heapUsed": 22598112,
+        "external": 7281326,
+        "arrayBuffers": 3023987
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.1,
+        "maxMs": 21.3
+      },
+      "systemFreeBytes": 15584325632,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 446,
+      "phase": "load",
+      "rss": 67002368,
+      "privateBytes": 56315904,
+      "cpuMs": 47000,
+      "handles": 187,
+      "sessions": 11,
+      "subscriptions": 92,
+      "requestsRunning": 0,
+      "rateBuckets": 20,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 5615864,
+      "sockets": 113,
+      "threads": 46,
+      "machineBusy": 3.8,
+      "harness": {
+        "rss": 198406144,
+        "heapUsed": 24453864,
+        "external": 8348343,
+        "arrayBuffers": 4091004
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.8,
+        "maxMs": 22.1
+      },
+      "systemFreeBytes": 15583596544,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 456,
+      "phase": "load",
+      "rss": 67170304,
+      "privateBytes": 56483840,
+      "cpuMs": 47680,
+      "handles": 187,
+      "sessions": 11,
+      "subscriptions": 92,
+      "requestsRunning": 0,
+      "rateBuckets": 20,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 5615864,
+      "sockets": 113,
+      "threads": 46,
+      "machineBusy": 3.8,
+      "harness": {
+        "rss": 198668288,
+        "heapUsed": 22172008,
+        "external": 6919419,
+        "arrayBuffers": 2662080
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.5,
+        "maxMs": 21.6
+      },
+      "systemFreeBytes": 15582527488,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 466,
+      "phase": "load",
+      "rss": 67301376,
+      "privateBytes": 56614912,
+      "cpuMs": 48320,
+      "handles": 188,
+      "sessions": 11,
+      "subscriptions": 93,
+      "requestsRunning": 0,
+      "rateBuckets": 21,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 5705976,
+      "sockets": 114,
+      "threads": 46,
+      "machineBusy": 3.7,
+      "harness": {
+        "rss": 202338304,
+        "heapUsed": 33721736,
+        "external": 11854009,
+        "arrayBuffers": 7596670
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.2,
+        "maxMs": 21.4
+      },
+      "systemFreeBytes": 15579734016,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 476,
+      "phase": "load",
+      "rss": 67207168,
+      "privateBytes": 56520704,
+      "cpuMs": 48960,
+      "handles": 189,
+      "sessions": 11,
+      "subscriptions": 92,
+      "requestsRunning": 0,
+      "rateBuckets": 20,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 5705976,
+      "sockets": 115,
+      "threads": 46,
+      "machineBusy": 3.6,
+      "harness": {
+        "rss": 202338304,
+        "heapUsed": 17490152,
+        "external": 5119848,
+        "arrayBuffers": 862509
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.5,
+        "maxMs": 21.9
+      },
+      "systemFreeBytes": 15580045312,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 486,
+      "phase": "load",
+      "rss": 67354624,
+      "privateBytes": 56668160,
+      "cpuMs": 49610,
+      "handles": 188,
+      "sessions": 11,
+      "subscriptions": 92,
+      "requestsRunning": 0,
+      "rateBuckets": 20,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 5705976,
+      "sockets": 114,
+      "threads": 46,
+      "machineBusy": 3.7,
+      "harness": {
+        "rss": 202338304,
+        "heapUsed": 24505072,
+        "external": 8333583,
+        "arrayBuffers": 4076244
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.5,
+        "maxMs": 21.7
+      },
+      "systemFreeBytes": 15579504640,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 496,
+      "phase": "load",
+      "rss": 67338240,
+      "privateBytes": 56651776,
+      "cpuMs": 50260,
+      "handles": 189,
+      "sessions": 11,
+      "subscriptions": 93,
+      "requestsRunning": 0,
+      "rateBuckets": 14,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 5804280,
+      "sockets": 115,
+      "threads": 46,
+      "machineBusy": 3.8,
+      "harness": {
+        "rss": 202469376,
+        "heapUsed": 28436072,
+        "external": 9765115,
+        "arrayBuffers": 5507776
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.4,
+        "maxMs": 23.8
+      },
+      "systemFreeBytes": 15577907200,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 506,
+      "phase": "load",
+      "rss": 67362816,
+      "privateBytes": 56676352,
+      "cpuMs": 50910,
+      "handles": 189,
+      "sessions": 11,
+      "subscriptions": 92,
+      "requestsRunning": 0,
+      "rateBuckets": 3,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 5804280,
+      "sockets": 115,
+      "threads": 46,
+      "machineBusy": 3.7,
+      "harness": {
+        "rss": 202469376,
+        "heapUsed": 16956304,
+        "external": 4603243,
+        "arrayBuffers": 345904
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.1,
+        "maxMs": 21.4
+      },
+      "systemFreeBytes": 15578402816,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 516,
+      "phase": "load",
+      "rss": 67350528,
+      "privateBytes": 56664064,
+      "cpuMs": 51580,
+      "handles": 189,
+      "sessions": 11,
+      "subscriptions": 92,
+      "requestsRunning": 0,
+      "rateBuckets": 9,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 5857528,
+      "sockets": 115,
+      "threads": 46,
+      "machineBusy": 3.8,
+      "harness": {
+        "rss": 202469376,
+        "heapUsed": 25217336,
+        "external": 7861796,
+        "arrayBuffers": 3604457
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.6,
+        "maxMs": 21.9
+      },
+      "systemFreeBytes": 15576092672,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 526,
+      "phase": "load",
+      "rss": 67440640,
+      "privateBytes": 56754176,
+      "cpuMs": 52250,
+      "handles": 191,
+      "sessions": 11,
+      "subscriptions": 92,
+      "requestsRunning": 0,
+      "rateBuckets": 17,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 5857528,
+      "sockets": 117,
+      "threads": 46,
+      "machineBusy": 3.8,
+      "harness": {
+        "rss": 202862592,
+        "heapUsed": 33038448,
+        "external": 11246913,
+        "arrayBuffers": 6989574
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.5,
+        "maxMs": 22.3
+      },
+      "systemFreeBytes": 15575298048,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 536,
+      "phase": "load",
+      "rss": 67584000,
+      "privateBytes": 56897536,
+      "cpuMs": 52900,
+      "handles": 194,
+      "sessions": 11,
+      "subscriptions": 92,
+      "requestsRunning": 0,
+      "rateBuckets": 3,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 5857528,
+      "sockets": 120,
+      "threads": 46,
+      "machineBusy": 3.5,
+      "harness": {
+        "rss": 203255808,
+        "heapUsed": 37800776,
+        "external": 13704507,
+        "arrayBuffers": 9447168
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.3,
+        "maxMs": 21.8
+      },
+      "systemFreeBytes": 15573737472,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 546,
+      "phase": "load",
+      "rss": 68067328,
+      "privateBytes": 57380864,
+      "cpuMs": 55620,
+      "handles": 220,
+      "sessions": 11,
+      "subscriptions": 92,
+      "requestsRunning": 2,
+      "rateBuckets": 22,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 5943544,
+      "sockets": 146,
+      "threads": 46,
+      "machineBusy": 13.4,
+      "harness": {
+        "rss": 293695488,
+        "heapUsed": 49044592,
+        "external": 7258058,
+        "arrayBuffers": 3000719
+      },
+      "harnessEventLoop": {
+        "p99Ms": 24.5,
+        "maxMs": 28.3
+      },
+      "systemFreeBytes": 15468531712,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 556,
+      "phase": "load",
+      "rss": 67895296,
+      "privateBytes": 57208832,
+      "cpuMs": 59250,
+      "handles": 205,
+      "sessions": 11,
+      "subscriptions": 92,
+      "requestsRunning": 0,
+      "rateBuckets": 21,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 5943544,
+      "sockets": 131,
+      "threads": 46,
+      "machineBusy": 18.4,
+      "harness": {
+        "rss": 308289536,
+        "heapUsed": 46277344,
+        "external": 9551777,
+        "arrayBuffers": 5294438
+      },
+      "harnessEventLoop": {
+        "p99Ms": 22.9,
+        "maxMs": 26
+      },
+      "systemFreeBytes": 15468740608,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 566,
+      "phase": "load",
+      "rss": 67952640,
+      "privateBytes": 57266176,
+      "cpuMs": 62850,
+      "handles": 211,
+      "sessions": 11,
+      "subscriptions": 93,
+      "requestsRunning": 0,
+      "rateBuckets": 22,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 5943544,
+      "sockets": 137,
+      "threads": 46,
+      "machineBusy": 18.3,
+      "harness": {
+        "rss": 308785152,
+        "heapUsed": 108621624,
+        "external": 20239169,
+        "arrayBuffers": 15981830
+      },
+      "harnessEventLoop": {
+        "p99Ms": 24.2,
+        "maxMs": 25.9
+      },
+      "systemFreeBytes": 15473766400,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 576,
+      "phase": "load",
+      "rss": 67944448,
+      "privateBytes": 57257984,
+      "cpuMs": 66380,
+      "handles": 209,
+      "sessions": 11,
+      "subscriptions": 92,
+      "requestsRunning": 0,
+      "rateBuckets": 22,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 6037752,
+      "sockets": 135,
+      "threads": 46,
+      "machineBusy": 18.1,
+      "harness": {
+        "rss": 321957888,
+        "heapUsed": 71394120,
+        "external": 20027823,
+        "arrayBuffers": 15770484
+      },
+      "harnessEventLoop": {
+        "p99Ms": 22.3,
+        "maxMs": 25.2
+      },
+      "systemFreeBytes": 15460433920,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 586,
+      "phase": "load",
+      "rss": 68001792,
+      "privateBytes": 57315328,
+      "cpuMs": 69880,
+      "handles": 218,
+      "sessions": 11,
+      "subscriptions": 92,
+      "requestsRunning": 2,
+      "rateBuckets": 21,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 6037752,
+      "sockets": 144,
+      "threads": 46,
+      "machineBusy": 18.3,
+      "harness": {
+        "rss": 322478080,
+        "heapUsed": 78215216,
+        "external": 5366277,
+        "arrayBuffers": 1108938
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.6,
+        "maxMs": 23.8
+      },
+      "systemFreeBytes": 15463014400,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 596,
+      "phase": "load",
+      "rss": 68087808,
+      "privateBytes": 57401344,
+      "cpuMs": 73420,
+      "handles": 209,
+      "sessions": 11,
+      "subscriptions": 93,
+      "requestsRunning": 1,
+      "rateBuckets": 22,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 6037752,
+      "sockets": 135,
+      "threads": 46,
+      "machineBusy": 17.6,
+      "harness": {
+        "rss": 325046272,
+        "heapUsed": 35368656,
+        "external": 8811996,
+        "arrayBuffers": 4554657
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.2,
+        "maxMs": 24.2
+      },
+      "systemFreeBytes": 15463215104,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 606,
+      "phase": "load",
+      "rss": 35561472,
+      "privateBytes": 24879104,
+      "cpuMs": 350,
+      "handles": 202,
+      "sessions": 11,
+      "subscriptions": 100,
+      "requestsRunning": 0,
+      "rateBuckets": 19,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 4154528,
+      "sockets": 128,
+      "threads": 45,
+      "machineBusy": 10.6,
+      "harness": {
+        "rss": 327417856,
+        "heapUsed": 59368928,
+        "external": 15573724,
+        "arrayBuffers": 11316385
+      },
+      "harnessEventLoop": {
+        "p99Ms": 22,
+        "maxMs": 140.1
+      },
+      "systemFreeBytes": 15501381632,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 616,
+      "phase": "load",
+      "rss": 37556224,
+      "privateBytes": 26873856,
+      "cpuMs": 960,
+      "handles": 198,
+      "sessions": 11,
+      "subscriptions": 100,
+      "requestsRunning": 0,
+      "rateBuckets": 18,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 5378168,
+      "sockets": 124,
+      "threads": 45,
+      "machineBusy": 3.5,
+      "harness": {
+        "rss": 327229440,
+        "heapUsed": 47432264,
+        "external": 12169724,
+        "arrayBuffers": 7912385
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.4,
+        "maxMs": 22.3
+      },
+      "systemFreeBytes": 15498100736,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 626,
+      "phase": "load",
+      "rss": 39391232,
+      "privateBytes": 28708864,
+      "cpuMs": 1620,
+      "handles": 197,
+      "sessions": 11,
+      "subscriptions": 100,
+      "requestsRunning": 0,
+      "rateBuckets": 12,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 5979688,
+      "sockets": 123,
+      "threads": 45,
+      "machineBusy": 3.6,
+      "harness": {
+        "rss": 327229440,
+        "heapUsed": 35304616,
+        "external": 9575794,
+        "arrayBuffers": 5318455
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.2,
+        "maxMs": 21.6
+      },
+      "systemFreeBytes": 15494262784,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 636,
+      "phase": "load",
+      "rss": 41582592,
+      "privateBytes": 30900224,
+      "cpuMs": 2270,
+      "handles": 199,
+      "sessions": 11,
+      "subscriptions": 100,
+      "requestsRunning": 0,
+      "rateBuckets": 22,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 5979688,
+      "sockets": 125,
+      "threads": 46,
+      "machineBusy": 3.5,
+      "harness": {
+        "rss": 327229440,
+        "heapUsed": 27020824,
+        "external": 7249602,
+        "arrayBuffers": 2992263
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.6,
+        "maxMs": 22.3
+      },
+      "systemFreeBytes": 15491674112,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 646,
+      "phase": "load",
+      "rss": 43057152,
+      "privateBytes": 32374784,
+      "cpuMs": 2930,
+      "handles": 197,
+      "sessions": 11,
+      "subscriptions": 100,
+      "requestsRunning": 0,
+      "rateBuckets": 22,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 5979688,
+      "sockets": 123,
+      "threads": 46,
+      "machineBusy": 3.5,
+      "harness": {
+        "rss": 327229440,
+        "heapUsed": 21981776,
+        "external": 5729341,
+        "arrayBuffers": 1472002
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.6,
+        "maxMs": 22
+      },
+      "systemFreeBytes": 15489372160,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 656,
+      "phase": "load",
+      "rss": 44630016,
+      "privateBytes": 33947648,
+      "cpuMs": 3560,
+      "handles": 196,
+      "sessions": 11,
+      "subscriptions": 100,
+      "requestsRunning": 0,
+      "rateBuckets": 22,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 5979688,
+      "sockets": 122,
+      "threads": 46,
+      "machineBusy": 3.3,
+      "harness": {
+        "rss": 327229440,
+        "heapUsed": 18250736,
+        "external": 4709491,
+        "arrayBuffers": 452152
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.3,
+        "maxMs": 21.5
+      },
+      "systemFreeBytes": 15487873024,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 666,
+      "phase": "load",
+      "rss": 46428160,
+      "privateBytes": 35745792,
+      "cpuMs": 4230,
+      "handles": 198,
+      "sessions": 11,
+      "subscriptions": 99,
+      "requestsRunning": 0,
+      "rateBuckets": 22,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 5979688,
+      "sockets": 124,
+      "threads": 46,
+      "machineBusy": 3.7,
+      "harness": {
+        "rss": 327229440,
+        "heapUsed": 17913152,
+        "external": 4666777,
+        "arrayBuffers": 409438
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.3,
+        "maxMs": 21.6
+      },
+      "systemFreeBytes": 15485632512,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 676,
+      "phase": "load",
+      "rss": 48349184,
+      "privateBytes": 37666816,
+      "cpuMs": 4940,
+      "handles": 197,
+      "sessions": 11,
+      "subscriptions": 99,
+      "requestsRunning": 0,
+      "rateBuckets": 21,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 5979688,
+      "sockets": 123,
+      "threads": 46,
+      "machineBusy": 3.9,
+      "harness": {
+        "rss": 327360512,
+        "heapUsed": 24414280,
+        "external": 6756281,
+        "arrayBuffers": 2498942
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.7,
+        "maxMs": 21.9
+      },
+      "systemFreeBytes": 15482429440,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 686,
+      "phase": "load",
+      "rss": 50245632,
+      "privateBytes": 39563264,
+      "cpuMs": 5620,
+      "handles": 196,
+      "sessions": 11,
+      "subscriptions": 99,
+      "requestsRunning": 0,
+      "rateBuckets": 22,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 5979688,
+      "sockets": 122,
+      "threads": 46,
+      "machineBusy": 3.6,
+      "harness": {
+        "rss": 327196672,
+        "heapUsed": 20520936,
+        "external": 5470097,
+        "arrayBuffers": 1212758
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.3,
+        "maxMs": 21.4
+      },
+      "systemFreeBytes": 15479390208,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 696,
+      "phase": "load",
+      "rss": 51773440,
+      "privateBytes": 41091072,
+      "cpuMs": 6300,
+      "handles": 198,
+      "sessions": 11,
+      "subscriptions": 99,
+      "requestsRunning": 0,
+      "rateBuckets": 22,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 5987928,
+      "sockets": 124,
+      "threads": 46,
+      "machineBusy": 3.8,
+      "harness": {
+        "rss": 327458816,
+        "heapUsed": 25303720,
+        "external": 7014655,
+        "arrayBuffers": 2757316
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.1,
+        "maxMs": 21.4
+      },
+      "systemFreeBytes": 15477559296,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 706,
+      "phase": "load",
+      "rss": 53460992,
+      "privateBytes": 42778624,
+      "cpuMs": 7000,
+      "handles": 197,
+      "sessions": 11,
+      "subscriptions": 99,
+      "requestsRunning": 0,
+      "rateBuckets": 21,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 5987928,
+      "sockets": 123,
+      "threads": 46,
+      "machineBusy": 3.7,
+      "harness": {
+        "rss": 327589888,
+        "heapUsed": 32381352,
+        "external": 9153217,
+        "arrayBuffers": 4895878
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.6,
+        "maxMs": 22.5
+      },
+      "systemFreeBytes": 15474782208,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 716,
+      "phase": "load",
+      "rss": 55066624,
+      "privateBytes": 44384256,
+      "cpuMs": 7690,
+      "handles": 194,
+      "sessions": 11,
+      "subscriptions": 99,
+      "requestsRunning": 0,
+      "rateBuckets": 22,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 5987928,
+      "sockets": 120,
+      "threads": 46,
+      "machineBusy": 3.7,
+      "harness": {
+        "rss": 327712768,
+        "heapUsed": 40805672,
+        "external": 11430376,
+        "arrayBuffers": 7173037
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.3,
+        "maxMs": 21.6
+      },
+      "systemFreeBytes": 15471919104,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 726,
+      "phase": "load",
+      "rss": 56713216,
+      "privateBytes": 46030848,
+      "cpuMs": 8410,
+      "handles": 195,
+      "sessions": 11,
+      "subscriptions": 98,
+      "requestsRunning": 0,
+      "rateBuckets": 22,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 5987928,
+      "sockets": 121,
+      "threads": 46,
+      "machineBusy": 3.6,
+      "harness": {
+        "rss": 327712768,
+        "heapUsed": 22081576,
+        "external": 6276521,
+        "arrayBuffers": 2019182
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.2,
+        "maxMs": 22.9
+      },
+      "systemFreeBytes": 15469879296,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 736,
+      "phase": "load",
+      "rss": 58822656,
+      "privateBytes": 48140288,
+      "cpuMs": 9130,
+      "handles": 195,
+      "sessions": 11,
+      "subscriptions": 98,
+      "requestsRunning": 0,
+      "rateBuckets": 21,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 5987928,
+      "sockets": 121,
+      "threads": 46,
+      "machineBusy": 3.8,
+      "harness": {
+        "rss": 327712768,
+        "heapUsed": 35102400,
+        "external": 10648047,
+        "arrayBuffers": 6390708
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.6,
+        "maxMs": 21.7
+      },
+      "systemFreeBytes": 15466500096,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 746,
+      "phase": "load",
+      "rss": 59265024,
+      "privateBytes": 48582656,
+      "cpuMs": 9810,
+      "handles": 195,
+      "sessions": 11,
+      "subscriptions": 99,
+      "requestsRunning": 0,
+      "rateBuckets": 22,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 5987928,
+      "sockets": 121,
+      "threads": 46,
+      "machineBusy": 3.7,
+      "harness": {
+        "rss": 327712768,
+        "heapUsed": 18645256,
+        "external": 4730938,
+        "arrayBuffers": 473599
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.6,
+        "maxMs": 21.6
+      },
+      "systemFreeBytes": 15465213952,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 756,
+      "phase": "load",
+      "rss": 59301888,
+      "privateBytes": 48619520,
+      "cpuMs": 10530,
+      "handles": 196,
+      "sessions": 11,
+      "subscriptions": 98,
+      "requestsRunning": 0,
+      "rateBuckets": 22,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 5987928,
+      "sockets": 122,
+      "threads": 46,
+      "machineBusy": 3.7,
+      "harness": {
+        "rss": 327712768,
+        "heapUsed": 31264272,
+        "external": 9183032,
+        "arrayBuffers": 4925693
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.3,
+        "maxMs": 21.9
+      },
+      "systemFreeBytes": 15463669760,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 766,
+      "phase": "load",
+      "rss": 59355136,
+      "privateBytes": 48672768,
+      "cpuMs": 11270,
+      "handles": 195,
+      "sessions": 11,
+      "subscriptions": 98,
+      "requestsRunning": 0,
+      "rateBuckets": 21,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 6012648,
+      "sockets": 121,
+      "threads": 46,
+      "machineBusy": 3.7,
+      "harness": {
+        "rss": 327712768,
+        "heapUsed": 21795256,
+        "external": 5998655,
+        "arrayBuffers": 1741316
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.5,
+        "maxMs": 21.8
+      },
+      "systemFreeBytes": 15462207488,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 776,
+      "phase": "load",
+      "rss": 59777024,
+      "privateBytes": 49094656,
+      "cpuMs": 12010,
+      "handles": 196,
+      "sessions": 11,
+      "subscriptions": 99,
+      "requestsRunning": 0,
+      "rateBuckets": 22,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 6012648,
+      "sockets": 122,
+      "threads": 46,
+      "machineBusy": 4,
+      "harness": {
+        "rss": 327712768,
+        "heapUsed": 32482336,
+        "external": 9686123,
+        "arrayBuffers": 5428784
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.7,
+        "maxMs": 21.9
+      },
+      "systemFreeBytes": 15460036608,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 786,
+      "phase": "load",
+      "rss": 59727872,
+      "privateBytes": 49045504,
+      "cpuMs": 12770,
+      "handles": 197,
+      "sessions": 11,
+      "subscriptions": 97,
+      "requestsRunning": 0,
+      "rateBuckets": 21,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 6012648,
+      "sockets": 123,
+      "threads": 46,
+      "machineBusy": 3.8,
+      "harness": {
+        "rss": 327712768,
+        "heapUsed": 25725520,
+        "external": 7315406,
+        "arrayBuffers": 3058067
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.4,
+        "maxMs": 21.8
+      },
+      "systemFreeBytes": 15459344384,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 796,
+      "phase": "load",
+      "rss": 59924480,
+      "privateBytes": 49242112,
+      "cpuMs": 13530,
+      "handles": 197,
+      "sessions": 11,
+      "subscriptions": 97,
+      "requestsRunning": 0,
+      "rateBuckets": 21,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 6012648,
+      "sockets": 123,
+      "threads": 46,
+      "machineBusy": 4,
+      "harness": {
+        "rss": 327712768,
+        "heapUsed": 18479600,
+        "external": 4789496,
+        "arrayBuffers": 532157
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.2,
+        "maxMs": 22.3
+      },
+      "systemFreeBytes": 15457562624,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 806,
+      "phase": "load",
+      "rss": 60235776,
+      "privateBytes": 49553408,
+      "cpuMs": 14260,
+      "handles": 195,
+      "sessions": 11,
+      "subscriptions": 97,
+      "requestsRunning": 0,
+      "rateBuckets": 21,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 6012648,
+      "sockets": 121,
+      "threads": 46,
+      "machineBusy": 4.3,
+      "harness": {
+        "rss": 327712768,
+        "heapUsed": 27904456,
+        "external": 7817157,
+        "arrayBuffers": 3559818
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.7,
+        "maxMs": 22.7
+      },
+      "systemFreeBytes": 15457021952,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 816,
+      "phase": "load",
+      "rss": 60338176,
+      "privateBytes": 49655808,
+      "cpuMs": 15020,
+      "handles": 193,
+      "sessions": 11,
+      "subscriptions": 97,
+      "requestsRunning": 0,
+      "rateBuckets": 21,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 6012648,
+      "sockets": 119,
+      "threads": 46,
+      "machineBusy": 3.7,
+      "harness": {
+        "rss": 327712768,
+        "heapUsed": 18458416,
+        "external": 4672027,
+        "arrayBuffers": 414688
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.5,
+        "maxMs": 21.6
+      },
+      "systemFreeBytes": 15455739904,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 826,
+      "phase": "load",
+      "rss": 60428288,
+      "privateBytes": 49745920,
+      "cpuMs": 15750,
+      "handles": 194,
+      "sessions": 11,
+      "subscriptions": 97,
+      "requestsRunning": 0,
+      "rateBuckets": 15,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 6029032,
+      "sockets": 120,
+      "threads": 46,
+      "machineBusy": 3.7,
+      "harness": {
+        "rss": 327712768,
+        "heapUsed": 35755824,
+        "external": 11338745,
+        "arrayBuffers": 7081406
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.2,
+        "maxMs": 21.5
+      },
+      "systemFreeBytes": 15455375360,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 836,
+      "phase": "load",
+      "rss": 60493824,
+      "privateBytes": 49811456,
+      "cpuMs": 16450,
+      "handles": 196,
+      "sessions": 11,
+      "subscriptions": 97,
+      "requestsRunning": 0,
+      "rateBuckets": 17,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 6029032,
+      "sockets": 122,
+      "threads": 46,
+      "machineBusy": 3.9,
+      "harness": {
+        "rss": 327712768,
+        "heapUsed": 26430256,
+        "external": 7846077,
+        "arrayBuffers": 3588738
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.7,
+        "maxMs": 21.9
+      },
+      "systemFreeBytes": 15454572544,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 846,
+      "phase": "load",
+      "rss": 65585152,
+      "privateBytes": 54902784,
+      "cpuMs": 19490,
+      "handles": 227,
+      "sessions": 11,
+      "subscriptions": 96,
+      "requestsRunning": 6,
+      "rateBuckets": 21,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 6029032,
+      "sockets": 153,
+      "threads": 46,
+      "machineBusy": 13.4,
+      "harness": {
+        "rss": 335708160,
+        "heapUsed": 85887488,
+        "external": 12557602,
+        "arrayBuffers": 8300263
+      },
+      "harnessEventLoop": {
+        "p99Ms": 24.4,
+        "maxMs": 31
+      },
+      "systemFreeBytes": 15446032384,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 856,
+      "phase": "load",
+      "rss": 65769472,
+      "privateBytes": 55087104,
+      "cpuMs": 23130,
+      "handles": 217,
+      "sessions": 11,
+      "subscriptions": 96,
+      "requestsRunning": 0,
+      "rateBuckets": 21,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 6139624,
+      "sockets": 143,
+      "threads": 46,
+      "machineBusy": 18.4,
+      "harness": {
+        "rss": 338927616,
+        "heapUsed": 114936568,
+        "external": 14952457,
+        "arrayBuffers": 10695118
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.4,
+        "maxMs": 28.3
+      },
+      "systemFreeBytes": 15444078592,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 866,
+      "phase": "load",
+      "rss": 66293760,
+      "privateBytes": 55611392,
+      "cpuMs": 26820,
+      "handles": 222,
+      "sessions": 11,
+      "subscriptions": 96,
+      "requestsRunning": 0,
+      "rateBuckets": 22,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 6139624,
+      "sockets": 148,
+      "threads": 46,
+      "machineBusy": 17.7,
+      "harness": {
+        "rss": 343224320,
+        "heapUsed": 67492608,
+        "external": 23159217,
+        "arrayBuffers": 18901878
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.9,
+        "maxMs": 27.6
+      },
+      "systemFreeBytes": 15443120128,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 876,
+      "phase": "load",
+      "rss": 66359296,
+      "privateBytes": 55676928,
+      "cpuMs": 30520,
+      "handles": 215,
+      "sessions": 11,
+      "subscriptions": 97,
+      "requestsRunning": 0,
+      "rateBuckets": 22,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 6139624,
+      "sockets": 141,
+      "threads": 46,
+      "machineBusy": 18.5,
+      "harness": {
+        "rss": 345288704,
+        "heapUsed": 80153280,
+        "external": 18484804,
+        "arrayBuffers": 14227465
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.9,
+        "maxMs": 27.7
+      },
+      "systemFreeBytes": 15438680064,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 886,
+      "phase": "load",
+      "rss": 66289664,
+      "privateBytes": 55607296,
+      "cpuMs": 34070,
+      "handles": 210,
+      "sessions": 11,
+      "subscriptions": 96,
+      "requestsRunning": 0,
+      "rateBuckets": 22,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 6246192,
+      "sockets": 136,
+      "threads": 46,
+      "machineBusy": 18,
+      "harness": {
+        "rss": 348372992,
+        "heapUsed": 98170576,
+        "external": 21554821,
+        "arrayBuffers": 17297482
+      },
+      "harnessEventLoop": {
+        "p99Ms": 22.3,
+        "maxMs": 27
+      },
+      "systemFreeBytes": 15436599296,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 896,
+      "phase": "load",
+      "rss": 66457600,
+      "privateBytes": 55775232,
+      "cpuMs": 37760,
+      "handles": 207,
+      "sessions": 11,
+      "subscriptions": 96,
+      "requestsRunning": 0,
+      "rateBuckets": 21,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 6246192,
+      "sockets": 133,
+      "threads": 46,
+      "machineBusy": 18.1,
+      "harness": {
+        "rss": 348446720,
+        "heapUsed": 117223568,
+        "external": 21527481,
+        "arrayBuffers": 17270142
+      },
+      "harnessEventLoop": {
+        "p99Ms": 22.9,
+        "maxMs": 27.6
+      },
+      "systemFreeBytes": 15434395648,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 906,
+      "phase": "load",
+      "rss": 66027520,
+      "privateBytes": 55345152,
+      "cpuMs": 39510,
+      "handles": 190,
+      "sessions": 11,
+      "subscriptions": 96,
+      "requestsRunning": 0,
+      "rateBuckets": 22,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 6246192,
+      "sockets": 116,
+      "threads": 46,
+      "machineBusy": 10.4,
+      "harness": {
+        "rss": 347910144,
+        "heapUsed": 60305224,
+        "external": 19243992,
+        "arrayBuffers": 14986653
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.8,
+        "maxMs": 25.1
+      },
+      "systemFreeBytes": 15432470528,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 916,
+      "phase": "load",
+      "rss": 65941504,
+      "privateBytes": 55259136,
+      "cpuMs": 40160,
+      "handles": 190,
+      "sessions": 11,
+      "subscriptions": 95,
+      "requestsRunning": 0,
+      "rateBuckets": 22,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 6340400,
+      "sockets": 116,
+      "threads": 46,
+      "machineBusy": 3.7,
+      "harness": {
+        "rss": 347619328,
+        "heapUsed": 33674976,
+        "external": 10466168,
+        "arrayBuffers": 6208829
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.6,
+        "maxMs": 22.7
+      },
+      "systemFreeBytes": 15431888896,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 926,
+      "phase": "load",
+      "rss": 65986560,
+      "privateBytes": 55304192,
+      "cpuMs": 40790,
+      "handles": 191,
+      "sessions": 11,
+      "subscriptions": 95,
+      "requestsRunning": 0,
+      "rateBuckets": 21,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 6340400,
+      "sockets": 117,
+      "threads": 46,
+      "machineBusy": 3.6,
+      "harness": {
+        "rss": 347619328,
+        "heapUsed": 25569904,
+        "external": 7609797,
+        "arrayBuffers": 3352458
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.2,
+        "maxMs": 21.3
+      },
+      "systemFreeBytes": 15430512640,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 936,
+      "phase": "load",
+      "rss": 66093056,
+      "privateBytes": 55410688,
+      "cpuMs": 41420,
+      "handles": 193,
+      "sessions": 11,
+      "subscriptions": 95,
+      "requestsRunning": 0,
+      "rateBuckets": 21,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 6340400,
+      "sockets": 119,
+      "threads": 46,
+      "machineBusy": 3.5,
+      "harness": {
+        "rss": 347619328,
+        "heapUsed": 28671968,
+        "external": 8499854,
+        "arrayBuffers": 4242515
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.3,
+        "maxMs": 21.9
+      },
+      "systemFreeBytes": 15430488064,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 946,
+      "phase": "load",
+      "rss": 66121728,
+      "privateBytes": 55439360,
+      "cpuMs": 42060,
+      "handles": 192,
+      "sessions": 11,
+      "subscriptions": 95,
+      "requestsRunning": 0,
+      "rateBuckets": 21,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 6340400,
+      "sockets": 118,
+      "threads": 46,
+      "machineBusy": 3.5,
+      "harness": {
+        "rss": 347619328,
+        "heapUsed": 38237960,
+        "external": 12586152,
+        "arrayBuffers": 8328813
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.7,
+        "maxMs": 21.9
+      },
+      "systemFreeBytes": 15430914048,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 956,
+      "phase": "load",
+      "rss": 66244608,
+      "privateBytes": 55562240,
+      "cpuMs": 42710,
+      "handles": 190,
+      "sessions": 11,
+      "subscriptions": 95,
+      "requestsRunning": 0,
+      "rateBuckets": 20,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 6393648,
+      "sockets": 116,
+      "threads": 46,
+      "machineBusy": 3.5,
+      "harness": {
+        "rss": 347619328,
+        "heapUsed": 19388728,
+        "external": 4851793,
+        "arrayBuffers": 594454
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.4,
+        "maxMs": 21.6
+      },
+      "systemFreeBytes": 15429607424,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 966,
+      "phase": "load",
+      "rss": 66187264,
+      "privateBytes": 55504896,
+      "cpuMs": 43370,
+      "handles": 191,
+      "sessions": 11,
+      "subscriptions": 94,
+      "requestsRunning": 0,
+      "rateBuckets": 20,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 6393648,
+      "sockets": 117,
+      "threads": 46,
+      "machineBusy": 3.7,
+      "harness": {
+        "rss": 347619328,
+        "heapUsed": 29344800,
+        "external": 9231684,
+        "arrayBuffers": 4974345
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.1,
+        "maxMs": 21.7
+      },
+      "systemFreeBytes": 15429582848,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 976,
+      "phase": "load",
+      "rss": 66322432,
+      "privateBytes": 55640064,
+      "cpuMs": 44060,
+      "handles": 191,
+      "sessions": 11,
+      "subscriptions": 94,
+      "requestsRunning": 0,
+      "rateBuckets": 20,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 6479664,
+      "sockets": 117,
+      "threads": 46,
+      "machineBusy": 3.7,
+      "harness": {
+        "rss": 347619328,
+        "heapUsed": 23433240,
+        "external": 6312564,
+        "arrayBuffers": 2055225
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.7,
+        "maxMs": 22.4
+      },
+      "systemFreeBytes": 15430004736,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 986,
+      "phase": "load",
+      "rss": 66387968,
+      "privateBytes": 55705600,
+      "cpuMs": 44700,
+      "handles": 191,
+      "sessions": 11,
+      "subscriptions": 94,
+      "requestsRunning": 0,
+      "rateBuckets": 20,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 6479664,
+      "sockets": 117,
+      "threads": 46,
+      "machineBusy": 3.6,
+      "harness": {
+        "rss": 347619328,
+        "heapUsed": 30760680,
+        "external": 9469200,
+        "arrayBuffers": 5211861
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.4,
+        "maxMs": 21.6
+      },
+      "systemFreeBytes": 15429099520,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 996,
+      "phase": "load",
+      "rss": 66920448,
+      "privateBytes": 56238080,
+      "cpuMs": 45370,
+      "handles": 190,
+      "sessions": 11,
+      "subscriptions": 94,
+      "requestsRunning": 0,
+      "rateBuckets": 20,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 6479664,
+      "sockets": 116,
+      "threads": 46,
+      "machineBusy": 3.6,
+      "harness": {
+        "rss": 347619328,
+        "heapUsed": 22245552,
+        "external": 6172864,
+        "arrayBuffers": 1915525
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.2,
+        "maxMs": 21.3
+      },
+      "systemFreeBytes": 15428247552,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 1006,
+      "phase": "load",
+      "rss": 66981888,
+      "privateBytes": 56299520,
+      "cpuMs": 46060,
+      "handles": 189,
+      "sessions": 11,
+      "subscriptions": 95,
+      "requestsRunning": 0,
+      "rateBuckets": 20,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 6586160,
+      "sockets": 115,
+      "threads": 46,
+      "machineBusy": 3.6,
+      "harness": {
+        "rss": 347619328,
+        "heapUsed": 34081392,
+        "external": 10787677,
+        "arrayBuffers": 6530338
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.5,
+        "maxMs": 22.2
+      },
+      "systemFreeBytes": 15428530176,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 1016,
+      "phase": "load",
+      "rss": 67059712,
+      "privateBytes": 56377344,
+      "cpuMs": 46760,
+      "handles": 191,
+      "sessions": 11,
+      "subscriptions": 94,
+      "requestsRunning": 0,
+      "rateBuckets": 13,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 6586160,
+      "sockets": 117,
+      "threads": 46,
+      "machineBusy": 3.8,
+      "harness": {
+        "rss": 347619328,
+        "heapUsed": 37966128,
+        "external": 12424776,
+        "arrayBuffers": 8167437
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.5,
+        "maxMs": 22.1
+      },
+      "systemFreeBytes": 15427817472,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 1026,
+      "phase": "load",
+      "rss": 67108864,
+      "privateBytes": 56426496,
+      "cpuMs": 47470,
+      "handles": 190,
+      "sessions": 11,
+      "subscriptions": 93,
+      "requestsRunning": 0,
+      "rateBuckets": 3,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 6586160,
+      "sockets": 116,
+      "threads": 46,
+      "machineBusy": 3.7,
+      "harness": {
+        "rss": 347619328,
+        "heapUsed": 26070736,
+        "external": 7451323,
+        "arrayBuffers": 3193984
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.3,
+        "maxMs": 22.1
+      },
+      "systemFreeBytes": 15427883008,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 1036,
+      "phase": "load",
+      "rss": 66928640,
+      "privateBytes": 56246272,
+      "cpuMs": 48160,
+      "handles": 191,
+      "sessions": 11,
+      "subscriptions": 94,
+      "requestsRunning": 0,
+      "rateBuckets": 2,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 6635312,
+      "sockets": 117,
+      "threads": 46,
+      "machineBusy": 3.8,
+      "harness": {
+        "rss": 347619328,
+        "heapUsed": 33166480,
+        "external": 10414995,
+        "arrayBuffers": 6157656
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21,
+        "maxMs": 22.5
+      },
+      "systemFreeBytes": 15427170304,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 1046,
+      "phase": "load",
+      "rss": 67145728,
+      "privateBytes": 56463360,
+      "cpuMs": 48860,
+      "handles": 190,
+      "sessions": 11,
+      "subscriptions": 93,
+      "requestsRunning": 0,
+      "rateBuckets": 22,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 6635312,
+      "sockets": 116,
+      "threads": 46,
+      "machineBusy": 3.7,
+      "harness": {
+        "rss": 347619328,
+        "heapUsed": 24572416,
+        "external": 6867707,
+        "arrayBuffers": 2610368
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.7,
+        "maxMs": 21.9
+      },
+      "systemFreeBytes": 15427162112,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 1056,
+      "phase": "load",
+      "rss": 67014656,
+      "privateBytes": 56332288,
+      "cpuMs": 49560,
+      "handles": 193,
+      "sessions": 11,
+      "subscriptions": 93,
+      "requestsRunning": 0,
+      "rateBuckets": 22,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 6635312,
+      "sockets": 119,
+      "threads": 46,
+      "machineBusy": 3.7,
+      "harness": {
+        "rss": 347619328,
+        "heapUsed": 34507936,
+        "external": 11061874,
+        "arrayBuffers": 6804535
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.5,
+        "maxMs": 21.7
+      },
+      "systemFreeBytes": 15427166208,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 1066,
+      "phase": "load",
+      "rss": 67194880,
+      "privateBytes": 56512512,
+      "cpuMs": 50240,
+      "handles": 192,
+      "sessions": 11,
+      "subscriptions": 94,
+      "requestsRunning": 0,
+      "rateBuckets": 22,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 6713136,
+      "sockets": 118,
+      "threads": 46,
+      "machineBusy": 3.6,
+      "harness": {
+        "rss": 347619328,
+        "heapUsed": 21294960,
+        "external": 5122985,
+        "arrayBuffers": 865646
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.2,
+        "maxMs": 21.7
+      },
+      "systemFreeBytes": 15425613824,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 1076,
+      "phase": "load",
+      "rss": 67198976,
+      "privateBytes": 56516608,
+      "cpuMs": 50930,
+      "handles": 192,
+      "sessions": 11,
+      "subscriptions": 93,
+      "requestsRunning": 1,
+      "rateBuckets": 22,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 6713136,
+      "sockets": 118,
+      "threads": 46,
+      "machineBusy": 3.6,
+      "harness": {
+        "rss": 347619328,
+        "heapUsed": 30025992,
+        "external": 8859882,
+        "arrayBuffers": 4602543
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.5,
+        "maxMs": 21.9
+      },
+      "systemFreeBytes": 15426195456,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 1086,
+      "phase": "load",
+      "rss": 67387392,
+      "privateBytes": 56705024,
+      "cpuMs": 51630,
+      "handles": 187,
+      "sessions": 11,
+      "subscriptions": 92,
+      "requestsRunning": 0,
+      "rateBuckets": 22,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 6713136,
+      "sockets": 113,
+      "threads": 46,
+      "machineBusy": 3.6,
+      "harness": {
+        "rss": 347619328,
+        "heapUsed": 20339368,
+        "external": 5251305,
+        "arrayBuffers": 993966
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.7,
+        "maxMs": 21.9
+      },
+      "systemFreeBytes": 15427100672,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 1096,
+      "phase": "load",
+      "rss": 67489792,
+      "privateBytes": 56807424,
+      "cpuMs": 52300,
+      "handles": 188,
+      "sessions": 11,
+      "subscriptions": 92,
+      "requestsRunning": 1,
+      "rateBuckets": 21,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 6754096,
+      "sockets": 114,
+      "threads": 46,
+      "machineBusy": 3.7,
+      "harness": {
+        "rss": 347619328,
+        "heapUsed": 31626432,
+        "external": 9174300,
+        "arrayBuffers": 4916961
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.3,
+        "maxMs": 21.8
+      },
+      "systemFreeBytes": 15426355200,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 1106,
+      "phase": "load",
+      "rss": 67493888,
+      "privateBytes": 56811520,
+      "cpuMs": 52990,
+      "handles": 193,
+      "sessions": 11,
+      "subscriptions": 92,
+      "requestsRunning": 0,
+      "rateBuckets": 22,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 6754096,
+      "sockets": 119,
+      "threads": 46,
+      "machineBusy": 3.6,
+      "harness": {
+        "rss": 347619328,
+        "heapUsed": 20858344,
+        "external": 4964514,
+        "arrayBuffers": 707175
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.1,
+        "maxMs": 22
+      },
+      "systemFreeBytes": 15426265088,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 1116,
+      "phase": "load",
+      "rss": 67596288,
+      "privateBytes": 56913920,
+      "cpuMs": 53710,
+      "handles": 190,
+      "sessions": 11,
+      "subscriptions": 92,
+      "requestsRunning": 0,
+      "rateBuckets": 22,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 6754096,
+      "sockets": 116,
+      "threads": 46,
+      "machineBusy": 3.9,
+      "harness": {
+        "rss": 347619328,
+        "heapUsed": 28641680,
+        "external": 8141512,
+        "arrayBuffers": 3884173
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.7,
+        "maxMs": 21.9
+      },
+      "systemFreeBytes": 15425835008,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 1126,
+      "phase": "load",
+      "rss": 67571712,
+      "privateBytes": 56889344,
+      "cpuMs": 54420,
+      "handles": 191,
+      "sessions": 11,
+      "subscriptions": 92,
+      "requestsRunning": 0,
+      "rateBuckets": 21,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 6844208,
+      "sockets": 117,
+      "threads": 46,
+      "machineBusy": 3.6,
+      "harness": {
+        "rss": 347619328,
+        "heapUsed": 39372296,
+        "external": 12833130,
+        "arrayBuffers": 8575791
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.4,
+        "maxMs": 22.2
+      },
+      "systemFreeBytes": 15426039808,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 1136,
+      "phase": "load",
+      "rss": 67710976,
+      "privateBytes": 57028608,
+      "cpuMs": 55110,
+      "handles": 193,
+      "sessions": 11,
+      "subscriptions": 92,
+      "requestsRunning": 0,
+      "rateBuckets": 22,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 6844208,
+      "sockets": 119,
+      "threads": 46,
+      "machineBusy": 3.7,
+      "harness": {
+        "rss": 347619328,
+        "heapUsed": 28577280,
+        "external": 8227406,
+        "arrayBuffers": 3970067
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.2,
+        "maxMs": 21.4
+      },
+      "systemFreeBytes": 15424344064,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 1146,
+      "phase": "load",
+      "rss": 68263936,
+      "privateBytes": 57581568,
+      "cpuMs": 58110,
+      "handles": 205,
+      "sessions": 11,
+      "subscriptions": 92,
+      "requestsRunning": 0,
+      "rateBuckets": 21,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 6844208,
+      "sockets": 131,
+      "threads": 46,
+      "machineBusy": 14.8,
+      "harness": {
+        "rss": 351285248,
+        "heapUsed": 88268784,
+        "external": 23224512,
+        "arrayBuffers": 18967173
+      },
+      "harnessEventLoop": {
+        "p99Ms": 22.5,
+        "maxMs": 28.9
+      },
+      "systemFreeBytes": 15428104192,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 1156,
+      "phase": "load",
+      "rss": 68308992,
+      "privateBytes": 57626624,
+      "cpuMs": 61880,
+      "handles": 225,
+      "sessions": 11,
+      "subscriptions": 92,
+      "requestsRunning": 0,
+      "rateBuckets": 21,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 6946608,
+      "sockets": 151,
+      "threads": 46,
+      "machineBusy": 18.8,
+      "harness": {
+        "rss": 352260096,
+        "heapUsed": 50485704,
+        "external": 11236004,
+        "arrayBuffers": 6978665
+      },
+      "harnessEventLoop": {
+        "p99Ms": 22.2,
+        "maxMs": 29.2
+      },
+      "systemFreeBytes": 15426899968,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 1166,
+      "phase": "load",
+      "rss": 68132864,
+      "privateBytes": 57450496,
+      "cpuMs": 65430,
+      "handles": 212,
+      "sessions": 11,
+      "subscriptions": 93,
+      "requestsRunning": 0,
+      "rateBuckets": 22,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 6946608,
+      "sockets": 138,
+      "threads": 46,
+      "machineBusy": 17.6,
+      "harness": {
+        "rss": 353132544,
+        "heapUsed": 123659088,
+        "external": 26337851,
+        "arrayBuffers": 22080512
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.5,
+        "maxMs": 24.9
+      },
+      "systemFreeBytes": 15427878912,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 1176,
+      "phase": "load",
+      "rss": 68444160,
+      "privateBytes": 57761792,
+      "cpuMs": 69090,
+      "handles": 205,
+      "sessions": 11,
+      "subscriptions": 92,
+      "requestsRunning": 3,
+      "rateBuckets": 21,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 6983472,
+      "sockets": 131,
+      "threads": 46,
+      "machineBusy": 18,
+      "harness": {
+        "rss": 352796672,
+        "heapUsed": 70502328,
+        "external": 24380274,
+        "arrayBuffers": 20122935
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.8,
+        "maxMs": 24.2
+      },
+      "systemFreeBytes": 15424057344,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 1186,
+      "phase": "load",
+      "rss": 68587520,
+      "privateBytes": 57905152,
+      "cpuMs": 72850,
+      "handles": 203,
+      "sessions": 11,
+      "subscriptions": 92,
+      "requestsRunning": 0,
+      "rateBuckets": 21,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 6983472,
+      "sockets": 129,
+      "threads": 46,
+      "machineBusy": 18.9,
+      "harness": {
+        "rss": 352800768,
+        "heapUsed": 65262344,
+        "external": 7026167,
+        "arrayBuffers": 2768828
+      },
+      "harnessEventLoop": {
+        "p99Ms": 22.7,
+        "maxMs": 27.4
+      },
+      "systemFreeBytes": 15425134592,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 1196,
+      "phase": "load",
+      "rss": 68517888,
+      "privateBytes": 57835520,
+      "cpuMs": 76550,
+      "handles": 207,
+      "sessions": 11,
+      "subscriptions": 93,
+      "requestsRunning": 2,
+      "rateBuckets": 22,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 6983472,
+      "sockets": 133,
+      "threads": 46,
+      "machineBusy": 18.3,
+      "harness": {
+        "rss": 353202176,
+        "heapUsed": 96835072,
+        "external": 12189854,
+        "arrayBuffers": 7932515
+      },
+      "harnessEventLoop": {
+        "p99Ms": 23.1,
+        "maxMs": 28.6
+      },
+      "systemFreeBytes": 15424688128,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 1206,
+      "phase": "load",
+      "rss": 36470784,
+      "privateBytes": 25784320,
+      "cpuMs": 360,
+      "handles": 197,
+      "sessions": 11,
+      "subscriptions": 100,
+      "requestsRunning": 0,
+      "rateBuckets": 21,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 5277288,
+      "sockets": 123,
+      "threads": 45,
+      "machineBusy": 8.9,
+      "harness": {
+        "rss": 180649984,
+        "heapUsed": 27436928,
+        "external": 5811276,
+        "arrayBuffers": 1553937
+      },
+      "harnessEventLoop": {
+        "p99Ms": 23.3,
+        "maxMs": 34.6
+      },
+      "systemFreeBytes": 15643762688,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 1216,
+      "phase": "load",
+      "rss": 38449152,
+      "privateBytes": 27762688,
+      "cpuMs": 990,
+      "handles": 195,
+      "sessions": 11,
+      "subscriptions": 100,
+      "requestsRunning": 0,
+      "rateBuckets": 21,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 6649248,
+      "sockets": 121,
+      "threads": 45,
+      "machineBusy": 4,
+      "harness": {
+        "rss": 196980736,
+        "heapUsed": 21579704,
+        "external": 5123782,
+        "arrayBuffers": 866443
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.5,
+        "maxMs": 22.1
+      },
+      "systemFreeBytes": 15632752640,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 1226,
+      "phase": "load",
+      "rss": 40132608,
+      "privateBytes": 29446144,
+      "cpuMs": 1610,
+      "handles": 196,
+      "sessions": 11,
+      "subscriptions": 100,
+      "requestsRunning": 0,
+      "rateBuckets": 21,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 7020048,
+      "sockets": 122,
+      "threads": 45,
+      "machineBusy": 3.5,
+      "harness": {
+        "rss": 206286848,
+        "heapUsed": 32705296,
+        "external": 6566094,
+        "arrayBuffers": 2308755
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.6,
+        "maxMs": 22.8
+      },
+      "systemFreeBytes": 15620997120,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 1236,
+      "phase": "load",
+      "rss": 41975808,
+      "privateBytes": 31289344,
+      "cpuMs": 2220,
+      "handles": 196,
+      "sessions": 11,
+      "subscriptions": 100,
+      "requestsRunning": 0,
+      "rateBuckets": 21,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 7020048,
+      "sockets": 122,
+      "threads": 46,
+      "machineBusy": 3.6,
+      "harness": {
+        "rss": 209432576,
+        "heapUsed": 26862336,
+        "external": 6647781,
+        "arrayBuffers": 2390442
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.3,
+        "maxMs": 21.6
+      },
+      "systemFreeBytes": 15615950848,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 1246,
+      "phase": "load",
+      "rss": 43716608,
+      "privateBytes": 33030144,
+      "cpuMs": 2840,
+      "handles": 196,
+      "sessions": 11,
+      "subscriptions": 100,
+      "requestsRunning": 0,
+      "rateBuckets": 21,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 7020048,
+      "sockets": 122,
+      "threads": 46,
+      "machineBusy": 3.3,
+      "harness": {
+        "rss": 212971520,
+        "heapUsed": 48258440,
+        "external": 12086868,
+        "arrayBuffers": 7829529
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.1,
+        "maxMs": 22.1
+      },
+      "systemFreeBytes": 15609253888,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 1256,
+      "phase": "load",
+      "rss": 45338624,
+      "privateBytes": 34652160,
+      "cpuMs": 3440,
+      "handles": 196,
+      "sessions": 11,
+      "subscriptions": 100,
+      "requestsRunning": 0,
+      "rateBuckets": 20,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 7020048,
+      "sockets": 122,
+      "threads": 46,
+      "machineBusy": 3.4,
+      "harness": {
+        "rss": 212971520,
+        "heapUsed": 44526400,
+        "external": 11410066,
+        "arrayBuffers": 7152727
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.7,
+        "maxMs": 22.1
+      },
+      "systemFreeBytes": 15606603776,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 1266,
+      "phase": "load",
+      "rss": 46985216,
+      "privateBytes": 36298752,
+      "cpuMs": 4080,
+      "handles": 196,
+      "sessions": 11,
+      "subscriptions": 99,
+      "requestsRunning": 0,
+      "rateBuckets": 21,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 7020048,
+      "sockets": 122,
+      "threads": 46,
+      "machineBusy": 3.5,
+      "harness": {
+        "rss": 212971520,
+        "heapUsed": 42698944,
+        "external": 11143156,
+        "arrayBuffers": 6885817
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.3,
+        "maxMs": 21.6
+      },
+      "systemFreeBytes": 15602765824,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 1276,
+      "phase": "load",
+      "rss": 48832512,
+      "privateBytes": 38146048,
+      "cpuMs": 4710,
+      "handles": 196,
+      "sessions": 11,
+      "subscriptions": 99,
+      "requestsRunning": 0,
+      "rateBuckets": 16,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 7020048,
+      "sockets": 122,
+      "threads": 46,
+      "machineBusy": 3.6,
+      "harness": {
+        "rss": 216117248,
+        "heapUsed": 36492168,
+        "external": 9532244,
+        "arrayBuffers": 5274905
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.3,
+        "maxMs": 22
+      },
+      "systemFreeBytes": 15598272512,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 1286,
+      "phase": "load",
+      "rss": 50487296,
+      "privateBytes": 39800832,
+      "cpuMs": 5340,
+      "handles": 197,
+      "sessions": 11,
+      "subscriptions": 99,
+      "requestsRunning": 0,
+      "rateBuckets": 12,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 7020048,
+      "sockets": 123,
+      "threads": 46,
+      "machineBusy": 3.5,
+      "harness": {
+        "rss": 216117248,
+        "heapUsed": 41431320,
+        "external": 11391917,
+        "arrayBuffers": 7134578
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.6,
+        "maxMs": 21.9
+      },
+      "systemFreeBytes": 15596359680,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 1296,
+      "phase": "load",
+      "rss": 52252672,
+      "privateBytes": 41566208,
+      "cpuMs": 5960,
+      "handles": 196,
+      "sessions": 11,
+      "subscriptions": 99,
+      "requestsRunning": 0,
+      "rateBuckets": 20,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 7036528,
+      "sockets": 122,
+      "threads": 46,
+      "machineBusy": 3.4,
+      "harness": {
+        "rss": 216117248,
+        "heapUsed": 42694608,
+        "external": 11278770,
+        "arrayBuffers": 7021431
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.6,
+        "maxMs": 22.4
+      },
+      "systemFreeBytes": 15592484864,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 1306,
+      "phase": "load",
+      "rss": 53940224,
+      "privateBytes": 43253760,
+      "cpuMs": 6580,
+      "handles": 197,
+      "sessions": 11,
+      "subscriptions": 99,
+      "requestsRunning": 0,
+      "rateBuckets": 21,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 7036528,
+      "sockets": 123,
+      "threads": 46,
+      "machineBusy": 3.3,
+      "harness": {
+        "rss": 216117248,
+        "heapUsed": 20806432,
+        "external": 4726627,
+        "arrayBuffers": 469288
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.3,
+        "maxMs": 22.2
+      },
+      "systemFreeBytes": 15589560320,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 1316,
+      "phase": "load",
+      "rss": 55668736,
+      "privateBytes": 44982272,
+      "cpuMs": 7220,
+      "handles": 195,
+      "sessions": 11,
+      "subscriptions": 99,
+      "requestsRunning": 0,
+      "rateBuckets": 21,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 7036528,
+      "sockets": 121,
+      "threads": 46,
+      "machineBusy": 3.7,
+      "harness": {
+        "rss": 216248320,
+        "heapUsed": 29758664,
+        "external": 7633305,
+        "arrayBuffers": 3375966
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21,
+        "maxMs": 21.5
+      },
+      "systemFreeBytes": 15587672064,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 1326,
+      "phase": "load",
+      "rss": 57131008,
+      "privateBytes": 46444544,
+      "cpuMs": 7840,
+      "handles": 195,
+      "sessions": 11,
+      "subscriptions": 98,
+      "requestsRunning": 0,
+      "rateBuckets": 11,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 7036528,
+      "sockets": 121,
+      "threads": 46,
+      "machineBusy": 3.4,
+      "harness": {
+        "rss": 216510464,
+        "heapUsed": 32827256,
+        "external": 8479584,
+        "arrayBuffers": 4222245
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.7,
+        "maxMs": 22.3
+      },
+      "systemFreeBytes": 15584546816,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 1336,
+      "phase": "load",
+      "rss": 58974208,
+      "privateBytes": 48287744,
+      "cpuMs": 8500,
+      "handles": 197,
+      "sessions": 11,
+      "subscriptions": 98,
+      "requestsRunning": 0,
+      "rateBuckets": 8,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 7036528,
+      "sockets": 123,
+      "threads": 46,
+      "machineBusy": 3.5,
+      "harness": {
+        "rss": 216510464,
+        "heapUsed": 21869416,
+        "external": 4888361,
+        "arrayBuffers": 631022
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.3,
+        "maxMs": 21.6
+      },
+      "systemFreeBytes": 15582420992,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 1347,
+      "phase": "load",
+      "rss": 59371520,
+      "privateBytes": 48685056,
+      "cpuMs": 9140,
+      "handles": 195,
+      "sessions": 11,
+      "subscriptions": 98,
+      "requestsRunning": 0,
+      "rateBuckets": 10,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 7036528,
+      "sockets": 121,
+      "threads": 46,
+      "machineBusy": 3.4,
+      "harness": {
+        "rss": 216510464,
+        "heapUsed": 33643496,
+        "external": 8904571,
+        "arrayBuffers": 4647232
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.1,
+        "maxMs": 21.5
+      },
+      "systemFreeBytes": 15581077504,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 1357,
+      "phase": "load",
+      "rss": 59559936,
+      "privateBytes": 48873472,
+      "cpuMs": 9790,
+      "handles": 194,
+      "sessions": 11,
+      "subscriptions": 98,
+      "requestsRunning": 0,
+      "rateBuckets": 12,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 7036528,
+      "sockets": 120,
+      "threads": 46,
+      "machineBusy": 3.5,
+      "harness": {
+        "rss": 216510464,
+        "heapUsed": 23167520,
+        "external": 5556256,
+        "arrayBuffers": 1298917
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.6,
+        "maxMs": 22.4
+      },
+      "systemFreeBytes": 15579410432,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 1367,
+      "phase": "load",
+      "rss": 59809792,
+      "privateBytes": 49123328,
+      "cpuMs": 10410,
+      "handles": 195,
+      "sessions": 11,
+      "subscriptions": 98,
+      "requestsRunning": 0,
+      "rateBuckets": 10,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 7036528,
+      "sockets": 121,
+      "threads": 46,
+      "machineBusy": 3.4,
+      "harness": {
+        "rss": 216510464,
+        "heapUsed": 37068336,
+        "external": 10337044,
+        "arrayBuffers": 6079705
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.6,
+        "maxMs": 22.6
+      },
+      "systemFreeBytes": 15578357760,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 1377,
+      "phase": "load",
+      "rss": 59981824,
+      "privateBytes": 49295360,
+      "cpuMs": 11040,
+      "handles": 194,
+      "sessions": 11,
+      "subscriptions": 99,
+      "requestsRunning": 0,
+      "rateBuckets": 5,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 7036528,
+      "sockets": 120,
+      "threads": 46,
+      "machineBusy": 3.5,
+      "harness": {
+        "rss": 216510464,
+        "heapUsed": 28663696,
+        "external": 7551521,
+        "arrayBuffers": 3294182
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.3,
+        "maxMs": 21.4
+      },
+      "systemFreeBytes": 15577731072,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 1387,
+      "phase": "load",
+      "rss": 60035072,
+      "privateBytes": 49348608,
+      "cpuMs": 11700,
+      "handles": 194,
+      "sessions": 11,
+      "subscriptions": 97,
+      "requestsRunning": 0,
+      "rateBuckets": 22,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 7036528,
+      "sockets": 120,
+      "threads": 46,
+      "machineBusy": 3.5,
+      "harness": {
+        "rss": 216641536,
+        "heapUsed": 44484640,
+        "external": 12966215,
+        "arrayBuffers": 8708876
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21,
+        "maxMs": 21.3
+      },
+      "systemFreeBytes": 15576190976,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 1397,
+      "phase": "load",
+      "rss": 59981824,
+      "privateBytes": 49295360,
+      "cpuMs": 12380,
+      "handles": 193,
+      "sessions": 11,
+      "subscriptions": 97,
+      "requestsRunning": 0,
+      "rateBuckets": 22,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 7053008,
+      "sockets": 119,
+      "threads": 46,
+      "machineBusy": 3.7,
+      "harness": {
+        "rss": 216772608,
+        "heapUsed": 40259112,
+        "external": 11968820,
+        "arrayBuffers": 7711481
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.7,
+        "maxMs": 22.2
+      },
+      "systemFreeBytes": 15574749184,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 1407,
+      "phase": "load",
+      "rss": 60280832,
+      "privateBytes": 49594368,
+      "cpuMs": 13020,
+      "handles": 194,
+      "sessions": 11,
+      "subscriptions": 98,
+      "requestsRunning": 0,
+      "rateBuckets": 22,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 7053008,
+      "sockets": 120,
+      "threads": 46,
+      "machineBusy": 3.4,
+      "harness": {
+        "rss": 216903680,
+        "heapUsed": 36682664,
+        "external": 10430395,
+        "arrayBuffers": 6173056
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.3,
+        "maxMs": 22.2
+      },
+      "systemFreeBytes": 15573860352,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 1417,
+      "phase": "load",
+      "rss": 60284928,
+      "privateBytes": 49598464,
+      "cpuMs": 13670,
+      "handles": 195,
+      "sessions": 11,
+      "subscriptions": 97,
+      "requestsRunning": 0,
+      "rateBuckets": 22,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 7053008,
+      "sockets": 121,
+      "threads": 46,
+      "machineBusy": 3.5,
+      "harness": {
+        "rss": 216903680,
+        "heapUsed": 35097192,
+        "external": 9700803,
+        "arrayBuffers": 5443464
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.3,
+        "maxMs": 22.4
+      },
+      "systemFreeBytes": 15574118400,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 1427,
+      "phase": "load",
+      "rss": 60444672,
+      "privateBytes": 49758208,
+      "cpuMs": 14340,
+      "handles": 194,
+      "sessions": 11,
+      "subscriptions": 97,
+      "requestsRunning": 0,
+      "rateBuckets": 22,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 7053008,
+      "sockets": 120,
+      "threads": 46,
+      "machineBusy": 3.5,
+      "harness": {
+        "rss": 216903680,
+        "heapUsed": 31951456,
+        "external": 8683440,
+        "arrayBuffers": 4426101
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.6,
+        "maxMs": 21.8
+      },
+      "systemFreeBytes": 15573254144,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 1437,
+      "phase": "load",
+      "rss": 60354560,
+      "privateBytes": 49668096,
+      "cpuMs": 15000,
+      "handles": 193,
+      "sessions": 11,
+      "subscriptions": 98,
+      "requestsRunning": 1,
+      "rateBuckets": 22,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 7053008,
+      "sockets": 119,
+      "threads": 46,
+      "machineBusy": 3.5,
+      "harness": {
+        "rss": 216903680,
+        "heapUsed": 33682232,
+        "external": 9493319,
+        "arrayBuffers": 5235980
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.6,
+        "maxMs": 22.2
+      },
+      "systemFreeBytes": 15573348352,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 1447,
+      "phase": "load",
+      "rss": 66920448,
+      "privateBytes": 56233984,
+      "cpuMs": 17880,
+      "handles": 226,
+      "sessions": 11,
+      "subscriptions": 96,
+      "requestsRunning": 0,
+      "rateBuckets": 22,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 7053008,
+      "sockets": 152,
+      "threads": 46,
+      "machineBusy": 15.6,
+      "harness": {
+        "rss": 219394048,
+        "heapUsed": 28091752,
+        "external": 7131465,
+        "arrayBuffers": 2874126
+      },
+      "harnessEventLoop": {
+        "p99Ms": 22.2,
+        "maxMs": 27
+      },
+      "systemFreeBytes": 15561019392,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 1457,
+      "phase": "load",
+      "rss": 66863104,
+      "privateBytes": 56176640,
+      "cpuMs": 21480,
+      "handles": 211,
+      "sessions": 11,
+      "subscriptions": 96,
+      "requestsRunning": 0,
+      "rateBuckets": 21,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 7118544,
+      "sockets": 137,
+      "threads": 46,
+      "machineBusy": 20,
+      "harness": {
+        "rss": 228306944,
+        "heapUsed": 39732432,
+        "external": 12355802,
+        "arrayBuffers": 8098463
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.2,
+        "maxMs": 23.2
+      },
+      "systemFreeBytes": 15555321856,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 1467,
+      "phase": "load",
+      "rss": 67276800,
+      "privateBytes": 56590336,
+      "cpuMs": 25020,
+      "handles": 221,
+      "sessions": 11,
+      "subscriptions": 96,
+      "requestsRunning": 0,
+      "rateBuckets": 21,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 7118544,
+      "sockets": 147,
+      "threads": 46,
+      "machineBusy": 19.5,
+      "harness": {
+        "rss": 248754176,
+        "heapUsed": 31703896,
+        "external": 9488397,
+        "arrayBuffers": 5231058
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.6,
+        "maxMs": 22.2
+      },
+      "systemFreeBytes": 15535222784,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 1477,
+      "phase": "load",
+      "rss": 67284992,
+      "privateBytes": 56598528,
+      "cpuMs": 28520,
+      "handles": 209,
+      "sessions": 11,
+      "subscriptions": 96,
+      "requestsRunning": 2,
+      "rateBuckets": 22,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 7118544,
+      "sockets": 135,
+      "threads": 46,
+      "machineBusy": 19.8,
+      "harness": {
+        "rss": 259633152,
+        "heapUsed": 38316992,
+        "external": 12392484,
+        "arrayBuffers": 8135145
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.4,
+        "maxMs": 21.7
+      },
+      "systemFreeBytes": 15524708352,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 1487,
+      "phase": "load",
+      "rss": 67522560,
+      "privateBytes": 56836096,
+      "cpuMs": 31990,
+      "handles": 232,
+      "sessions": 11,
+      "subscriptions": 96,
+      "requestsRunning": 0,
+      "rateBuckets": 20,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 7216872,
+      "sockets": 158,
+      "threads": 46,
+      "machineBusy": 19.6,
+      "harness": {
+        "rss": 277983232,
+        "heapUsed": 27254392,
+        "external": 7609953,
+        "arrayBuffers": 3352614
+      },
+      "harnessEventLoop": {
+        "p99Ms": 22.1,
+        "maxMs": 24.5
+      },
+      "systemFreeBytes": 15506354176,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 1497,
+      "phase": "load",
+      "rss": 67547136,
+      "privateBytes": 56860672,
+      "cpuMs": 35470,
+      "handles": 222,
+      "sessions": 11,
+      "subscriptions": 96,
+      "requestsRunning": 0,
+      "rateBuckets": 22,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 7216872,
+      "sockets": 148,
+      "threads": 46,
+      "machineBusy": 19.4,
+      "harness": {
+        "rss": 286240768,
+        "heapUsed": 25853872,
+        "external": 6568039,
+        "arrayBuffers": 2310700
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.8,
+        "maxMs": 23
+      },
+      "systemFreeBytes": 15493459968,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 1507,
+      "phase": "load",
+      "rss": 68542464,
+      "privateBytes": 57856000,
+      "cpuMs": 37030,
+      "handles": 191,
+      "sessions": 11,
+      "subscriptions": 96,
+      "requestsRunning": 1,
+      "rateBuckets": 22,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 7216872,
+      "sockets": 117,
+      "threads": 46,
+      "machineBusy": 9.4,
+      "harness": {
+        "rss": 286240768,
+        "heapUsed": 23070584,
+        "external": 5382234,
+        "arrayBuffers": 1124895
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.5,
+        "maxMs": 22.6
+      },
+      "systemFreeBytes": 15491235840,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 1517,
+      "phase": "load",
+      "rss": 68001792,
+      "privateBytes": 57315328,
+      "cpuMs": 37680,
+      "handles": 190,
+      "sessions": 11,
+      "subscriptions": 95,
+      "requestsRunning": 0,
+      "rateBuckets": 22,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 7270120,
+      "sockets": 116,
+      "threads": 46,
+      "machineBusy": 3.8,
+      "harness": {
+        "rss": 286240768,
+        "heapUsed": 31028552,
+        "external": 8985842,
+        "arrayBuffers": 4728503
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.4,
+        "maxMs": 21.5
+      },
+      "systemFreeBytes": 15490899968,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 1527,
+      "phase": "load",
+      "rss": 68100096,
+      "privateBytes": 57413632,
+      "cpuMs": 38310,
+      "handles": 191,
+      "sessions": 11,
+      "subscriptions": 95,
+      "requestsRunning": 0,
+      "rateBuckets": 21,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 7270120,
+      "sockets": 117,
+      "threads": 46,
+      "machineBusy": 3.5,
+      "harness": {
+        "rss": 286240768,
+        "heapUsed": 41947544,
+        "external": 13190338,
+        "arrayBuffers": 8932999
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.1,
+        "maxMs": 21.5
+      },
+      "systemFreeBytes": 15490756608,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 1537,
+      "phase": "load",
+      "rss": 68116480,
+      "privateBytes": 57430016,
+      "cpuMs": 38930,
+      "handles": 192,
+      "sessions": 11,
+      "subscriptions": 96,
+      "requestsRunning": 0,
+      "rateBuckets": 22,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 7270120,
+      "sockets": 118,
+      "threads": 46,
+      "machineBusy": 3.5,
+      "harness": {
+        "rss": 286240768,
+        "heapUsed": 32595456,
+        "external": 9356164,
+        "arrayBuffers": 5098825
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.7,
+        "maxMs": 22
+      },
+      "systemFreeBytes": 15492816896,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 1547,
+      "phase": "load",
+      "rss": 68169728,
+      "privateBytes": 57483264,
+      "cpuMs": 39580,
+      "handles": 190,
+      "sessions": 11,
+      "subscriptions": 95,
+      "requestsRunning": 0,
+      "rateBuckets": 22,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 7356136,
+      "sockets": 116,
+      "threads": 46,
+      "machineBusy": 3.7,
+      "harness": {
+        "rss": 286240768,
+        "heapUsed": 40010680,
+        "external": 12228545,
+        "arrayBuffers": 7971206
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.3,
+        "maxMs": 21.4
+      },
+      "systemFreeBytes": 15492472832,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 1557,
+      "phase": "load",
+      "rss": 68268032,
+      "privateBytes": 57581568,
+      "cpuMs": 40220,
+      "handles": 191,
+      "sessions": 11,
+      "subscriptions": 95,
+      "requestsRunning": 0,
+      "rateBuckets": 21,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 7356136,
+      "sockets": 117,
+      "threads": 46,
+      "machineBusy": 3.6,
+      "harness": {
+        "rss": 286240768,
+        "heapUsed": 30816104,
+        "external": 8701521,
+        "arrayBuffers": 4444182
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.8,
+        "maxMs": 22.4
+      },
+      "systemFreeBytes": 15489806336,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 1567,
+      "phase": "load",
+      "rss": 68255744,
+      "privateBytes": 57569280,
+      "cpuMs": 40900,
+      "handles": 191,
+      "sessions": 11,
+      "subscriptions": 95,
+      "requestsRunning": 1,
+      "rateBuckets": 22,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 7356136,
+      "sockets": 117,
+      "threads": 46,
+      "machineBusy": 3.8,
+      "harness": {
+        "rss": 286240768,
+        "heapUsed": 22006736,
+        "external": 4703462,
+        "arrayBuffers": 446123
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.6,
+        "maxMs": 22.2
+      },
+      "systemFreeBytes": 15490527232,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 1577,
+      "phase": "load",
+      "rss": 68366336,
+      "privateBytes": 57679872,
+      "cpuMs": 41590,
+      "handles": 191,
+      "sessions": 11,
+      "subscriptions": 94,
+      "requestsRunning": 0,
+      "rateBuckets": 22,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 7450344,
+      "sockets": 117,
+      "threads": 46,
+      "machineBusy": 3.8,
+      "harness": {
+        "rss": 286240768,
+        "heapUsed": 28440288,
+        "external": 7206613,
+        "arrayBuffers": 2949274
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.4,
+        "maxMs": 21.6
+      },
+      "systemFreeBytes": 15489245184,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 1587,
+      "phase": "load",
+      "rss": 68386816,
+      "privateBytes": 57700352,
+      "cpuMs": 42240,
+      "handles": 190,
+      "sessions": 11,
+      "subscriptions": 94,
+      "requestsRunning": 1,
+      "rateBuckets": 21,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 7450344,
+      "sockets": 116,
+      "threads": 46,
+      "machineBusy": 3.8,
+      "harness": {
+        "rss": 286240768,
+        "heapUsed": 39659704,
+        "external": 12290470,
+        "arrayBuffers": 8033131
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.3,
+        "maxMs": 21.9
+      },
+      "systemFreeBytes": 15487995904,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 1597,
+      "phase": "load",
+      "rss": 68898816,
+      "privateBytes": 58212352,
+      "cpuMs": 42890,
+      "handles": 192,
+      "sessions": 11,
+      "subscriptions": 94,
+      "requestsRunning": 0,
+      "rateBuckets": 21,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 7450344,
+      "sockets": 118,
+      "threads": 46,
+      "machineBusy": 3.6,
+      "harness": {
+        "rss": 286240768,
+        "heapUsed": 31048624,
+        "external": 8463864,
+        "arrayBuffers": 4206525
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.6,
+        "maxMs": 22.9
+      },
+      "systemFreeBytes": 15488405504,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 1607,
+      "phase": "load",
+      "rss": 68947968,
+      "privateBytes": 58261504,
+      "cpuMs": 43530,
+      "handles": 191,
+      "sessions": 11,
+      "subscriptions": 94,
+      "requestsRunning": 0,
+      "rateBuckets": 22,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 7507688,
+      "sockets": 117,
+      "threads": 46,
+      "machineBusy": 3.6,
+      "harness": {
+        "rss": 286240768,
+        "heapUsed": 39807312,
+        "external": 12158876,
+        "arrayBuffers": 7901537
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.4,
+        "maxMs": 22.4
+      },
+      "systemFreeBytes": 15487680512,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 1617,
+      "phase": "load",
+      "rss": 69001216,
+      "privateBytes": 58314752,
+      "cpuMs": 44170,
+      "handles": 191,
+      "sessions": 11,
+      "subscriptions": 94,
+      "requestsRunning": 1,
+      "rateBuckets": 21,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 7507688,
+      "sockets": 117,
+      "threads": 46,
+      "machineBusy": 3.6,
+      "harness": {
+        "rss": 286240768,
+        "heapUsed": 32166656,
+        "external": 8787391,
+        "arrayBuffers": 4530052
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.1,
+        "maxMs": 21.3
+      },
+      "systemFreeBytes": 15486562304,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 1627,
+      "phase": "load",
+      "rss": 69042176,
+      "privateBytes": 58355712,
+      "cpuMs": 44820,
+      "handles": 191,
+      "sessions": 11,
+      "subscriptions": 93,
+      "requestsRunning": 0,
+      "rateBuckets": 21,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 7507688,
+      "sockets": 117,
+      "threads": 46,
+      "machineBusy": 3.4,
+      "harness": {
+        "rss": 286240768,
+        "heapUsed": 41804528,
+        "external": 13128809,
+        "arrayBuffers": 8871470
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.6,
+        "maxMs": 21.7
+      },
+      "systemFreeBytes": 15485784064,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 1637,
+      "phase": "load",
+      "rss": 69152768,
+      "privateBytes": 58466304,
+      "cpuMs": 45480,
+      "handles": 190,
+      "sessions": 11,
+      "subscriptions": 93,
+      "requestsRunning": 0,
+      "rateBuckets": 22,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 7593704,
+      "sockets": 116,
+      "threads": 46,
+      "machineBusy": 3.9,
+      "harness": {
+        "rss": 286240768,
+        "heapUsed": 33401976,
+        "external": 9358700,
+        "arrayBuffers": 5101361
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.3,
+        "maxMs": 21.7
+      },
+      "systemFreeBytes": 15485804544,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 1647,
+      "phase": "load",
+      "rss": 69267456,
+      "privateBytes": 58580992,
+      "cpuMs": 46120,
+      "handles": 191,
+      "sessions": 11,
+      "subscriptions": 93,
+      "requestsRunning": 0,
+      "rateBuckets": 21,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 7593704,
+      "sockets": 117,
+      "threads": 46,
+      "machineBusy": 3.7,
+      "harness": {
+        "rss": 286240768,
+        "heapUsed": 44267344,
+        "external": 14231334,
+        "arrayBuffers": 9973995
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.2,
+        "maxMs": 21.9
+      },
+      "systemFreeBytes": 15485501440,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 1657,
+      "phase": "load",
+      "rss": 69316608,
+      "privateBytes": 58630144,
+      "cpuMs": 46770,
+      "handles": 192,
+      "sessions": 11,
+      "subscriptions": 93,
+      "requestsRunning": 0,
+      "rateBuckets": 21,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 7593704,
+      "sockets": 118,
+      "threads": 46,
+      "machineBusy": 3.6,
+      "harness": {
+        "rss": 286240768,
+        "heapUsed": 26873752,
+        "external": 6913111,
+        "arrayBuffers": 2655772
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.7,
+        "maxMs": 22.4
+      },
+      "systemFreeBytes": 15484579840,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 1667,
+      "phase": "load",
+      "rss": 69353472,
+      "privateBytes": 58667008,
+      "cpuMs": 47400,
+      "handles": 189,
+      "sessions": 11,
+      "subscriptions": 94,
+      "requestsRunning": 0,
+      "rateBuckets": 22,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 7700200,
+      "sockets": 115,
+      "threads": 46,
+      "machineBusy": 3.6,
+      "harness": {
+        "rss": 286240768,
+        "heapUsed": 33980000,
+        "external": 9261215,
+        "arrayBuffers": 5003876
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.4,
+        "maxMs": 21.6
+      },
+      "systemFreeBytes": 15485063168,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 1677,
+      "phase": "load",
+      "rss": 69386240,
+      "privateBytes": 58699776,
+      "cpuMs": 48040,
+      "handles": 193,
+      "sessions": 11,
+      "subscriptions": 93,
+      "requestsRunning": 0,
+      "rateBuckets": 21,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 7700200,
+      "sockets": 119,
+      "threads": 46,
+      "machineBusy": 3.4,
+      "harness": {
+        "rss": 286240768,
+        "heapUsed": 27019696,
+        "external": 6982756,
+        "arrayBuffers": 2725417
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.1,
+        "maxMs": 21.3
+      },
+      "systemFreeBytes": 15484506112,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 1687,
+      "phase": "load",
+      "rss": 69513216,
+      "privateBytes": 58826752,
+      "cpuMs": 48710,
+      "handles": 188,
+      "sessions": 11,
+      "subscriptions": 92,
+      "requestsRunning": 0,
+      "rateBuckets": 20,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 7761640,
+      "sockets": 114,
+      "threads": 46,
+      "machineBusy": 3.6,
+      "harness": {
+        "rss": 286240768,
+        "heapUsed": 37654984,
+        "external": 11322381,
+        "arrayBuffers": 7065042
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.6,
+        "maxMs": 22
+      },
+      "systemFreeBytes": 15483891712,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 1697,
+      "phase": "load",
+      "rss": 69619712,
+      "privateBytes": 58933248,
+      "cpuMs": 49390,
+      "handles": 189,
+      "sessions": 11,
+      "subscriptions": 93,
+      "requestsRunning": 0,
+      "rateBuckets": 21,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 7761640,
+      "sockets": 115,
+      "threads": 46,
+      "machineBusy": 3.6,
+      "harness": {
+        "rss": 286240768,
+        "heapUsed": 22416448,
+        "external": 4609918,
+        "arrayBuffers": 352579
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.4,
+        "maxMs": 21.7
+      },
+      "systemFreeBytes": 15483772928,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 1707,
+      "phase": "load",
+      "rss": 69640192,
+      "privateBytes": 58953728,
+      "cpuMs": 50030,
+      "handles": 193,
+      "sessions": 11,
+      "subscriptions": 92,
+      "requestsRunning": 0,
+      "rateBuckets": 20,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 7761640,
+      "sockets": 119,
+      "threads": 46,
+      "machineBusy": 3.5,
+      "harness": {
+        "rss": 286240768,
+        "heapUsed": 29274136,
+        "external": 7429901,
+        "arrayBuffers": 3172562
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.2,
+        "maxMs": 21.7
+      },
+      "systemFreeBytes": 15484047360,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 1717,
+      "phase": "load",
+      "rss": 69693440,
+      "privateBytes": 59006976,
+      "cpuMs": 50710,
+      "handles": 190,
+      "sessions": 11,
+      "subscriptions": 92,
+      "requestsRunning": 0,
+      "rateBuckets": 20,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 7839464,
+      "sockets": 116,
+      "threads": 46,
+      "machineBusy": 3.5,
+      "harness": {
+        "rss": 286240768,
+        "heapUsed": 38048216,
+        "external": 11609740,
+        "arrayBuffers": 7352401
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.5,
+        "maxMs": 21.7
+      },
+      "systemFreeBytes": 15483613184,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 1727,
+      "phase": "load",
+      "rss": 69738496,
+      "privateBytes": 59052032,
+      "cpuMs": 51370,
+      "handles": 190,
+      "sessions": 11,
+      "subscriptions": 93,
+      "requestsRunning": 0,
+      "rateBuckets": 18,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 7839464,
+      "sockets": 116,
+      "threads": 46,
+      "machineBusy": 3.6,
+      "harness": {
+        "rss": 286240768,
+        "heapUsed": 27312912,
+        "external": 6956908,
+        "arrayBuffers": 2699569
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.6,
+        "maxMs": 21.8
+      },
+      "systemFreeBytes": 15484346368,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 1737,
+      "phase": "load",
+      "rss": 69787648,
+      "privateBytes": 59101184,
+      "cpuMs": 52040,
+      "handles": 192,
+      "sessions": 11,
+      "subscriptions": 92,
+      "requestsRunning": 0,
+      "rateBuckets": 9,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 7839464,
+      "sockets": 118,
+      "threads": 46,
+      "machineBusy": 3.6,
+      "harness": {
+        "rss": 286240768,
+        "heapUsed": 34367176,
+        "external": 9704514,
+        "arrayBuffers": 5447175
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.3,
+        "maxMs": 21.5
+      },
+      "systemFreeBytes": 15484010496,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 1747,
+      "phase": "load",
+      "rss": 68689920,
+      "privateBytes": 58003456,
+      "cpuMs": 55090,
+      "handles": 206,
+      "sessions": 11,
+      "subscriptions": 92,
+      "requestsRunning": 1,
+      "rateBuckets": 22,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 7941864,
+      "sockets": 132,
+      "threads": 46,
+      "machineBusy": 16.1,
+      "harness": {
+        "rss": 286240768,
+        "heapUsed": 26603360,
+        "external": 6604665,
+        "arrayBuffers": 2347326
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.7,
+        "maxMs": 24.8
+      },
+      "systemFreeBytes": 15489466368,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 1757,
+      "phase": "load",
+      "rss": 68767744,
+      "privateBytes": 58081280,
+      "cpuMs": 58620,
+      "handles": 199,
+      "sessions": 11,
+      "subscriptions": 92,
+      "requestsRunning": 0,
+      "rateBuckets": 21,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 7941864,
+      "sockets": 125,
+      "threads": 46,
+      "machineBusy": 20,
+      "harness": {
+        "rss": 286371840,
+        "heapUsed": 35573008,
+        "external": 11030691,
+        "arrayBuffers": 6773352
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.6,
+        "maxMs": 23.4
+      },
+      "systemFreeBytes": 15488360448,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 1767,
+      "phase": "load",
+      "rss": 68812800,
+      "privateBytes": 58126336,
+      "cpuMs": 62020,
+      "handles": 210,
+      "sessions": 11,
+      "subscriptions": 92,
+      "requestsRunning": 0,
+      "rateBuckets": 22,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 7941864,
+      "sockets": 136,
+      "threads": 46,
+      "machineBusy": 19.4,
+      "harness": {
+        "rss": 286371840,
+        "heapUsed": 27811536,
+        "external": 7001746,
+        "arrayBuffers": 2744407
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.5,
+        "maxMs": 23.2
+      },
+      "systemFreeBytes": 15494057984,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 1777,
+      "phase": "load",
+      "rss": 68878336,
+      "privateBytes": 58191872,
+      "cpuMs": 65580,
+      "handles": 202,
+      "sessions": 11,
+      "subscriptions": 92,
+      "requestsRunning": 1,
+      "rateBuckets": 22,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 8011640,
+      "sockets": 128,
+      "threads": 46,
+      "machineBusy": 19.8,
+      "harness": {
+        "rss": 286371840,
+        "heapUsed": 30417360,
+        "external": 8227953,
+        "arrayBuffers": 3970614
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.2,
+        "maxMs": 22.2
+      },
+      "systemFreeBytes": 15492276224,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 1787,
+      "phase": "load",
+      "rss": 68927488,
+      "privateBytes": 58241024,
+      "cpuMs": 69150,
+      "handles": 204,
+      "sessions": 11,
+      "subscriptions": 92,
+      "requestsRunning": 1,
+      "rateBuckets": 21,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 8011640,
+      "sockets": 130,
+      "threads": 46,
+      "machineBusy": 19.8,
+      "harness": {
+        "rss": 286371840,
+        "heapUsed": 28136480,
+        "external": 7267944,
+        "arrayBuffers": 3010605
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.7,
+        "maxMs": 25.7
+      },
+      "systemFreeBytes": 15486898176,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 1797,
+      "phase": "load",
+      "rss": 69230592,
+      "privateBytes": 58544128,
+      "cpuMs": 72580,
+      "handles": 219,
+      "sessions": 11,
+      "subscriptions": 93,
+      "requestsRunning": 0,
+      "rateBuckets": 22,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 8011640,
+      "sockets": 145,
+      "threads": 46,
+      "machineBusy": 19.2,
+      "harness": {
+        "rss": 286633984,
+        "heapUsed": 37776168,
+        "external": 11697619,
+        "arrayBuffers": 7440280
+      },
+      "harnessEventLoop": {
+        "p99Ms": 22.3,
+        "maxMs": 24.1
+      },
+      "systemFreeBytes": 15490764800,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 1807,
+      "phase": "load",
+      "rss": 70193152,
+      "privateBytes": 59506688,
+      "cpuMs": 73980,
+      "handles": 185,
+      "sessions": 11,
+      "subscriptions": 92,
+      "requestsRunning": 0,
+      "rateBuckets": 9,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 8085368,
+      "sockets": 111,
+      "threads": 46,
+      "machineBusy": 9,
+      "harness": {
+        "rss": 286633984,
+        "heapUsed": 27736544,
+        "external": 6761153,
+        "arrayBuffers": 2503814
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.1,
+        "maxMs": 21.3
+      },
+      "systemFreeBytes": 15488839680,
+      "systemTotalBytes": 16715894784
+    },
+    {
+      "at": 1874,
+      "phase": "idle",
+      "rss": 72859648,
+      "privateBytes": 62173184,
+      "cpuMs": 74180,
+      "handles": 81,
+      "sessions": 11,
+      "subscriptions": 0,
+      "requestsRunning": 0,
+      "rateBuckets": 1,
+      "gitProcesses": 0,
+      "adapterCredentials": 1,
+      "databaseBytes": 8085368,
+      "sockets": 7,
+      "threads": 46,
+      "machineBusy": 0.2,
+      "harness": {
+        "rss": 289333248,
+        "heapUsed": 27976168,
+        "external": 12465604,
+        "arrayBuffers": 8208265
+      },
+      "harnessEventLoop": {
+        "p99Ms": 21.2,
+        "maxMs": 26.1
+      },
+      "systemFreeBytes": 15482920960,
+      "systemTotalBytes": 16715894784
+    }
+  ],
+  "restarts": [
+    {
+      "at": 601,
+      "kind": "stop",
+      "downtimeMs": 304.4,
+      "relaunchedByItself": 0
+    },
+    {
+      "at": 1201,
+      "kind": "kill",
+      "downtimeMs": 186.4,
+      "relaunchedByItself": 0
+    }
+  ],
+  "errors": [],
+  "counts": {
+    "event_socket_connections": 64,
+    "events_delivered": 383711,
+    "event_socket_messages": 27304,
+    "ingest_202": 3581,
+    "read_200": 510754,
+    "git_reads": 2688,
+    "keystrokes": 71604,
+    "tokens_revoked": 1508,
+    "sessions_cycled": 138,
+    "runs_cycled": 29,
+    "read_429": 27988,
+    "stale_connections": 1,
+    "ingest_401": 2,
+    "credentials_replaced": 2,
+    "tokens_expired": 16
+  },
+  "latency": {
+    "echo": {
+      "count": 71604,
+      "p50": 0.3,
+      "p95": 1.1,
+      "p99": 3,
+      "max": 39.2
+    },
+    "revocation": {
+      "count": 1396,
+      "p50": 0.5,
+      "p95": 1.4,
+      "p99": 3.7,
+      "max": 24.1
+    },
+    "expiry": {
+      "count": 16,
+      "p50": 1,
+      "p95": 2,
+      "p99": 2,
+      "max": 2
+    },
+    "frozenRelease": null,
+    "viewerAttach": null
+  },
+  "slowHealth": [],
+  "harnessStalls": {
+    "longestMs": 97.8,
+    "overOneSecond": []
+  },
+  "overBound": [],
+  "tolerated": [],
+  "lost": [
+    {
+      "client": "all",
+      "expected": 4061,
+      "received": 4061,
+      "missing": 0,
+      "resyncs": 0
+    },
+    {
+      "client": "project",
+      "expected": 4061,
+      "received": 4061,
+      "missing": 0,
+      "resyncs": 0
+    }
+  ],
+  "gitDuringIdle": [
+    {
+      "at": 1814,
+      "running": 0,
+      "started": {
+        "background": 5211,
+        "interactive": 170,
+        "mutation": 0
+      }
+    },
+    {
+      "at": 1819,
+      "running": 0,
+      "started": {
+        "background": 5211,
+        "interactive": 170,
+        "mutation": 0
+      }
+    },
+    {
+      "at": 1824,
+      "running": 0,
+      "started": {
+        "background": 5211,
+        "interactive": 170,
+        "mutation": 0
+      }
+    },
+    {
+      "at": 1829,
+      "running": 0,
+      "started": {
+        "background": 5211,
+        "interactive": 170,
+        "mutation": 0
+      }
+    },
+    {
+      "at": 1834,
+      "running": 0,
+      "started": {
+        "background": 5211,
+        "interactive": 170,
+        "mutation": 0
+      }
+    },
+    {
+      "at": 1839,
+      "running": 0,
+      "started": {
+        "background": 5211,
+        "interactive": 170,
+        "mutation": 0
+      }
+    },
+    {
+      "at": 1844,
+      "running": 0,
+      "started": {
+        "background": 5211,
+        "interactive": 170,
+        "mutation": 0
+      }
+    },
+    {
+      "at": 1849,
+      "running": 0,
+      "started": {
+        "background": 5211,
+        "interactive": 170,
+        "mutation": 0
+      }
+    },
+    {
+      "at": 1854,
+      "running": 0,
+      "started": {
+        "background": 5211,
+        "interactive": 170,
+        "mutation": 0
+      }
+    },
+    {
+      "at": 1859,
+      "running": 0,
+      "started": {
+        "background": 5211,
+        "interactive": 170,
+        "mutation": 0
+      }
+    },
+    {
+      "at": 1864,
+      "running": 0,
+      "started": {
+        "background": 5211,
+        "interactive": 170,
+        "mutation": 0
+      }
+    },
+    {
+      "at": 1869,
+      "running": 0,
+      "started": {
+        "background": 5211,
+        "interactive": 170,
+        "mutation": 0
+      }
+    },
+    {
+      "at": 1874,
+      "running": 0,
+      "started": {
+        "background": 5211,
+        "interactive": 170,
+        "mutation": 0
+      }
+    }
+  ],
+  "tokensDeletedAfterTheRun": [],
+  "tokensNeverCreated": [],
+  "tokensBack": [],
+  "tokensNotDeleted": [],
+  "tokensLeft": 31,
+  "fixedTokens": 31,
+  "tokensLeftOver": [],
+  "heldAfterIdle": {
+    "subscriptions": 0,
+    "requestsRunning": 0,
+    "rateBuckets": 1,
+    "gitProcesses": 0,
+    "adapterCredentials": 1
+  },
+  "memory": {
+    "baselineRssMiB": 20.9,
+    "idleRssMiB": 69.5,
+    "peakRssMiB": 69.5,
+    "baselineHandles": 80,
+    "idleHandles": 81,
+    "lives": [
+      {
+        "fromSeconds": 5,
+        "toSeconds": 596,
+        "startMiB": 20.9,
+        "firstHalfPeakMiB": 62.6,
+        "secondHalfPeakMiB": 64.9
+      },
+      {
+        "fromSeconds": 606,
+        "toSeconds": 1196,
+        "startMiB": 33.9,
+        "firstHalfPeakMiB": 63.4,
+        "secondHalfPeakMiB": 65.4
+      },
+      {
+        "fromSeconds": 1206,
+        "toSeconds": 1807,
+        "startMiB": 34.8,
+        "firstHalfPeakMiB": 64.4,
+        "secondHalfPeakMiB": 66.9
+      }
+    ]
+  },
+  "harnessMemory": {
+    "heapUsedMiB": {
+      "first": 11.2,
+      "peak": 117.9,
+      "last": 26.7
+    },
+    "rssMiB": {
+      "first": 85.4,
+      "peak": 336.8,
+      "last": 275.9
+    },
+    "systemFreeMiB": {
+      "least": 14487.6
+    }
+  },
+  "checks": {
+    "noErrors": true,
+    "noLostEvents": true,
+    "noLostEchoes": true,
+    "nothingRelaunched": true,
+    "resourcesReleased": true,
+    "tokensBounded": true,
+    "memoryBounded": true,
+    "handlesBounded": true,
+    "noLeftovers": true
+  },
+  "daemonWarnings": {
+    "count": 1,
+    "last": [
+      "2026-12-19T11:57:11.539000Z  WARN sessions from a previous run were marked as interrupted count=11"
+    ]
+  },
+  "leftovers": {
+    "daemon": false,
+    "processes": 0,
+    "otherPrograms": []
+  },
+  "passed": true,
+  "run": "https://github.com/OmegaMc1331/agent-bridge/actions/runs/50482328181"
+}

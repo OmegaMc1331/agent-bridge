@@ -1,0 +1,64 @@
+{
+  "machine": {
+    "os": "Darwin 25.6.0",
+    "platform": "darwin",
+    "arch": "arm64",
+    "cpu": "Apple M1 (Virtual)",
+    "cores": 3,
+    "memoryGiB": 7,
+    "node": "v24.24.0",
+    "commit": "d38b3e4"
+  },
+  "version": "1.0.0-rc.4",
+  "parameters": {
+    "scenarios": [
+      "S-08"
+    ],
+    "loads": [
+      100000
+    ],
+    "kinds": [
+      "ascii"
+    ],
+    "profile": "release",
+    "cycles": 0
+  },
+  "results": [
+    {
+      "id": "S-08",
+      "name": "20 resizes during 100000 lines",
+      "ok": true,
+      "problems": [],
+      "metrics": {
+        "kind": "ascii",
+        "lines": 100000,
+        "resizeMessages": 5,
+        "ms": 231.7,
+        "bytes": 6000038,
+        "linesPerSecond": 431593,
+        "mibPerSecond": 24.7,
+        "resyncs": 0,
+        "snapshots": 1,
+        "retained": 5026,
+        "firstRetained": 94975,
+        "truncated": true,
+        "rssBeforeMiB": 18.5,
+        "rssPeakMiB": 36,
+        "rssAfterMiB": 36
+      }
+    }
+  ],
+  "resources": {
+    "handlesCold": 24,
+    "handlesBefore": 24,
+    "handlesAfter": 24,
+    "rssBeforeMiB": 18.5,
+    "rssAfterMiB": 36,
+    "rssLifetimePeakMiB": null,
+    "leftoverAgents": 0,
+    "handlesSettled": null,
+    "ok": true,
+    "problems": []
+  },
+  "run": "https://github.com/OmegaMc1331/agent-bridge/actions/runs/50482328181"
+}

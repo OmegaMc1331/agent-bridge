@@ -1,0 +1,158 @@
+{
+  "machine": {
+    "os": "Darwin 24.6.0",
+    "platform": "darwin",
+    "arch": "x64",
+    "cpu": "Intel(R) Core(TM) i7-8700B CPU @ 3.20GHz",
+    "cores": 4,
+    "memoryGiB": 14,
+    "node": "v24.24.0",
+    "commit": "d38b3e4"
+  },
+  "version": "1.0.0-rc.4",
+  "parameters": {
+    "scenarios": [
+      "S-01",
+      "S-05",
+      "S-10"
+    ],
+    "loads": [
+      1000000
+    ],
+    "kinds": [
+      "ascii",
+      "unicode",
+      "ansi"
+    ],
+    "profile": "release",
+    "cycles": 0
+  },
+  "results": [
+    {
+      "id": "S-01",
+      "name": "single burst, ascii, 1000000 lines",
+      "ok": true,
+      "problems": [],
+      "metrics": {
+        "kind": "ascii",
+        "lines": 1000000,
+        "ms": 5107.7,
+        "bytes": 60000039,
+        "linesPerSecond": 195783,
+        "mibPerSecond": 11.2,
+        "resyncs": 1,
+        "snapshots": 3,
+        "retained": 5028,
+        "firstRetained": 994973,
+        "truncated": true,
+        "rssBeforeMiB": 15.8,
+        "rssPeakMiB": 24.7,
+        "rssAfterMiB": 24.3
+      }
+    },
+    {
+      "id": "S-01",
+      "name": "single burst, unicode, 1000000 lines",
+      "ok": true,
+      "problems": [],
+      "metrics": {
+        "kind": "unicode",
+        "lines": 1000000,
+        "ms": 3752.4,
+        "bytes": 49001503,
+        "linesPerSecond": 266496,
+        "mibPerSecond": 12.5,
+        "resyncs": 0,
+        "snapshots": 1,
+        "retained": 5028,
+        "firstRetained": 994973,
+        "truncated": true,
+        "rssBeforeMiB": 24.3,
+        "rssPeakMiB": 25.8,
+        "rssAfterMiB": 24.9
+      }
+    },
+    {
+      "id": "S-01",
+      "name": "single burst, ansi, 1000000 lines",
+      "ok": true,
+      "problems": [],
+      "metrics": {
+        "kind": "ansi",
+        "lines": 1000000,
+        "ms": 5851.1,
+        "bytes": 62571322,
+        "linesPerSecond": 170908,
+        "mibPerSecond": 10.2,
+        "resyncs": 0,
+        "snapshots": 2,
+        "retained": 5028,
+        "firstRetained": 994973,
+        "truncated": true,
+        "rssBeforeMiB": 24.9,
+        "rssPeakMiB": 28.2,
+        "rssAfterMiB": 26.1
+      }
+    },
+    {
+      "id": "S-05",
+      "name": "a client that stops reading during 1000000 lines",
+      "ok": true,
+      "problems": [],
+      "metrics": {
+        "kind": "ascii",
+        "lines": 1000000,
+        "readerMs": 4908.3,
+        "stalledSnapshots": 2,
+        "ms": 4943.4,
+        "bytes": 60000039,
+        "linesPerSecond": 202290,
+        "mibPerSecond": 11.6,
+        "resyncs": 1,
+        "snapshots": 3,
+        "retained": 5028,
+        "firstRetained": 994973,
+        "truncated": true,
+        "rssBeforeMiB": 26.1,
+        "rssPeakMiB": 27.3,
+        "rssAfterMiB": 26.1
+      }
+    },
+    {
+      "id": "S-10",
+      "name": "memory while 1000000 lines go through one session",
+      "ok": true,
+      "problems": [],
+      "metrics": {
+        "kind": "ascii",
+        "lines": 1000000,
+        "ms": 4659,
+        "bytes": 60000039,
+        "linesPerSecond": 214638,
+        "mibPerSecond": 12.3,
+        "resyncs": 0,
+        "snapshots": 1,
+        "retained": 5028,
+        "firstRetained": 994973,
+        "truncated": true,
+        "rssBeforeMiB": 26.1,
+        "rssPeakMiB": 27,
+        "rssAfterMiB": 27,
+        "rssGrowthMiB": 0.9
+      }
+    }
+  ],
+  "resources": {
+    "handlesCold": 23,
+    "handlesBefore": 23,
+    "handlesAfter": 23,
+    "rssBeforeMiB": 15.8,
+    "rssAfterMiB": 25.8,
+    "rssLifetimePeakMiB": null,
+    "leftoverAgents": 0,
+    "handlesSettled": null,
+    "ok": true,
+    "problems": []
+  },
+  "run": "https://github.com/OmegaMc1331/agent-bridge/actions/runs/50482328181"
+}

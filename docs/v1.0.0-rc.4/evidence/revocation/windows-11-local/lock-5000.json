@@ -1,0 +1,152 @@
+{
+  "machine": {
+    "os": "Windows_NT 10.0.26300",
+    "platform": "win32",
+    "arch": "x64",
+    "cpu": "12th Gen Intel(R) Core(TM) i5-12500H",
+    "cores": 16,
+    "memoryGiB": 15.6,
+    "node": "v24.22.1",
+    "commit": "1295713"
+  },
+  "binary": {
+    "sha256": "475490b8d83c4b5477a6a30ad15813e587c4795059fc2daafbcde1e48cc8fdae",
+    "version": "agent-bridge 1.0.0-rc.4"
+  },
+  "scenario": "database-lock",
+  "options": {
+    "runs": 3,
+    "streams": 1,
+    "lockMs": 5000
+  },
+  "runs": [
+    {
+      "run": 0,
+      "answer": 200,
+      "acceptedMs": -1.6,
+      "refusedMs": 2.6,
+      "refusedCode": "token_revoked",
+      "probes": 5,
+      "recordedMs": 5035,
+      "answeredMs": 8.3,
+      "toldMs": 2.1,
+      "told": "token_revoked",
+      "endedMs": 2.1,
+      "afterwards": "token_revoked",
+      "eventsAfterRefusal": 243,
+      "reachedAfterRefusal": 0,
+      "receivedAfterAsked": 0,
+      "lockReleasedMs": 5005.1
+    },
+    {
+      "run": 1,
+      "answer": 200,
+      "acceptedMs": -1.3,
+      "refusedMs": 5.4,
+      "refusedCode": "token_revoked",
+      "probes": 5,
+      "recordedMs": 5223,
+      "answeredMs": 7.5,
+      "toldMs": 4.5,
+      "told": "token_revoked",
+      "endedMs": 4.6,
+      "afterwards": "token_revoked",
+      "eventsAfterRefusal": 252,
+      "reachedAfterRefusal": 0,
+      "receivedAfterAsked": 0,
+      "lockReleasedMs": 5005.3
+    },
+    {
+      "run": 2,
+      "answer": 200,
+      "acceptedMs": -1.6,
+      "refusedMs": 0.8,
+      "refusedCode": "token_revoked",
+      "probes": 4,
+      "recordedMs": 5015.3,
+      "answeredMs": 5.1,
+      "toldMs": 0.6,
+      "told": "token_revoked",
+      "endedMs": 0.6,
+      "afterwards": "token_revoked",
+      "eventsAfterRefusal": 243,
+      "reachedAfterRefusal": 0,
+      "receivedAfterAsked": 0,
+      "lockReleasedMs": 5000.4
+    }
+  ],
+  "errors": [],
+  "daemonWarnings": {
+    "count": 4,
+    "last": [
+      "2026-12-19T11:54:43.189963Z  WARN slow statement: execution time exceeded alert threshold summary=\"UPDATE integration_tokens SET revoked_at …\" db.statement=… rows_affected=1 rows_returned=0 elapsed=5.0117295s elapsed_secs=5.0117295 slow_threshold=1s",
+      "2026-12-19T11:54:48.454561Z  WARN slow statement: execution time exceeded alert threshold summary=\"UPDATE integration_tokens SET revoked_at …\" db.statement=… rows_affected=1 rows_returned=0 elapsed=5.2154518s elapsed_secs=5.2154518 slow_threshold=1s",
+      "2026-12-19T11:54:53.466950Z  WARN slow statement: execution time exceeded alert threshold summary=\"UPDATE integration_tokens SET revoked_at …\" db.statement=… rows_affected=1 rows_returned=0 elapsed=4.9956662s elapsed_secs=4.9956662 slow_threshold=1s",
+      "2026-12-19T11:54:53.497178Z  WARN slow statement: execution time exceeded alert threshold summary=\"INSERT INTO terminal_states (session_id, …\" db.statement=… rows_affected=1 rows_returned=0 elapsed=2.2798783s elapsed_secs=2.2798783 slow_threshold=1s"
+    ]
+  },
+  "stages": {
+    "acceptedMs": {
+      "count": 3,
+      "p50": -1.6,
+      "p95": -1.3,
+      "p99": -1.3,
+      "max": -1.3
+    },
+    "refusedMs": {
+      "count": 3,
+      "p50": 2.6,
+      "p95": 5.4,
+      "p99": 5.4,
+      "max": 5.4
+    },
+    "recordedMs": {
+      "count": 3,
+      "p50": 5035,
+      "p95": 5223,
+      "p99": 5223,
+      "max": 5223
+    },
+    "answeredMs": {
+      "count": 3,
+      "p50": 7.5,
+      "p95": 8.3,
+      "p99": 8.3,
+      "max": 8.3
+    },
+    "toldMs": {
+      "count": 3,
+      "p50": 2.1,
+      "p95": 4.5,
+      "p99": 4.5,
+      "max": 4.5
+    },
+    "endedMs": {
+      "count": 3,
+      "p50": 2.1,
+      "p95": 4.6,
+      "p99": 4.6,
+      "max": 4.6
+    }
+  },
+  "told": {
+    "token_revoked": 3
+  },
+  "overBound": 0,
+  "eventsAfterRefusal": 738,
+  "reachedAfterRefusal": 0,
+  "emitter": {
+    "202": 744
+  },
+  "checks": {
+    "completed": true,
+    "nothingAfterRefusal": true,
+    "refusedOnceAnswered": true,
+    "everyStreamTold": true,
+    "noErrors": true,
+    "withinBound": true
+  },
+  "passed": true,
+  "where": "Windows 11, the maintainer's computer, debug build",
+  "run": "local"
+}

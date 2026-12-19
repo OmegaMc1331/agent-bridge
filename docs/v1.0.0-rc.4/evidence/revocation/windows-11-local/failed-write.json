@@ -1,0 +1,148 @@
+{
+  "machine": {
+    "os": "Windows_NT 10.0.26300",
+    "platform": "win32",
+    "arch": "x64",
+    "cpu": "12th Gen Intel(R) Core(TM) i5-12500H",
+    "cores": 16,
+    "memoryGiB": 15.6,
+    "node": "v24.22.1",
+    "commit": "8218afc"
+  },
+  "binary": {
+    "sha256": "475490b8d83c4b5477a6a30ad15813e587c4795059fc2daafbcde1e48cc8fdae",
+    "version": "agent-bridge 1.0.0-rc.4"
+  },
+  "scenario": "failed-write",
+  "options": {
+    "runs": 4,
+    "streams": 1,
+    "lockMs": 7000
+  },
+  "runs": [
+    {
+      "run": 0,
+      "answer": 200,
+      "answerCode": null,
+      "answeredMs": 7.5,
+      "told": "token_revoked",
+      "toldMs": 1.4,
+      "whileRunning": "token_revoked",
+      "recordedWhileRunning": false,
+      "pendingWhileRunning": 1,
+      "afterRestart": "token_revoked",
+      "recordedAfterRestart": true,
+      "again": 200,
+      "afterAgain": "token_revoked",
+      "recordedAfterAgain": true
+    },
+    {
+      "run": 1,
+      "answer": 200,
+      "answerCode": null,
+      "answeredMs": 5.3,
+      "told": "token_revoked",
+      "toldMs": 0.7,
+      "whileRunning": "token_revoked",
+      "recordedWhileRunning": false,
+      "pendingWhileRunning": 1,
+      "afterRestart": "token_revoked",
+      "recordedAfterRestart": true,
+      "again": 200,
+      "afterAgain": "token_revoked",
+      "recordedAfterAgain": true
+    },
+    {
+      "run": 2,
+      "answer": 200,
+      "answerCode": null,
+      "answeredMs": 7.6,
+      "told": "token_revoked",
+      "toldMs": 1.1,
+      "whileRunning": "token_revoked",
+      "recordedWhileRunning": false,
+      "pendingWhileRunning": 1,
+      "afterRestart": "token_revoked",
+      "recordedAfterRestart": true,
+      "again": 200,
+      "afterAgain": "token_revoked",
+      "recordedAfterAgain": true
+    },
+    {
+      "run": 3,
+      "answer": 200,
+      "answerCode": null,
+      "answeredMs": 5.4,
+      "told": "token_revoked",
+      "toldMs": 0.9,
+      "whileRunning": "token_revoked",
+      "recordedWhileRunning": false,
+      "pendingWhileRunning": 1,
+      "afterRestart": "token_revoked",
+      "recordedAfterRestart": true,
+      "again": 200,
+      "afterAgain": "token_revoked",
+      "recordedAfterAgain": true
+    }
+  ],
+  "errors": [],
+  "daemonWarnings": {
+    "count": 14,
+    "last": [
+      "2026-12-19T12:01:00.312434Z  WARN slow statement: execution time exceeded alert threshold summary=\"UPDATE integration_tokens SET revoked_at …\" db.statement=… rows_affected=0 rows_returned=0 elapsed=5.4954922s elapsed_secs=5.4954922 slow_threshold=1s",
+      "2026-12-19T12:01:00.312552Z  WARN the database is busy; the write will be tried again write=\"record a revocation\" error=database error: error returned from database: (code: 5) database is locked",
+      "2026-12-19T12:01:01.833164Z  WARN slow statement: execution time exceeded alert threshold summary=\"UPDATE integration_tokens SET revoked_at …\" db.statement=… rows_affected=1 rows_returned=0 elapsed=1.4119747s elapsed_secs=1.4119747 slow_threshold=1s",
+      "2026-12-19T12:01:07.690005Z  WARN slow statement: execution time exceeded alert threshold summary=\"UPDATE integration_tokens SET revoked_at …\" db.statement=… rows_affected=0 rows_returned=0 elapsed=5.5086791s elapsed_secs=5.5086791 slow_threshold=1s",
+      "2026-12-19T12:01:07.690089Z  WARN the database is busy; the write will be tried again write=\"record a revocation\" error=database error: error returned from database: (code: 5) database is locked",
+      "2026-12-19T12:01:09.204076Z  WARN a pending revocation could not be written to the database yet token=e9eb234debb31dae error=database error: attempted to acquire a connection on a closed pool",
+      "2026-12-19T12:01:09.214333Z  WARN slow statement: execution time exceeded alert threshold summary=\"UPDATE integration_tokens SET revoked_at …\" db.statement=… rows_affected=1 rows_returned=0 elapsed=1.4154693s elapsed_secs=1.4154693 slow_threshold=1s",
+      "2026-12-19T12:01:15.048183Z  WARN slow statement: execution time exceeded alert threshold summary=\"UPDATE integration_tokens SET revoked_at …\" db.statement=… rows_affected=0 rows_returned=0 elapsed=5.4952411s elapsed_secs=5.4952411 slow_threshold=1s",
+      "2026-12-19T12:01:15.048391Z  WARN the database is busy; the write will be tried again write=\"record a revocation\" error=database error: error returned from database: (code: 5) database is locked",
+      "2026-12-19T12:01:16.571421Z  WARN slow statement: execution time exceeded alert threshold summary=\"UPDATE integration_tokens SET revoked_at …\" db.statement=… rows_affected=1 rows_returned=0 elapsed=1.4141025s elapsed_secs=1.4141025 slow_threshold=1s",
+      "2026-12-19T12:01:22.425360Z  WARN slow statement: execution time exceeded alert threshold summary=\"UPDATE integration_tokens SET revoked_at …\" db.statement=… rows_affected=0 rows_returned=0 elapsed=5.5053138s elapsed_secs=5.5053138 slow_threshold=1s",
+      "2026-12-19T12:01:22.425459Z  WARN the database is busy; the write will be tried again write=\"record a revocation\" error=database error: error returned from database: (code: 5) database is locked",
+      "2026-12-19T12:01:23.935692Z  WARN a pending revocation could not be written to the database yet token=e85081a44101777b error=database error: attempted to acquire a connection on a closed pool",
+      "2026-12-19T12:01:23.947694Z  WARN slow statement: execution time exceeded alert threshold summary=\"UPDATE integration_tokens SET revoked_at …\" db.statement=… rows_affected=1 rows_returned=0 elapsed=1.4141642s elapsed_secs=1.4141642 slow_threshold=1s"
+    ]
+  },
+  "stages": {
+    "acceptedMs": null,
+    "refusedMs": null,
+    "recordedMs": null,
+    "answeredMs": {
+      "count": 4,
+      "p50": 5.4,
+      "p95": 7.6,
+      "p99": 7.6,
+      "max": 7.6
+    },
+    "toldMs": {
+      "count": 4,
+      "p50": 0.9,
+      "p95": 1.4,
+      "p99": 1.4,
+      "max": 1.4
+    },
+    "endedMs": null
+  },
+  "told": {
+    "token_revoked": 4
+  },
+  "overBound": 0,
+  "eventsAfterRefusal": 0,
+  "reachedAfterRefusal": 0,
+  "checks": {
+    "completed": true,
+    "nothingAfterRefusal": true,
+    "refusedOnceAnswered": true,
+    "everyStreamTold": true,
+    "noErrors": true,
+    "withinBound": true,
+    "refusedOnceMadeAgain": true,
+    "sameAfterRestart": true,
+    "recordedAfterRestart": true
+  },
+  "passed": true,
+  "where": "Windows 11, the maintainer's computer, debug build",
+  "run": "local"
+}

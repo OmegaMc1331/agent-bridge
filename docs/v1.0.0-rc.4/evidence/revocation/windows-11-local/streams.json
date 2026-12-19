@@ -1,0 +1,187 @@
+{
+  "machine": {
+    "os": "Windows_NT 10.0.26300",
+    "platform": "win32",
+    "arch": "x64",
+    "cpu": "12th Gen Intel(R) Core(TM) i5-12500H",
+    "cores": 16,
+    "memoryGiB": 15.6,
+    "node": "v24.22.1",
+    "commit": "7bc082a"
+  },
+  "binary": {
+    "sha256": "da4e02452269e1e243a900e59a5d1dba618b1ce9491d8b05ef6149a72bdbe172",
+    "version": "agent-bridge 1.0.0-rc.4"
+  },
+  "scenario": "events",
+  "options": {
+    "runs": 5,
+    "streams": 10
+  },
+  "runs": [
+    {
+      "run": 0,
+      "answer": 200,
+      "acceptedMs": -0.3,
+      "refusedMs": 3.3,
+      "refusedCode": "token_revoked",
+      "probes": 5,
+      "recordedMs": 7.2,
+      "answeredMs": 7.9,
+      "toldMs": 2.2,
+      "told": "token_revoked",
+      "endedMs": 2.2,
+      "afterwards": "token_revoked",
+      "eventsAfterRefusal": 15,
+      "reachedAfterRefusal": 0,
+      "receivedAfterAsked": 0,
+      "streamsTold": 10,
+      "lastToldMs": 2.8
+    },
+    {
+      "run": 1,
+      "answer": 200,
+      "acceptedMs": -0.2,
+      "refusedMs": 1.8,
+      "refusedCode": "token_revoked",
+      "probes": 5,
+      "recordedMs": 5.5,
+      "answeredMs": 6.3,
+      "toldMs": 1.2,
+      "told": "token_revoked",
+      "endedMs": 1.2,
+      "afterwards": "token_revoked",
+      "eventsAfterRefusal": 15,
+      "reachedAfterRefusal": 0,
+      "receivedAfterAsked": 0,
+      "streamsTold": 10,
+      "lastToldMs": 1.5
+    },
+    {
+      "run": 2,
+      "answer": 200,
+      "acceptedMs": -0.2,
+      "refusedMs": 1.6,
+      "refusedCode": "token_revoked",
+      "probes": 5,
+      "recordedMs": 6.1,
+      "answeredMs": 6.4,
+      "toldMs": 1.3,
+      "told": "token_revoked",
+      "endedMs": 1.3,
+      "afterwards": "token_revoked",
+      "eventsAfterRefusal": 15,
+      "reachedAfterRefusal": 0,
+      "receivedAfterAsked": 0,
+      "streamsTold": 10,
+      "lastToldMs": 1.3
+    },
+    {
+      "run": 3,
+      "answer": 200,
+      "acceptedMs": -0.3,
+      "refusedMs": 1.8,
+      "refusedCode": "token_revoked",
+      "probes": 5,
+      "recordedMs": 6,
+      "answeredMs": 6.5,
+      "toldMs": 1.3,
+      "told": "token_revoked",
+      "endedMs": 1.3,
+      "afterwards": "token_revoked",
+      "eventsAfterRefusal": 15,
+      "reachedAfterRefusal": 0,
+      "receivedAfterAsked": 0,
+      "streamsTold": 10,
+      "lastToldMs": 1.6
+    },
+    {
+      "run": 4,
+      "answer": 200,
+      "acceptedMs": -0.2,
+      "refusedMs": 3.6,
+      "refusedCode": "token_revoked",
+      "probes": 5,
+      "recordedMs": 6.5,
+      "answeredMs": 7.5,
+      "toldMs": 2.7,
+      "told": "token_revoked",
+      "endedMs": 2.7,
+      "afterwards": "token_revoked",
+      "eventsAfterRefusal": 15,
+      "reachedAfterRefusal": 0,
+      "receivedAfterAsked": 0,
+      "streamsTold": 10,
+      "lastToldMs": 2.8
+    }
+  ],
+  "errors": [],
+  "daemonWarnings": {
+    "count": 0,
+    "last": []
+  },
+  "stages": {
+    "acceptedMs": {
+      "count": 5,
+      "p50": -0.2,
+      "p95": -0.2,
+      "p99": -0.2,
+      "max": -0.2
+    },
+    "refusedMs": {
+      "count": 5,
+      "p50": 1.8,
+      "p95": 3.6,
+      "p99": 3.6,
+      "max": 3.6
+    },
+    "recordedMs": {
+      "count": 5,
+      "p50": 6.1,
+      "p95": 7.2,
+      "p99": 7.2,
+      "max": 7.2
+    },
+    "answeredMs": {
+      "count": 5,
+      "p50": 6.5,
+      "p95": 7.9,
+      "p99": 7.9,
+      "max": 7.9
+    },
+    "toldMs": {
+      "count": 5,
+      "p50": 1.3,
+      "p95": 2.7,
+      "p99": 2.7,
+      "max": 2.7
+    },
+    "endedMs": {
+      "count": 5,
+      "p50": 1.3,
+      "p95": 2.7,
+      "p99": 2.7,
+      "max": 2.7
+    }
+  },
+  "told": {
+    "token_revoked": 5
+  },
+  "overBound": 0,
+  "eventsAfterRefusal": 75,
+  "reachedAfterRefusal": 0,
+  "emitter": {
+    "202": 81
+  },
+  "checks": {
+    "completed": true,
+    "nothingAfterRefusal": true,
+    "refusedOnceAnswered": true,
+    "everyStreamTold": true,
+    "noErrors": true,
+    "withinBound": true
+  },
+  "passed": true,
+  "where": "Windows 11, the maintainer's computer, debug build",
+  "run": "local"
+}

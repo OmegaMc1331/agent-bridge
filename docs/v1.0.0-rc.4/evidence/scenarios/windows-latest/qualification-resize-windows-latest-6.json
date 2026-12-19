@@ -1,0 +1,69 @@
+{
+  "machine": {
+    "os": "Windows_NT 10.0.26100",
+    "platform": "win32",
+    "arch": "x64",
+    "cpu": "INTEL(R) XEON(R) PLATINUM 8573C",
+    "cores": 4,
+    "memoryGiB": 16,
+    "node": "v24.24.0",
+    "commit": "d38b3e4"
+  },
+  "version": "1.0.0-rc.4",
+  "parameters": {
+    "scenarios": [
+      "S-08"
+    ],
+    "loads": [
+      100000
+    ],
+    "kinds": [
+      "ascii"
+    ],
+    "profile": "release",
+    "cycles": 0
+  },
+  "results": [
+    {
+      "id": "S-08",
+      "name": "20 resizes during 100000 lines",
+      "ok": true,
+      "problems": [],
+      "metrics": {
+        "kind": "ascii",
+        "lines": 100000,
+        "resizeMessages": 14,
+        "ms": 673,
+        "bytes": 5922962,
+        "linesPerSecond": 148588,
+        "mibPerSecond": 8.4,
+        "resyncs": 0,
+        "snapshots": 2,
+        "retained": 5028,
+        "firstRetained": 94961,
+        "truncated": true,
+        "cursorHomes": 15,
+        "missingLines": 12,
+        "missingButStreamed": 12,
+        "alsoMissingInMirror": 12,
+        "overwrittenByStream": 12,
+        "rssBeforeMiB": 22.1,
+        "rssPeakMiB": 27.9,
+        "rssAfterMiB": 23.6
+      }
+    }
+  ],
+  "resources": {
+    "handlesCold": 161,
+    "handlesBefore": 196,
+    "handlesAfter": 197,
+    "rssBeforeMiB": 22.1,
+    "rssAfterMiB": 23.1,
+    "rssLifetimePeakMiB": 29.5,
+    "leftoverAgents": 0,
+    "handlesSettled": null,
+    "ok": true,
+    "problems": []
+  },
+  "run": "https://github.com/OmegaMc1331/agent-bridge/actions/runs/50482328181"
+}

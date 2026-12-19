@@ -1,0 +1,114 @@
+{
+  "machine": {
+    "os": "Windows_NT 10.0.26300",
+    "platform": "win32",
+    "arch": "x64",
+    "cpu": "12th Gen Intel(R) Core(TM) i5-12500H",
+    "cores": 16,
+    "memoryGiB": 15.6,
+    "node": "v24.22.1",
+    "commit": "7bc082a"
+  },
+  "binary": {
+    "sha256": "da4e02452269e1e243a900e59a5d1dba618b1ce9491d8b05ef6149a72bdbe172",
+    "version": "agent-bridge 1.0.0-rc.4"
+  },
+  "scenario": "killed",
+  "options": {
+    "runs": 6,
+    "streams": 1,
+    "lockMs": 7000
+  },
+  "runs": [
+    {
+      "run": 0,
+      "locked": false,
+      "offsetMs": 16.3,
+      "answer": 200,
+      "answeredMs": 8.8,
+      "afterRestart": "token_revoked",
+      "recorded": true
+    },
+    {
+      "run": 1,
+      "locked": true,
+      "offsetMs": 19.3,
+      "answer": 200,
+      "answeredMs": 6.9,
+      "afterRestart": "token_revoked",
+      "recorded": true
+    },
+    {
+      "run": 2,
+      "locked": false,
+      "offsetMs": 19.3,
+      "answer": 200,
+      "answeredMs": 6.4,
+      "afterRestart": "token_revoked",
+      "recorded": true
+    },
+    {
+      "run": 3,
+      "locked": true,
+      "offsetMs": -0.6,
+      "answer": "ECONNRESET",
+      "answeredMs": 0.4,
+      "afterRestart": 200,
+      "recorded": false
+    },
+    {
+      "run": 4,
+      "locked": false,
+      "offsetMs": 9.2,
+      "answer": 200,
+      "answeredMs": 6.4,
+      "afterRestart": "token_revoked",
+      "recorded": true
+    },
+    {
+      "run": 5,
+      "locked": true,
+      "offsetMs": 3.6,
+      "answer": 200,
+      "answeredMs": 6.3,
+      "afterRestart": "token_revoked",
+      "recorded": true
+    }
+  ],
+  "errors": [],
+  "daemonWarnings": {
+    "count": 0,
+    "last": []
+  },
+  "stages": {
+    "acceptedMs": null,
+    "refusedMs": null,
+    "recordedMs": null,
+    "answeredMs": {
+      "count": 6,
+      "p50": 6.4,
+      "p95": 8.8,
+      "p99": 8.8,
+      "max": 8.8
+    },
+    "toldMs": null,
+    "endedMs": null
+  },
+  "told": {
+    "nothing": 6
+  },
+  "overBound": null,
+  "eventsAfterRefusal": 0,
+  "reachedAfterRefusal": 0,
+  "checks": {
+    "completed": true,
+    "nothingAfterRefusal": true,
+    "refusedOnceAnswered": true,
+    "everyStreamTold": true,
+    "noErrors": true,
+    "databaseAgrees": true
+  },
+  "passed": true,
+  "where": "Windows 11, the maintainer's computer, debug build",
+  "run": "local"
+}

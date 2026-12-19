@@ -1,0 +1,1203 @@
+{
+  "machine": {
+    "os": "Darwin 25.6.0",
+    "platform": "darwin",
+    "arch": "arm64",
+    "cpu": "Apple M1 (Virtual)",
+    "cores": 3,
+    "memoryGiB": 7,
+    "node": "v24.24.0",
+    "commit": "d38b3e4"
+  },
+  "binary": "/Users/runner/work/agent-bridge/agent-bridge/target/release/agent-bridge",
+  "locks": [
+    1000,
+    5000,
+    15000,
+    30000,
+    60000
+  ],
+  "cycles": [
+    {
+      "index": 0,
+      "lockMs": 1000,
+      "refuse": false,
+      "tokenName": "created 0-1000",
+      "sessionName": "created 0-1000",
+      "newName": "renamed 0-1000",
+      "renamed": "2ac45d1b-bb46-45e9-a166-32a692f28358",
+      "revoked": "44f20d9674eacb83",
+      "before": {
+        "writes_retried": 0,
+        "writes_failed": 0,
+        "revocations_pending": 0,
+        "lost": 0
+      },
+      "exiting": "eaef9f6d-58b8-4943-80c7-3cf55c9c95f0",
+      "answers": {
+        "revoke": {
+          "status": 200,
+          "body": {
+            "id": "44f20d9674eacb83",
+            "name": "revoked 0-1000",
+            "scopes": [
+              "projects:read"
+            ],
+            "resources": {
+              "kind": "all"
+            },
+            "created_at": 1797681297766,
+            "expires_at": null,
+            "last_used_at": null,
+            "revoked_at": 1797681297832,
+            "state": "revoked"
+          },
+          "ms": 6.9
+        },
+        "valid": {
+          "status": 200,
+          "body": {
+            "product": "Agent Bridge",
+            "product_version": "1.0.0-rc.4",
+            "api_version": "1.1",
+            "api_versions": [
+              "1.0",
+              "1.1"
+            ],
+            "adapter_protocol_version": "1.0",
+            "caller": {
+              "kind": "integration_token",
+              "token_id": "a18354e9b6df8407",
+              "name": "valid 0-1000",
+              "scopes": [
+                "projects:read"
+              ],
+              "resources": {
+                "kind": "all"
+              },
+              "expires_at": null,
+              "adapter": null,
+              "session_id": null,
+              "execution_id": null
+            }
+          },
+          "ms": 1.7
+        },
+        "refused": {
+          "status": 401,
+          "body": {
+            "error": {
+              "code": "token_revoked",
+              "message": "this token was revoked"
+            }
+          },
+          "ms": 1.3
+        },
+        "createToken": {
+          "status": 201,
+          "body": {
+            "token": {
+              "id": "d2c35c41a785b8a4",
+              "name": "created 0-1000",
+              "scopes": [
+                "projects:read"
+              ],
+              "resources": {
+                "kind": "all"
+              },
+              "created_at": 1797681297833,
+              "expires_at": null,
+              "last_used_at": null,
+              "revoked_at": null,
+              "state": "active"
+            }
+          },
+          "ms": 1125.4
+        },
+        "createSession": {
+          "status": 201,
+          "body": {
+            "id": "9f5486c5-e116-432b-a857-56c4d611699d",
+            "project_id": "1ee16b20-6126-4702-b4db-332f1b542954",
+            "agent_profile_id": "holder",
+            "name": "created 0-1000",
+            "launch_configuration": {
+              "profile_id": "holder",
+              "profile_name": "holder",
+              "command": "/Users/runner/work/agent-bridge/agent-bridge/target/release/bridge-fixture",
+              "args": [
+                "sleep",
+                "600"
+              ],
+              "env": {}
+            },
+            "cwd": "/private/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/agent-bridge-storage-yXcGqM/repo",
+            "repository_id": "0f9ce1ed-f0e6-4112-92f4-acffeb954c05",
+            "worktree_id": "6a188c9d-f7d0-4191-a6fe-8647f28e1045",
+            "status": "running",
+            "error": null,
+            "started_at": 1797681298964,
+            "ended_at": null,
+            "exit_code": null,
+            "exit_signal": null,
+            "process_id": 4188,
+            "position": 2,
+            "created_at": 1797681297833,
+            "updated_at": 1797681298964,
+            "live": {
+              "clients": 0,
+              "controlled": false,
+              "cols": 80,
+              "rows": 24
+            },
+            "unread": false
+          },
+          "ms": 1138.9
+        },
+        "rename": {
+          "status": 200,
+          "body": {
+            "id": "2ac45d1b-bb46-45e9-a166-32a692f28358",
+            "project_id": "1ee16b20-6126-4702-b4db-332f1b542954",
+            "agent_profile_id": "holder",
+            "name": "renamed 0-1000",
+            "launch_configuration": {
+              "profile_id": "holder",
+              "profile_name": "holder",
+              "command": "/Users/runner/work/agent-bridge/agent-bridge/target/release/bridge-fixture",
+              "args": [
+                "sleep",
+                "600"
+              ],
+              "env": {}
+            },
+            "cwd": "/private/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/agent-bridge-storage-yXcGqM/repo",
+            "repository_id": "0f9ce1ed-f0e6-4112-92f4-acffeb954c05",
+            "worktree_id": "6a188c9d-f7d0-4191-a6fe-8647f28e1045",
+            "status": "running",
+            "error": null,
+            "started_at": 1797681297804,
+            "ended_at": null,
+            "exit_code": null,
+            "exit_signal": null,
+            "process_id": 4169,
+            "position": 0,
+            "created_at": 1797681297769,
+            "updated_at": 1797681297833,
+            "live": {
+              "clients": 0,
+              "controlled": false,
+              "cols": 80,
+              "rows": 24
+            },
+            "unread": true
+          },
+          "ms": 1026.1
+        }
+      },
+      "releasedMs": 1000.3,
+      "caughtUpMs": 65.8,
+      "after": {
+        "writes_retried": 0,
+        "writes_failed": 0,
+        "revocations_pending": 0,
+        "lost": 0
+      },
+      "seen": {
+        "exitStatus": "exited",
+        "exitCode": 0,
+        "runStates": [
+          "exited"
+        ],
+        "exitedEvents": 1,
+        "created": 1,
+        "sessions": 1,
+        "renamed": true,
+        "revoked": true
+      },
+      "afterRestart": {
+        "exitStatus": "exited",
+        "exitCode": 0,
+        "runStates": [
+          "exited"
+        ],
+        "exitedEvents": 1,
+        "created": 1,
+        "sessions": 1,
+        "renamed": true,
+        "revoked": true
+      },
+      "refusedAfterRestart": {
+        "status": 401,
+        "body": {
+          "error": {
+            "code": "token_revoked",
+            "message": "this token was revoked"
+          }
+        },
+        "ms": 113.9
+      },
+      "checks": {
+        "accepted": true,
+        "rejected": true,
+        "explicit": true,
+        "authorization": true,
+        "revocation": true,
+        "background": true,
+        "noFailedWrites": true,
+        "sameAfterRestart": true,
+        "refusedAfterRestart": true
+      }
+    },
+    {
+      "index": 1,
+      "lockMs": 5000,
+      "refuse": false,
+      "tokenName": "created 1-5000",
+      "sessionName": "created 1-5000",
+      "newName": "renamed 1-5000",
+      "renamed": "fe213137-0cf5-4f7b-8c15-caf251aa9a09",
+      "revoked": "fe9ed630b0dcf67a",
+      "before": {
+        "writes_retried": 0,
+        "writes_failed": 0,
+        "revocations_pending": 0,
+        "lost": 0
+      },
+      "exiting": "49a504ab-d954-438a-937c-4e011301e890",
+      "answers": {
+        "revoke": {
+          "status": 200,
+          "body": {
+            "id": "fe9ed630b0dcf67a",
+            "name": "revoked 1-5000",
+            "scopes": [
+              "projects:read"
+            ],
+            "resources": {
+              "kind": "all"
+            },
+            "created_at": 1797681299306,
+            "expires_at": null,
+            "last_used_at": null,
+            "revoked_at": 1797681299326,
+            "state": "revoked"
+          },
+          "ms": 3.6
+        },
+        "valid": {
+          "status": 200,
+          "body": {
+            "product": "Agent Bridge",
+            "product_version": "1.0.0-rc.4",
+            "api_version": "1.1",
+            "api_versions": [
+              "1.0",
+              "1.1"
+            ],
+            "adapter_protocol_version": "1.0",
+            "caller": {
+              "kind": "integration_token",
+              "token_id": "4f9c6474ea749b75",
+              "name": "valid 1-5000",
+              "scopes": [
+                "projects:read"
+              ],
+              "resources": {
+                "kind": "all"
+              },
+              "expires_at": null,
+              "adapter": null,
+              "session_id": null,
+              "execution_id": null
+            }
+          },
+          "ms": 0.9
+        },
+        "refused": {
+          "status": 401,
+          "body": {
+            "error": {
+              "code": "token_revoked",
+              "message": "this token was revoked"
+            }
+          },
+          "ms": 0.9
+        },
+        "createToken": {
+          "status": 201,
+          "body": {
+            "token": {
+              "id": "5e4896d17076976d",
+              "name": "created 1-5000",
+              "scopes": [
+                "projects:read"
+              ],
+              "resources": {
+                "kind": "all"
+              },
+              "created_at": 1797681299327,
+              "expires_at": null,
+              "last_used_at": null,
+              "revoked_at": null,
+              "state": "active"
+            }
+          },
+          "ms": 5171.5
+        },
+        "createSession": {
+          "status": 201,
+          "body": {
+            "id": "101a027f-a726-4462-a46a-4b29c0ddcb09",
+            "project_id": "1ee16b20-6126-4702-b4db-332f1b542954",
+            "agent_profile_id": "holder",
+            "name": "created 1-5000",
+            "launch_configuration": {
+              "profile_id": "holder",
+              "profile_name": "holder",
+              "command": "/Users/runner/work/agent-bridge/agent-bridge/target/release/bridge-fixture",
+              "args": [
+                "sleep",
+                "600"
+              ],
+              "env": {}
+            },
+            "cwd": "/private/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/agent-bridge-storage-yXcGqM/repo",
+            "repository_id": "0f9ce1ed-f0e6-4112-92f4-acffeb954c05",
+            "worktree_id": "6a188c9d-f7d0-4191-a6fe-8647f28e1045",
+            "status": "running",
+            "error": null,
+            "started_at": 1797681304371,
+            "ended_at": null,
+            "exit_code": null,
+            "exit_signal": null,
+            "process_id": 4381,
+            "position": 5,
+            "created_at": 1797681304362,
+            "updated_at": 1797681304371,
+            "live": {
+              "clients": 0,
+              "controlled": false,
+              "cols": 80,
+              "rows": 24
+            },
+            "unread": false
+          },
+          "ms": 5048.6
+        },
+        "rename": {
+          "status": 200,
+          "body": {
+            "id": "fe213137-0cf5-4f7b-8c15-caf251aa9a09",
+            "project_id": "1ee16b20-6126-4702-b4db-332f1b542954",
+            "agent_profile_id": "holder",
+            "name": "renamed 1-5000",
+            "launch_configuration": {
+              "profile_id": "holder",
+              "profile_name": "holder",
+              "command": "/Users/runner/work/agent-bridge/agent-bridge/target/release/bridge-fixture",
+              "args": [
+                "sleep",
+                "600"
+              ],
+              "env": {}
+            },
+            "cwd": "/private/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/agent-bridge-storage-yXcGqM/repo",
+            "repository_id": "0f9ce1ed-f0e6-4112-92f4-acffeb954c05",
+            "worktree_id": "6a188c9d-f7d0-4191-a6fe-8647f28e1045",
+            "status": "running",
+            "error": null,
+            "started_at": 1797681299311,
+            "ended_at": null,
+            "exit_code": null,
+            "exit_signal": null,
+            "process_id": 4200,
+            "position": 3,
+            "created_at": 1797681299307,
+            "updated_at": 1797681304360,
+            "live": {
+              "clients": 0,
+              "controlled": false,
+              "cols": 80,
+              "rows": 24
+            },
+            "unread": true
+          },
+          "ms": 5036
+        }
+      },
+      "releasedMs": 5001.5,
+      "caughtUpMs": 2.2,
+      "after": {
+        "writes_retried": 0,
+        "writes_failed": 0,
+        "revocations_pending": 0,
+        "lost": 0
+      },
+      "seen": {
+        "exitStatus": "exited",
+        "exitCode": 0,
+        "runStates": [
+          "exited"
+        ],
+        "exitedEvents": 1,
+        "created": 1,
+        "sessions": 1,
+        "renamed": true,
+        "revoked": true
+      },
+      "afterRestart": {
+        "exitStatus": "exited",
+        "exitCode": 0,
+        "runStates": [
+          "exited"
+        ],
+        "exitedEvents": 1,
+        "created": 1,
+        "sessions": 1,
+        "renamed": true,
+        "revoked": true
+      },
+      "refusedAfterRestart": {
+        "status": 401,
+        "body": {
+          "error": {
+            "code": "token_revoked",
+            "message": "this token was revoked"
+          }
+        },
+        "ms": 104.7
+      },
+      "checks": {
+        "accepted": true,
+        "rejected": true,
+        "explicit": true,
+        "authorization": true,
+        "revocation": true,
+        "background": true,
+        "noFailedWrites": true,
+        "sameAfterRestart": true,
+        "refusedAfterRestart": true
+      }
+    },
+    {
+      "index": 2,
+      "lockMs": 15000,
+      "refuse": false,
+      "tokenName": "created 2-15000",
+      "sessionName": "created 2-15000",
+      "newName": "renamed 2-15000",
+      "renamed": "7e208eb3-646f-447f-b8df-d1c33d8b3326",
+      "revoked": "960b555ff2a626ba",
+      "before": {
+        "writes_retried": 0,
+        "writes_failed": 0,
+        "revocations_pending": 0,
+        "lost": 0
+      },
+      "exiting": "57404d05-53cf-4bbc-a505-1bc36edbd6f4",
+      "answers": {
+        "revoke": {
+          "status": 200,
+          "body": {
+            "id": "960b555ff2a626ba",
+            "name": "revoked 2-15000",
+            "scopes": [
+              "projects:read"
+            ],
+            "resources": {
+              "kind": "all"
+            },
+            "created_at": 1797681304799,
+            "expires_at": null,
+            "last_used_at": null,
+            "revoked_at": 1797681304824,
+            "state": "revoked"
+          },
+          "ms": 4
+        },
+        "valid": {
+          "status": 200,
+          "body": {
+            "product": "Agent Bridge",
+            "product_version": "1.0.0-rc.4",
+            "api_version": "1.1",
+            "api_versions": [
+              "1.0",
+              "1.1"
+            ],
+            "adapter_protocol_version": "1.0",
+            "caller": {
+              "kind": "integration_token",
+              "token_id": "bae213a2428aecc3",
+              "name": "valid 2-15000",
+              "scopes": [
+                "projects:read"
+              ],
+              "resources": {
+                "kind": "all"
+              },
+              "expires_at": null,
+              "adapter": null,
+              "session_id": null,
+              "execution_id": null
+            }
+          },
+          "ms": 0.9
+        },
+        "refused": {
+          "status": 401,
+          "body": {
+            "error": {
+              "code": "token_revoked",
+              "message": "this token was revoked"
+            }
+          },
+          "ms": 0.8
+        },
+        "createToken": {
+          "status": 503,
+          "body": {
+            "error": {
+              "code": "storage_busy",
+              "message": "the database is busy, held by another program or a slow disk: nothing was saved; try again"
+            }
+          },
+          "ms": 7069
+        },
+        "createSession": {
+          "status": 503,
+          "body": {
+            "error": {
+              "code": "storage_busy",
+              "message": "the database is busy, held by another program or a slow disk: nothing was saved; try again"
+            }
+          },
+          "ms": 14557.5
+        },
+        "rename": {
+          "status": 503,
+          "body": {
+            "error": {
+              "code": "storage_busy",
+              "message": "the database is busy, held by another program or a slow disk: nothing was saved; try again"
+            }
+          },
+          "ms": 14283.7
+        }
+      },
+      "releasedMs": 15004.3,
+      "caughtUpMs": 254.8,
+      "after": {
+        "writes_retried": 3,
+        "writes_failed": 0,
+        "revocations_pending": 0,
+        "lost": 0
+      },
+      "seen": {
+        "exitStatus": "exited",
+        "exitCode": 0,
+        "runStates": [
+          "exited"
+        ],
+        "exitedEvents": 1,
+        "created": 0,
+        "sessions": 0,
+        "renamed": false,
+        "revoked": true
+      },
+      "afterRestart": {
+        "exitStatus": "exited",
+        "exitCode": 0,
+        "runStates": [
+          "exited"
+        ],
+        "exitedEvents": 1,
+        "created": 0,
+        "sessions": 0,
+        "renamed": false,
+        "revoked": true
+      },
+      "refusedAfterRestart": {
+        "status": 401,
+        "body": {
+          "error": {
+            "code": "token_revoked",
+            "message": "this token was revoked"
+          }
+        },
+        "ms": 103.7
+      },
+      "checks": {
+        "accepted": true,
+        "rejected": true,
+        "explicit": true,
+        "authorization": true,
+        "revocation": true,
+        "background": true,
+        "noFailedWrites": true,
+        "sameAfterRestart": true,
+        "refusedAfterRestart": true
+      }
+    },
+    {
+      "index": 3,
+      "lockMs": 30000,
+      "refuse": false,
+      "tokenName": "created 3-30000",
+      "sessionName": "created 3-30000",
+      "newName": "renamed 3-30000",
+      "renamed": "0d3750ed-964e-48dd-8b5e-eb1506b9a377",
+      "revoked": "f54864bdab4f8b40",
+      "before": {
+        "writes_retried": 0,
+        "writes_failed": 0,
+        "revocations_pending": 0,
+        "lost": 0
+      },
+      "exiting": "a778aa59-ac11-4bf7-801e-a79788e04211",
+      "answers": {
+        "revoke": {
+          "status": 200,
+          "body": {
+            "id": "f54864bdab4f8b40",
+            "name": "revoked 3-30000",
+            "scopes": [
+              "projects:read"
+            ],
+            "resources": {
+              "kind": "all"
+            },
+            "created_at": 1797681320415,
+            "expires_at": null,
+            "last_used_at": null,
+            "revoked_at": 1797681320442,
+            "state": "revoked"
+          },
+          "ms": 3.1
+        },
+        "valid": {
+          "status": 200,
+          "body": {
+            "product": "Agent Bridge",
+            "product_version": "1.0.0-rc.4",
+            "api_version": "1.1",
+            "api_versions": [
+              "1.0",
+              "1.1"
+            ],
+            "adapter_protocol_version": "1.0",
+            "caller": {
+              "kind": "integration_token",
+              "token_id": "db0b45d3eed4a380",
+              "name": "valid 3-30000",
+              "scopes": [
+                "projects:read"
+              ],
+              "resources": {
+                "kind": "all"
+              },
+              "expires_at": null,
+              "adapter": null,
+              "session_id": null,
+              "execution_id": null
+            }
+          },
+          "ms": 1.2
+        },
+        "refused": {
+          "status": 401,
+          "body": {
+            "error": {
+              "code": "token_revoked",
+              "message": "this token was revoked"
+            }
+          },
+          "ms": 2.3
+        },
+        "createToken": {
+          "status": 503,
+          "body": {
+            "error": {
+              "code": "storage_busy",
+              "message": "the database is busy, held by another program or a slow disk: nothing was saved; try again"
+            }
+          },
+          "ms": 7275.3
+        },
+        "createSession": {
+          "status": 503,
+          "body": {
+            "error": {
+              "code": "storage_busy",
+              "message": "the database is busy, held by another program or a slow disk: nothing was saved; try again"
+            }
+          },
+          "ms": 14595.6
+        },
+        "rename": {
+          "status": 503,
+          "body": {
+            "error": {
+              "code": "storage_busy",
+              "message": "the database is busy, held by another program or a slow disk: nothing was saved; try again"
+            }
+          },
+          "ms": 7306.9
+        }
+      },
+      "releasedMs": 30005.5,
+      "caughtUpMs": 268.2,
+      "after": {
+        "writes_retried": 9,
+        "writes_failed": 0,
+        "revocations_pending": 0,
+        "lost": 0
+      },
+      "seen": {
+        "exitStatus": "exited",
+        "exitCode": 0,
+        "runStates": [
+          "exited"
+        ],
+        "exitedEvents": 1,
+        "created": 0,
+        "sessions": 0,
+        "renamed": false,
+        "revoked": true
+      },
+      "afterRestart": {
+        "exitStatus": "exited",
+        "exitCode": 0,
+        "runStates": [
+          "exited"
+        ],
+        "exitedEvents": 1,
+        "created": 0,
+        "sessions": 0,
+        "renamed": false,
+        "revoked": true
+      },
+      "refusedAfterRestart": {
+        "status": 401,
+        "body": {
+          "error": {
+            "code": "token_revoked",
+            "message": "this token was revoked"
+          }
+        },
+        "ms": 107
+      },
+      "checks": {
+        "accepted": true,
+        "rejected": true,
+        "explicit": true,
+        "authorization": true,
+        "revocation": true,
+        "background": true,
+        "noFailedWrites": true,
+        "sameAfterRestart": true,
+        "refusedAfterRestart": true
+      }
+    },
+    {
+      "index": 4,
+      "lockMs": 60000,
+      "refuse": false,
+      "tokenName": "created 4-60000",
+      "sessionName": "created 4-60000",
+      "newName": "renamed 4-60000",
+      "renamed": "0e6cb64e-eac5-45d8-9e66-1b6e924ab6fc",
+      "revoked": "65363c1b76bba1bc",
+      "before": {
+        "writes_retried": 0,
+        "writes_failed": 0,
+        "revocations_pending": 0,
+        "lost": 0
+      },
+      "exiting": "b7b10ace-dbf2-4eca-a986-bb8ed0e6258c",
+      "answers": {
+        "revoke": {
+          "status": 200,
+          "body": {
+            "id": "65363c1b76bba1bc",
+            "name": "revoked 4-60000",
+            "scopes": [
+              "projects:read"
+            ],
+            "resources": {
+              "kind": "all"
+            },
+            "created_at": 1797681351014,
+            "expires_at": null,
+            "last_used_at": null,
+            "revoked_at": 1797681351051,
+            "state": "revoked"
+          },
+          "ms": 4.6
+        },
+        "valid": {
+          "status": 200,
+          "body": {
+            "product": "Agent Bridge",
+            "product_version": "1.0.0-rc.4",
+            "api_version": "1.1",
+            "api_versions": [
+              "1.0",
+              "1.1"
+            ],
+            "adapter_protocol_version": "1.0",
+            "caller": {
+              "kind": "integration_token",
+              "token_id": "410fdf51709f25fa",
+              "name": "valid 4-60000",
+              "scopes": [
+                "projects:read"
+              ],
+              "resources": {
+                "kind": "all"
+              },
+              "expires_at": null,
+              "adapter": null,
+              "session_id": null,
+              "execution_id": null
+            }
+          },
+          "ms": 1.2
+        },
+        "refused": {
+          "status": 401,
+          "body": {
+            "error": {
+              "code": "token_revoked",
+              "message": "this token was revoked"
+            }
+          },
+          "ms": 1.1
+        },
+        "createToken": {
+          "status": 503,
+          "body": {
+            "error": {
+              "code": "storage_busy",
+              "message": "the database is busy, held by another program or a slow disk: nothing was saved; try again"
+            }
+          },
+          "ms": 9212.3
+        },
+        "createSession": {
+          "status": 503,
+          "body": {
+            "error": {
+              "code": "storage_busy",
+              "message": "the database is busy, held by another program or a slow disk: nothing was saved; try again"
+            }
+          },
+          "ms": 9021.5
+        },
+        "rename": {
+          "status": 503,
+          "body": {
+            "error": {
+              "code": "storage_busy",
+              "message": "the database is busy, held by another program or a slow disk: nothing was saved; try again"
+            }
+          },
+          "ms": 9487.9
+        }
+      },
+      "releasedMs": 60005.7,
+      "caughtUpMs": 1534.4,
+      "after": {
+        "writes_retried": 15,
+        "writes_failed": 0,
+        "revocations_pending": 0,
+        "lost": 0
+      },
+      "seen": {
+        "exitStatus": "exited",
+        "exitCode": 0,
+        "runStates": [
+          "exited"
+        ],
+        "exitedEvents": 1,
+        "created": 0,
+        "sessions": 0,
+        "renamed": false,
+        "revoked": true
+      },
+      "afterRestart": {
+        "exitStatus": "exited",
+        "exitCode": 0,
+        "runStates": [
+          "exited"
+        ],
+        "exitedEvents": 1,
+        "created": 0,
+        "sessions": 0,
+        "renamed": false,
+        "revoked": true
+      },
+      "refusedAfterRestart": {
+        "status": 401,
+        "body": {
+          "error": {
+            "code": "token_revoked",
+            "message": "this token was revoked"
+          }
+        },
+        "ms": 104.7
+      },
+      "checks": {
+        "accepted": true,
+        "rejected": true,
+        "explicit": true,
+        "authorization": true,
+        "revocation": true,
+        "background": true,
+        "noFailedWrites": true,
+        "sameAfterRestart": true,
+        "refusedAfterRestart": true
+      }
+    },
+    {
+      "index": 5,
+      "lockMs": 0,
+      "refuse": true,
+      "tokenName": "created 5-0",
+      "sessionName": "created 5-0",
+      "newName": "renamed 5-0",
+      "renamed": "7765816b-99ad-4f59-a98f-c8a570f3168b",
+      "revoked": "e280477c6565cae9",
+      "before": {
+        "writes_retried": 0,
+        "writes_failed": 0,
+        "revocations_pending": 0,
+        "lost": 0
+      },
+      "exiting": "4fe4205b-6ffa-4d0f-9000-bcaa2cfbd2a1",
+      "answers": {
+        "revoke": {
+          "status": 200,
+          "body": {
+            "id": "e280477c6565cae9",
+            "name": "revoked 5-0",
+            "scopes": [
+              "projects:read"
+            ],
+            "resources": {
+              "kind": "all"
+            },
+            "created_at": 1797681412935,
+            "expires_at": null,
+            "last_used_at": null,
+            "revoked_at": 1797681412957,
+            "state": "revoked"
+          },
+          "ms": 5.6
+        },
+        "valid": {
+          "status": 200,
+          "body": {
+            "product": "Agent Bridge",
+            "product_version": "1.0.0-rc.4",
+            "api_version": "1.1",
+            "api_versions": [
+              "1.0",
+              "1.1"
+            ],
+            "adapter_protocol_version": "1.0",
+            "caller": {
+              "kind": "integration_token",
+              "token_id": "5d66e44f3c33c3f1",
+              "name": "valid 5-0",
+              "scopes": [
+                "projects:read"
+              ],
+              "resources": {
+                "kind": "all"
+              },
+              "expires_at": null,
+              "adapter": null,
+              "session_id": null,
+              "execution_id": null
+            }
+          },
+          "ms": 1
+        },
+        "refused": {
+          "status": 401,
+          "body": {
+            "error": {
+              "code": "token_revoked",
+              "message": "this token was revoked"
+            }
+          },
+          "ms": 0.7
+        },
+        "createToken": {
+          "status": 201,
+          "body": {
+            "token": {
+              "id": "8dcd9009dbc6ab11",
+              "name": "created 5-0",
+              "scopes": [
+                "projects:read"
+              ],
+              "resources": {
+                "kind": "all"
+              },
+              "created_at": 1797681412957,
+              "expires_at": null,
+              "last_used_at": null,
+              "revoked_at": null,
+              "state": "active"
+            }
+          },
+          "ms": 3.4
+        },
+        "createSession": {
+          "status": 201,
+          "body": {
+            "id": "574dca8c-44f0-4212-9a04-fe830e571789",
+            "project_id": "1ee16b20-6126-4702-b4db-332f1b542954",
+            "agent_profile_id": "holder",
+            "name": "created 5-0",
+            "launch_configuration": {
+              "profile_id": "holder",
+              "profile_name": "holder",
+              "command": "/Users/runner/work/agent-bridge/agent-bridge/target/release/bridge-fixture",
+              "args": [
+                "sleep",
+                "600"
+              ],
+              "env": {}
+            },
+            "cwd": "/private/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/agent-bridge-storage-yXcGqM/repo",
+            "repository_id": "0f9ce1ed-f0e6-4112-92f4-acffeb954c05",
+            "worktree_id": "6a188c9d-f7d0-4191-a6fe-8647f28e1045",
+            "status": "running",
+            "error": null,
+            "started_at": 1797681412963,
+            "ended_at": null,
+            "exit_code": null,
+            "exit_signal": null,
+            "process_id": 6232,
+            "position": 14,
+            "created_at": 1797681412960,
+            "updated_at": 1797681412963,
+            "live": {
+              "clients": 0,
+              "controlled": false,
+              "cols": 80,
+              "rows": 24
+            },
+            "unread": false
+          },
+          "ms": 8.3
+        },
+        "rename": {
+          "status": 200,
+          "body": {
+            "id": "7765816b-99ad-4f59-a98f-c8a570f3168b",
+            "project_id": "1ee16b20-6126-4702-b4db-332f1b542954",
+            "agent_profile_id": "holder",
+            "name": "renamed 5-0",
+            "launch_configuration": {
+              "profile_id": "holder",
+              "profile_name": "holder",
+              "command": "/Users/runner/work/agent-bridge/agent-bridge/target/release/bridge-fixture",
+              "args": [
+                "sleep",
+                "600"
+              ],
+              "env": {}
+            },
+            "cwd": "/private/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/agent-bridge-storage-yXcGqM/repo",
+            "repository_id": "0f9ce1ed-f0e6-4112-92f4-acffeb954c05",
+            "worktree_id": "6a188c9d-f7d0-4191-a6fe-8647f28e1045",
+            "status": "running",
+            "error": null,
+            "started_at": 1797681412939,
+            "ended_at": null,
+            "exit_code": null,
+            "exit_signal": null,
+            "process_id": 6227,
+            "position": 12,
+            "created_at": 1797681412936,
+            "updated_at": 1797681412959,
+            "live": {
+              "clients": 0,
+              "controlled": false,
+              "cols": 80,
+              "rows": 24
+            },
+            "unread": false
+          },
+          "ms": 5.8
+        }
+      },
+      "releasedMs": null,
+      "after": {
+        "writes_retried": 0,
+        "writes_failed": 1,
+        "revocations_pending": 0,
+        "lost": 0
+      },
+      "seen": {
+        "exitStatus": "exited",
+        "exitCode": 0,
+        "runStates": [
+          "running"
+        ],
+        "exitedEvents": 1,
+        "created": 1,
+        "sessions": 1,
+        "renamed": true,
+        "revoked": true
+      },
+      "afterRestart": {
+        "exitStatus": "exited",
+        "exitCode": 0,
+        "runStates": [
+          "interrupted"
+        ],
+        "exitedEvents": 1,
+        "created": 1,
+        "sessions": 1,
+        "renamed": true,
+        "revoked": true
+      },
+      "refusedAfterRestart": {
+        "status": 401,
+        "body": {
+          "error": {
+            "code": "token_revoked",
+            "message": "this token was revoked"
+          }
+        },
+        "ms": 116.4
+      },
+      "checks": {
+        "accepted": true,
+        "rejected": true,
+        "explicit": true,
+        "authorization": true,
+        "revocation": true,
+        "failedWriteCounted": true,
+        "runNotShownEnded": true,
+        "sameAfterRestart": true,
+        "refusedAfterRestart": true
+      }
+    }
+  ],
+  "errors": [],
+  "resent": 6,
+  "checks": {
+    "completed": true,
+    "everyCycle": true,
+    "noErrors": true
+  },
+  "passed": true,
+  "run": "https://github.com/OmegaMc1331/agent-bridge/actions/runs/50482325422"
+}

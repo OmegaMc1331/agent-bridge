@@ -1,0 +1,64 @@
+{
+  "machine": {
+    "os": "Linux 7.0.0-1024-azure",
+    "platform": "linux",
+    "arch": "x64",
+    "cpu": "AMD EPYC 9V74 80-Core Processor",
+    "cores": 4,
+    "memoryGiB": 15.6,
+    "node": "v24.24.0",
+    "commit": "d38b3e4"
+  },
+  "version": "1.0.0-rc.4",
+  "parameters": {
+    "scenarios": [
+      "S-08"
+    ],
+    "loads": [
+      100000
+    ],
+    "kinds": [
+      "ascii"
+    ],
+    "profile": "release",
+    "cycles": 0
+  },
+  "results": [
+    {
+      "id": "S-08",
+      "name": "20 resizes during 100000 lines",
+      "ok": true,
+      "problems": [],
+      "metrics": {
+        "kind": "ascii",
+        "lines": 100000,
+        "resizeMessages": 4,
+        "ms": 252.5,
+        "bytes": 6000038,
+        "linesPerSecond": 396040,
+        "mibPerSecond": 22.7,
+        "resyncs": 0,
+        "snapshots": 1,
+        "retained": 5028,
+        "firstRetained": 94973,
+        "truncated": true,
+        "rssBeforeMiB": 19.6,
+        "rssPeakMiB": 24.9,
+        "rssAfterMiB": 24.3
+      }
+    }
+  ],
+  "resources": {
+    "handlesCold": 24,
+    "handlesBefore": 22,
+    "handlesAfter": 22,
+    "rssBeforeMiB": 19.6,
+    "rssAfterMiB": 24.3,
+    "rssLifetimePeakMiB": 26,
+    "leftoverAgents": 0,
+    "handlesSettled": null,
+    "ok": true,
+    "problems": []
+  },
+  "run": "https://github.com/OmegaMc1331/agent-bridge/actions/runs/50482328181"
+}

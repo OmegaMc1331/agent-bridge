@@ -1,0 +1,113 @@
+{
+  "machine": {
+    "os": "Windows_NT 10.0.26300",
+    "platform": "win32",
+    "arch": "x64",
+    "cpu": "12th Gen Intel(R) Core(TM) i5-12500H",
+    "cores": 16,
+    "memoryGiB": 15.6,
+    "node": "v24.22.1",
+    "commit": "8218afc"
+  },
+  "binary": {
+    "sha256": "475490b8d83c4b5477a6a30ad15813e587c4795059fc2daafbcde1e48cc8fdae",
+    "version": "agent-bridge 1.0.0-rc.4"
+  },
+  "scenario": "restart",
+  "options": {
+    "runs": 6,
+    "streams": 1
+  },
+  "runs": [
+    {
+      "run": 0,
+      "offsetMs": 0.6,
+      "answer": 200,
+      "told": "token_revoked",
+      "toldMs": 1.2,
+      "afterRestart": "token_revoked",
+      "recorded": true
+    },
+    {
+      "run": 1,
+      "offsetMs": -1.2,
+      "answer": 200,
+      "told": "token_revoked",
+      "toldMs": 0.6,
+      "afterRestart": "token_revoked",
+      "recorded": true
+    },
+    {
+      "run": 2,
+      "offsetMs": -2.3,
+      "answer": 200,
+      "told": "token_revoked",
+      "toldMs": 0.8,
+      "afterRestart": "token_revoked",
+      "recorded": true
+    },
+    {
+      "run": 3,
+      "offsetMs": 0.8,
+      "answer": 200,
+      "told": "token_revoked",
+      "toldMs": 1,
+      "afterRestart": "token_revoked",
+      "recorded": true
+    },
+    {
+      "run": 4,
+      "offsetMs": -7.3,
+      "answer": 200,
+      "told": "token_revoked",
+      "toldMs": 0.7,
+      "afterRestart": "token_revoked",
+      "recorded": true
+    },
+    {
+      "run": 5,
+      "offsetMs": -3.3,
+      "answer": 200,
+      "told": "token_revoked",
+      "toldMs": 0.7,
+      "afterRestart": "token_revoked",
+      "recorded": true
+    }
+  ],
+  "errors": [],
+  "daemonWarnings": {
+    "count": 0,
+    "last": []
+  },
+  "stages": {
+    "acceptedMs": null,
+    "refusedMs": null,
+    "recordedMs": null,
+    "answeredMs": null,
+    "toldMs": {
+      "count": 6,
+      "p50": 0.7,
+      "p95": 1.2,
+      "p99": 1.2,
+      "max": 1.2
+    },
+    "endedMs": null
+  },
+  "told": {
+    "token_revoked": 6
+  },
+  "overBound": null,
+  "eventsAfterRefusal": 0,
+  "reachedAfterRefusal": 0,
+  "checks": {
+    "completed": true,
+    "nothingAfterRefusal": true,
+    "refusedOnceAnswered": true,
+    "everyStreamTold": true,
+    "noErrors": true,
+    "databaseAgrees": true
+  },
+  "passed": true,
+  "where": "Windows 11, the maintainer's computer, debug build",
+  "run": "local"
+}

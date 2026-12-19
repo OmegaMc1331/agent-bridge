@@ -1,0 +1,117 @@
+{
+  "what": "Upgrade from the published v1.0.0-rc.3 to rc.4 and back on one data folder, with a revocation left in revocations.pending (Windows 11, local)",
+  "date": "2026-12-19",
+  "rc3": {
+    "source": "agent-bridge-v1.0.0-rc.3-x86_64-pc-windows-msvc.zip, SHA-256 03d099d35714c33ac089982f703bb8e28e68f1f22f2e39f34342c3b16eb474c3 as in SHA256SUMS",
+    "binarySha256": "edea59cf47e11c3e3140d38c0914b72244a10390e162ab4dfa05743aa00291fa"
+  },
+  "rc4": {
+    "source": "debug build of release/v1.0.0-rc.4 at bdf944e (product code of 436642d)",
+    "binarySha256": "da4e02452269e1e243a900e59a5d1dba618b1ce9491d8b05ef6149a72bdbe172"
+  },
+  "steps": [
+    {
+      "label": "rc.4 after rc.3",
+      "version": "1.0.0-rc.4",
+      "storage": {
+        "writes_retried": 0,
+        "writes_failed": 0,
+        "revocations_pending": 0
+      },
+      "pendingLines": null,
+      "tokens": {
+        "a": {
+          "answer": 401,
+          "revokedInDatabase": true
+        },
+        "b": {
+          "answer": 200,
+          "revokedInDatabase": false
+        },
+        "c": {
+          "answer": 200,
+          "revokedInDatabase": false
+        }
+      },
+      "projectKept": true
+    },
+    {
+      "label": "rc.4 revokes b with the database locked, then stops",
+      "revoke": 200,
+      "storage": {
+        "writes_retried": 0,
+        "writes_failed": 0,
+        "revocations_pending": 1
+      },
+      "pendingLines": 1,
+      "bInDatabase": false
+    },
+    {
+      "label": "rc.3 straight after rc.4 (procedure not followed)",
+      "version": "1.0.0-rc.3",
+      "storage": null,
+      "pendingLines": 1,
+      "tokens": {
+        "a": {
+          "answer": 401,
+          "revokedInDatabase": true
+        },
+        "b": {
+          "answer": 200,
+          "revokedInDatabase": false
+        },
+        "c": {
+          "answer": 200,
+          "revokedInDatabase": false
+        }
+      },
+      "projectKept": true
+    },
+    {
+      "label": "rc.4 again",
+      "version": "1.0.0-rc.4",
+      "storage": {
+        "writes_retried": 0,
+        "writes_failed": 0,
+        "revocations_pending": 0
+      },
+      "pendingLines": 0,
+      "tokens": {
+        "a": {
+          "answer": 401,
+          "revokedInDatabase": true
+        },
+        "b": {
+          "answer": 401,
+          "revokedInDatabase": true
+        },
+        "c": {
+          "answer": 200,
+          "revokedInDatabase": false
+        }
+      },
+      "projectKept": true
+    },
+    {
+      "label": "rc.3 after the documented procedure",
+      "version": "1.0.0-rc.3",
+      "storage": null,
+      "pendingLines": 0,
+      "tokens": {
+        "a": {
+          "answer": 401,
+          "revokedInDatabase": true
+        },
+        "b": {
+          "answer": 401,
+          "revokedInDatabase": true
+        },
+        "c": {
+          "answer": 200,
+          "revokedInDatabase": false
+        }
+      },
+      "projectKept": true
+    }
+  ]
+}

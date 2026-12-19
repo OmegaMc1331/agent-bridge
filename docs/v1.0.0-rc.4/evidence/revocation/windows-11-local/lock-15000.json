@@ -1,0 +1,171 @@
+{
+  "machine": {
+    "os": "Windows_NT 10.0.26300",
+    "platform": "win32",
+    "arch": "x64",
+    "cpu": "12th Gen Intel(R) Core(TM) i5-12500H",
+    "cores": 16,
+    "memoryGiB": 15.6,
+    "node": "v24.22.1",
+    "commit": "1295713"
+  },
+  "binary": {
+    "sha256": "475490b8d83c4b5477a6a30ad15813e587c4795059fc2daafbcde1e48cc8fdae",
+    "version": "agent-bridge 1.0.0-rc.4"
+  },
+  "scenario": "database-lock",
+  "options": {
+    "runs": 3,
+    "streams": 1,
+    "lockMs": 15000
+  },
+  "runs": [
+    {
+      "run": 0,
+      "answer": 200,
+      "acceptedMs": -1.3,
+      "refusedMs": 1.6,
+      "refusedCode": "token_revoked",
+      "probes": 5,
+      "recordedMs": 15038.7,
+      "answeredMs": 7.1,
+      "toldMs": 1.3,
+      "told": "token_revoked",
+      "endedMs": 1.3,
+      "afterwards": "token_revoked",
+      "eventsAfterRefusal": 729,
+      "reachedAfterRefusal": 0,
+      "receivedAfterAsked": 0,
+      "lockReleasedMs": 15007.4
+    },
+    {
+      "run": 1,
+      "answer": 200,
+      "acceptedMs": -1.7,
+      "refusedMs": 1.3,
+      "refusedCode": "token_revoked",
+      "probes": 5,
+      "recordedMs": 15060.6,
+      "answeredMs": 5.8,
+      "toldMs": 1.1,
+      "told": "token_revoked",
+      "endedMs": 1.1,
+      "afterwards": "token_revoked",
+      "eventsAfterRefusal": 729,
+      "reachedAfterRefusal": 0,
+      "receivedAfterAsked": 0,
+      "lockReleasedMs": 15014.6
+    },
+    {
+      "run": 2,
+      "answer": 200,
+      "acceptedMs": -1.2,
+      "refusedMs": 1.2,
+      "refusedCode": "token_revoked",
+      "probes": 5,
+      "recordedMs": 15083.8,
+      "answeredMs": 6,
+      "toldMs": 0.9,
+      "told": "token_revoked",
+      "endedMs": 1,
+      "afterwards": "token_revoked",
+      "eventsAfterRefusal": 729,
+      "reachedAfterRefusal": 0,
+      "receivedAfterAsked": 0,
+      "lockReleasedMs": 15006.1
+    }
+  ],
+  "errors": [],
+  "daemonWarnings": {
+    "count": 23,
+    "last": [
+      "2026-12-19T11:55:01.465529Z  WARN slow statement: execution time exceeded alert threshold summary=\"UPDATE integration_tokens SET revoked_at …\" db.statement=… rows_affected=0 rows_returned=0 elapsed=5.4904813s elapsed_secs=5.4904813 slow_threshold=1s",
+      "2026-12-19T11:55:01.465604Z  WARN the database is busy; the write will be tried again write=\"record a revocation\" error=database error: error returned from database: (code: 5) database is locked",
+      "2026-12-19T11:55:01.527097Z  WARN the database is busy; the write will be tried again write=\"save supervision events\" error=database error: error returned from database: (code: 5) database is locked",
+      "2026-12-19T11:55:07.075455Z  WARN slow statement: execution time exceeded alert threshold summary=\"UPDATE integration_tokens SET revoked_at …\" db.statement=… rows_affected=0 rows_returned=0 elapsed=5.5010105s elapsed_secs=5.5010105 slow_threshold=1s",
+      "2026-12-19T11:55:07.075502Z  WARN the database is busy; the write will be tried again write=\"record a revocation\" error=database error: error returned from database: (code: 5) database is locked",
+      "2026-12-19T11:55:07.152056Z  WARN the database is busy; the write will be tried again write=\"save supervision events\" error=database error: error returned from database: (code: 5) database is locked",
+      "2026-12-19T11:55:10.975859Z  WARN slow statement: execution time exceeded alert threshold summary=\"INSERT INTO terminal_states (session_id, …\" db.statement=… rows_affected=1 rows_returned=0 elapsed=1.9588921s elapsed_secs=1.9588921 slow_threshold=1s",
+      "2026-12-19T11:55:10.991258Z  WARN slow statement: execution time exceeded alert threshold summary=\"UPDATE integration_tokens SET revoked_at …\" db.statement=… rows_affected=1 rows_returned=0 elapsed=3.6979725s elapsed_secs=3.6979725 slow_threshold=1s",
+      "2026-12-19T11:55:12.863958Z  WARN the database is busy; the write will be tried again write=\"save supervision events\" error=database error: error returned from database: (code: 5) database is locked",
+      "2026-12-19T11:55:16.546262Z  WARN slow statement: execution time exceeded alert threshold summary=\"UPDATE integration_tokens SET revoked_at …\" db.statement=… rows_affected=0 rows_returned=0 elapsed=5.5021681s elapsed_secs=5.5021681000000005 slow_threshold=1s",
+      "2026-12-19T11:55:16.546312Z  WARN the database is busy; the write will be tried again write=\"record a revocation\" error=database error: error returned from database: (code: 5) database is locked",
+      "2026-12-19T11:55:18.786972Z  WARN the database is busy; the write will be tried again write=\"save supervision events\" error=database error: error returned from database: (code: 5) database is locked",
+      "2026-12-19T11:55:22.180397Z  WARN slow statement: execution time exceeded alert threshold summary=\"UPDATE integration_tokens SET revoked_at …\" db.statement=… rows_affected=0 rows_returned=0 elapsed=5.5252646s elapsed_secs=5.5252646 slow_threshold=1s",
+      "2026-12-19T11:55:22.180512Z  WARN the database is busy; the write will be tried again write=\"record a revocation\" error=database error: error returned from database: (code: 5) database is locked",
+      "2026-12-19T11:55:25.122213Z  WARN the database is busy; the write will be tried again write=\"save supervision events\" error=database error: error returned from database: (code: 5) database is locked",
+      "2026-12-19T11:55:26.083248Z  WARN slow statement: execution time exceeded alert threshold summary=\"UPDATE integration_tokens SET revoked_at …\" db.statement=… rows_affected=1 rows_returned=0 elapsed=3.7012367s elapsed_secs=3.7012367 slow_threshold=1s",
+      "2026-12-19T11:55:31.647975Z  WARN slow statement: execution time exceeded alert threshold summary=\"UPDATE integration_tokens SET revoked_at …\" db.statement=… rows_affected=0 rows_returned=0 elapsed=5.5155972s elapsed_secs=5.5155972 slow_threshold=1s",
+      "2026-12-19T11:55:31.648011Z  WARN the database is busy; the write will be tried again write=\"record a revocation\" error=database error: error returned from database: (code: 5) database is locked",
+      "2026-12-19T11:55:32.253937Z  WARN the database is busy; the write will be tried again write=\"save supervision events\" error=database error: error returned from database: (code: 5) database is locked",
+      "2026-12-19T11:55:37.269268Z  WARN slow statement: execution time exceeded alert threshold summary=\"UPDATE integration_tokens SET revoked_at …\" db.statement=… rows_affected=0 rows_returned=0 elapsed=5.512557s elapsed_secs=5.512557 slow_threshold=1s",
+      "2026-12-19T11:55:37.269310Z  WARN the database is busy; the write will be tried again write=\"record a revocation\" error=database error: error returned from database: (code: 5) database is locked",
+      "2026-12-19T11:55:39.796935Z  WARN the database is busy; the write will be tried again write=\"save supervision events\" error=database error: error returned from database: (code: 5) database is locked",
+      "2026-12-19T11:55:41.194291Z  WARN slow statement: execution time exceeded alert threshold summary=\"UPDATE integration_tokens SET revoked_at …\" db.statement=… rows_affected=1 rows_returned=0 elapsed=3.7207294s elapsed_secs=3.7207293999999997 slow_threshold=1s"
+    ]
+  },
+  "stages": {
+    "acceptedMs": {
+      "count": 3,
+      "p50": -1.3,
+      "p95": -1.2,
+      "p99": -1.2,
+      "max": -1.2
+    },
+    "refusedMs": {
+      "count": 3,
+      "p50": 1.3,
+      "p95": 1.6,
+      "p99": 1.6,
+      "max": 1.6
+    },
+    "recordedMs": {
+      "count": 3,
+      "p50": 15060.6,
+      "p95": 15083.8,
+      "p99": 15083.8,
+      "max": 15083.8
+    },
+    "answeredMs": {
+      "count": 3,
+      "p50": 6,
+      "p95": 7.1,
+      "p99": 7.1,
+      "max": 7.1
+    },
+    "toldMs": {
+      "count": 3,
+      "p50": 1.1,
+      "p95": 1.3,
+      "p99": 1.3,
+      "max": 1.3
+    },
+    "endedMs": {
+      "count": 3,
+      "p50": 1.1,
+      "p95": 1.3,
+      "p99": 1.3,
+      "max": 1.3
+    }
+  },
+  "told": {
+    "token_revoked": 3
+  },
+  "overBound": 0,
+  "eventsAfterRefusal": 2187,
+  "reachedAfterRefusal": 0,
+  "emitter": {
+    "202": 2190
+  },
+  "checks": {
+    "completed": true,
+    "nothingAfterRefusal": true,
+    "refusedOnceAnswered": true,
+    "everyStreamTold": true,
+    "noErrors": true,
+    "withinBound": true
+  },
+  "passed": true,
+  "where": "Windows 11, the maintainer's computer, debug build",
+  "run": "local"
+}

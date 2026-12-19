@@ -1,0 +1,190 @@
+{
+  "machine": {
+    "os": "Darwin 25.6.0",
+    "platform": "darwin",
+    "arch": "arm64",
+    "cpu": "Apple M1 (Virtual)",
+    "cores": 3,
+    "memoryGiB": 7,
+    "node": "v24.24.0",
+    "commit": "d38b3e4"
+  },
+  "binary": {
+    "sha256": "4e88fb8963fb2887bb2daaf975a382f5eb561098a3fd6bf16251faf477ac798d",
+    "version": "agent-bridge 1.0.0-rc.4"
+  },
+  "scenario": "database-lock",
+  "options": {
+    "runs": 5,
+    "streams": 1,
+    "lockMs": 7000
+  },
+  "runs": [
+    {
+      "run": 0,
+      "answer": 200,
+      "acceptedMs": -0.2,
+      "refusedMs": 1.3,
+      "refusedCode": "token_revoked",
+      "probes": 5,
+      "recordedMs": 7104.1,
+      "answeredMs": 4.1,
+      "toldMs": 1,
+      "told": "token_revoked",
+      "endedMs": 1,
+      "afterwards": "token_revoked",
+      "eventsAfterRefusal": 367,
+      "reachedAfterRefusal": 0,
+      "receivedAfterAsked": 0,
+      "lockReleasedMs": 6999.6
+    },
+    {
+      "run": 1,
+      "answer": 200,
+      "acceptedMs": -0.5,
+      "refusedMs": 4,
+      "refusedCode": "token_revoked",
+      "probes": 5,
+      "recordedMs": 7142.2,
+      "answeredMs": 4.2,
+      "toldMs": 3.5,
+      "told": "token_revoked",
+      "endedMs": 3.6,
+      "afterwards": "token_revoked",
+      "eventsAfterRefusal": 372,
+      "reachedAfterRefusal": 0,
+      "receivedAfterAsked": 0,
+      "lockReleasedMs": 7001.2
+    },
+    {
+      "run": 2,
+      "answer": 200,
+      "acceptedMs": -0.2,
+      "refusedMs": 1.5,
+      "refusedCode": "token_revoked",
+      "probes": 5,
+      "recordedMs": 7105.6,
+      "answeredMs": 2.2,
+      "toldMs": 1,
+      "told": "token_revoked",
+      "endedMs": 1.1,
+      "afterwards": "token_revoked",
+      "eventsAfterRefusal": 369,
+      "reachedAfterRefusal": 0,
+      "receivedAfterAsked": 0,
+      "lockReleasedMs": 7000.3
+    },
+    {
+      "run": 3,
+      "answer": 200,
+      "acceptedMs": -0.1,
+      "refusedMs": 0.9,
+      "refusedCode": "token_revoked",
+      "probes": 5,
+      "recordedMs": 7149.4,
+      "answeredMs": 2.6,
+      "toldMs": 0.8,
+      "told": "token_revoked",
+      "endedMs": 0.8,
+      "afterwards": "token_revoked",
+      "eventsAfterRefusal": 372,
+      "reachedAfterRefusal": 0,
+      "receivedAfterAsked": 0,
+      "lockReleasedMs": 7000.4
+    },
+    {
+      "run": 4,
+      "answer": 200,
+      "acceptedMs": -0.4,
+      "refusedMs": 0.5,
+      "refusedCode": "token_revoked",
+      "probes": 4,
+      "recordedMs": 7086.1,
+      "answeredMs": 2.6,
+      "toldMs": 0.6,
+      "told": "token_revoked",
+      "endedMs": 0.6,
+      "afterwards": "token_revoked",
+      "eventsAfterRefusal": 363,
+      "reachedAfterRefusal": 0,
+      "receivedAfterAsked": 0,
+      "lockReleasedMs": 7001.4
+    }
+  ],
+  "errors": [],
+  "daemonWarnings": {
+    "count": 7,
+    "last": [
+      "2026-12-19T12:21:12.493999Z  WARN slow statement: execution time exceeded alert threshold summary=\"UPDATE integration_tokens SET revoked_at …\" db.statement=… rows_affected=1 rows_returned=0 elapsed=7.099027542s elapsed_secs=7.099027542 slow_threshold=1s",
+      "2026-12-19T12:21:19.652665Z  WARN slow statement: execution time exceeded alert threshold summary=\"UPDATE integration_tokens SET revoked_at …\" db.statement=… rows_affected=1 rows_returned=0 elapsed=7.137251625s elapsed_secs=7.137251625 slow_threshold=1s",
+      "2026-12-19T12:21:26.776456Z  WARN slow statement: execution time exceeded alert threshold summary=\"UPDATE integration_tokens SET revoked_at …\" db.statement=… rows_affected=1 rows_returned=0 elapsed=7.103171083s elapsed_secs=7.103171083 slow_threshold=1s",
+      "2026-12-19T12:21:28.484019Z  WARN slow statement: execution time exceeded alert threshold summary=\"INSERT INTO terminal_states (session_id, …\" db.statement=… rows_affected=0 rows_returned=0 elapsed=8.717964584s elapsed_secs=8.717964584 slow_threshold=1s",
+      "2026-12-19T12:21:33.974763Z  WARN slow statement: execution time exceeded alert threshold summary=\"UPDATE integration_tokens SET revoked_at …\" db.statement=… rows_affected=1 rows_returned=0 elapsed=7.146034833s elapsed_secs=7.146034833 slow_threshold=1s",
+      "2026-12-19T12:21:37.723463Z  WARN slow statement: execution time exceeded alert threshold summary=\"INSERT INTO terminal_states (session_id, …\" db.statement=… rows_affected=0 rows_returned=0 elapsed=9.239160583s elapsed_secs=9.239160583 slow_threshold=1s",
+      "2026-12-19T12:21:41.070153Z  WARN slow statement: execution time exceeded alert threshold summary=\"UPDATE integration_tokens SET revoked_at …\" db.statement=… rows_affected=1 rows_returned=0 elapsed=7.0834615s elapsed_secs=7.0834615 slow_threshold=1s"
+    ]
+  },
+  "stages": {
+    "acceptedMs": {
+      "count": 5,
+      "p50": -0.2,
+      "p95": -0.1,
+      "p99": -0.1,
+      "max": -0.1
+    },
+    "refusedMs": {
+      "count": 5,
+      "p50": 1.3,
+      "p95": 4,
+      "p99": 4,
+      "max": 4
+    },
+    "recordedMs": {
+      "count": 5,
+      "p50": 7105.6,
+      "p95": 7149.4,
+      "p99": 7149.4,
+      "max": 7149.4
+    },
+    "answeredMs": {
+      "count": 5,
+      "p50": 2.6,
+      "p95": 4.2,
+      "p99": 4.2,
+      "max": 4.2
+    },
+    "toldMs": {
+      "count": 5,
+      "p50": 1,
+      "p95": 3.5,
+      "p99": 3.5,
+      "max": 3.5
+    },
+    "endedMs": {
+      "count": 5,
+      "p50": 1,
+      "p95": 3.6,
+      "p99": 3.6,
+      "max": 3.6
+    }
+  },
+  "told": {
+    "token_revoked": 5
+  },
+  "overBound": 0,
+  "eventsAfterRefusal": 1843,
+  "reachedAfterRefusal": 0,
+  "emitter": {
+    "202": 1852
+  },
+  "checks": {
+    "completed": true,
+    "nothingAfterRefusal": true,
+    "refusedOnceAnswered": true,
+    "everyStreamTold": true,
+    "noErrors": true,
+    "withinBound": true
+  },
+  "passed": true,
+  "run": "https://github.com/OmegaMc1331/agent-bridge/actions/runs/50482325422"
+}

@@ -1,0 +1,123 @@
+{
+  "machine": {
+    "os": "Windows_NT 10.0.26300",
+    "platform": "win32",
+    "arch": "x64",
+    "cpu": "12th Gen Intel(R) Core(TM) i5-12500H",
+    "cores": 16,
+    "memoryGiB": 15.6,
+    "node": "v24.22.1",
+    "commit": "7bc082a"
+  },
+  "binary": {
+    "sha256": "da4e02452269e1e243a900e59a5d1dba618b1ce9491d8b05ef6149a72bdbe172",
+    "version": "agent-bridge 1.0.0-rc.4"
+  },
+  "scenario": "refused-write",
+  "options": {
+    "runs": 3,
+    "streams": 1
+  },
+  "runs": [
+    {
+      "run": 0,
+      "answer": 200,
+      "answerCode": null,
+      "answeredMs": 8.4,
+      "told": "token_revoked",
+      "toldMs": 1.7,
+      "whileRunning": "token_revoked",
+      "recordedWhileRunning": false,
+      "pendingWhileRunning": 1,
+      "afterRestart": "token_revoked",
+      "recordedAfterRestart": true,
+      "again": 200,
+      "afterAgain": "token_revoked",
+      "recordedAfterAgain": true
+    },
+    {
+      "run": 1,
+      "answer": 200,
+      "answerCode": null,
+      "answeredMs": 7.8,
+      "told": "token_revoked",
+      "toldMs": 1.1,
+      "whileRunning": "token_revoked",
+      "recordedWhileRunning": false,
+      "pendingWhileRunning": 1,
+      "afterRestart": "token_revoked",
+      "recordedAfterRestart": true,
+      "again": 200,
+      "afterAgain": "token_revoked",
+      "recordedAfterAgain": true
+    },
+    {
+      "run": 2,
+      "answer": 200,
+      "answerCode": null,
+      "answeredMs": 7.5,
+      "told": "token_revoked",
+      "toldMs": 1.3,
+      "whileRunning": "token_revoked",
+      "recordedWhileRunning": false,
+      "pendingWhileRunning": 1,
+      "afterRestart": "token_revoked",
+      "recordedAfterRestart": true,
+      "again": 200,
+      "afterAgain": "token_revoked",
+      "recordedAfterAgain": true
+    }
+  ],
+  "errors": [],
+  "daemonWarnings": {
+    "count": 6,
+    "last": [
+      "2026-12-19T11:47:37.690000Z ERROR a write was given up write=\"record a revocation\" error=database error: error returned from database: (code: 1811) injected storage failure waited_ms=1",
+      "2026-12-19T11:47:37.716421Z  WARN a pending revocation could not be written to the database yet token=400255e02422c7f4 error=database error: attempted to acquire a connection on a closed pool",
+      "2026-12-19T11:47:38.077471Z ERROR a write was given up write=\"record a revocation\" error=database error: error returned from database: (code: 1811) injected storage failure waited_ms=0",
+      "2026-12-19T11:47:38.097913Z  WARN a pending revocation could not be written to the database yet token=33c284777f46c4d6 error=database error: attempted to acquire a connection on a closed pool",
+      "2026-12-19T11:47:38.456167Z ERROR a write was given up write=\"record a revocation\" error=database error: error returned from database: (code: 1811) injected storage failure waited_ms=0",
+      "2026-12-19T11:47:38.475564Z  WARN a pending revocation could not be written to the database yet token=087910e6dbf32584 error=database error: attempted to acquire a connection on a closed pool"
+    ]
+  },
+  "stages": {
+    "acceptedMs": null,
+    "refusedMs": null,
+    "recordedMs": null,
+    "answeredMs": {
+      "count": 3,
+      "p50": 7.8,
+      "p95": 8.4,
+      "p99": 8.4,
+      "max": 8.4
+    },
+    "toldMs": {
+      "count": 3,
+      "p50": 1.3,
+      "p95": 1.7,
+      "p99": 1.7,
+      "max": 1.7
+    },
+    "endedMs": null
+  },
+  "told": {
+    "token_revoked": 3
+  },
+  "overBound": 0,
+  "eventsAfterRefusal": 0,
+  "reachedAfterRefusal": 0,
+  "checks": {
+    "completed": true,
+    "nothingAfterRefusal": true,
+    "refusedOnceAnswered": true,
+    "everyStreamTold": true,
+    "noErrors": true,
+    "withinBound": true,
+    "refusedOnceMadeAgain": true,
+    "sameAfterRestart": true,
+    "recordedAfterRestart": true
+  },
+  "passed": true,
+  "where": "Windows 11, the maintainer's computer, debug build",
+  "run": "local"
+}

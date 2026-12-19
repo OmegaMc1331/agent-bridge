@@ -1,0 +1,140 @@
+{
+  "version": "agent-bridge 1.0.0-rc.4",
+  "machine": {
+    "os": "Windows_NT 10.0.26100",
+    "platform": "win32",
+    "arch": "x64",
+    "cpu": "INTEL(R) XEON(R) PLATINUM 8573C",
+    "cores": 4,
+    "memoryGiB": 16,
+    "node": "v24.24.0",
+    "commit": "676d0e7"
+  },
+  "sessions": 10,
+  "idleRssMiB": 24.9,
+  "internalReadMs": {
+    "sessions": {
+      "count": 200,
+      "p50": 1.38,
+      "p95": 1.68,
+      "p99": 2.22,
+      "max": 2.38
+    }
+  },
+  "integrationApi": true,
+  "integrationReadMs": {
+    "info": {
+      "count": 200,
+      "p50": 0.89,
+      "p95": 1.11,
+      "p99": 1.55,
+      "max": 1.99
+    },
+    "sessionsWithToken": {
+      "count": 200,
+      "p50": 1.66,
+      "p95": 1.95,
+      "p99": 2.24,
+      "max": 4.83
+    },
+    "sessionsWithProjectToken": {
+      "count": 200,
+      "p50": 1.69,
+      "p95": 1.94,
+      "p99": 2.3,
+      "max": 3.82
+    },
+    "sessionsWithOwnerToken": {
+      "count": 200,
+      "p50": 1.7,
+      "p95": 1.93,
+      "p99": 2.62,
+      "max": 2.83
+    },
+    "eventsPage": {
+      "count": 200,
+      "p50": 1.71,
+      "p95": 1.99,
+      "p99": 2.7,
+      "max": 8.63
+    }
+  },
+  "load": {
+    "clients": 20,
+    "seconds": 10,
+    "answered": 11449,
+    "perSecond": 1144.9,
+    "refused": 128,
+    "failed": 0,
+    "latencyMs": {
+      "count": 11449,
+      "p50": 7.29,
+      "p95": 12.91,
+      "p99": 17.17,
+      "max": 23.52
+    },
+    "daemonCpuPercent": 71.9,
+    "daemonRssMiB": 30.2
+  },
+  "subscriptions": {
+    "count": 100,
+    "reportedOpen": 100,
+    "rssBeforeMiB": 30.2,
+    "rssOpenMiB": 35.7,
+    "rssClosedMiB": 29.1,
+    "kibPerSubscription": 57.2,
+    "revocationMs": {
+      "count": 10,
+      "p50": 3.39,
+      "p95": 3.6,
+      "p99": 3.6,
+      "max": 3.6
+    }
+  },
+  "adapter": {
+    "acceptedMs": {
+      "count": 200,
+      "p50": 1.46,
+      "p95": 2.2,
+      "p99": 2.67,
+      "max": 43.08
+    },
+    "duplicateMs": {
+      "count": 100,
+      "p50": 1.31,
+      "p95": 2.07,
+      "p99": 2.56,
+      "max": 2.86
+    },
+    "receipts": {
+      "accepted": 200,
+      "again:duplicate": 100
+    },
+    "hookWithAnswerMs": {
+      "count": 20,
+      "p50": 18.82,
+      "p95": 20.6,
+      "p99": 21.35,
+      "max": 21.35
+    },
+    "hookNothingListeningMs": {
+      "count": 10,
+      "p50": 2025.95,
+      "p95": 2036.53,
+      "p99": 2036.53,
+      "max": 2036.53
+    },
+    "hookSilentListenerMs": {
+      "count": 3,
+      "p50": 2041.04,
+      "p95": 2041.94,
+      "p99": 2041.94,
+      "max": 2041.94
+    },
+    "hookExitCodes": [
+      0
+    ]
+  },
+  "finalRssMiB": 29.1,
+  "run": "https://github.com/OmegaMc1331/agent-bridge/actions/runs/50485835350"
+}
