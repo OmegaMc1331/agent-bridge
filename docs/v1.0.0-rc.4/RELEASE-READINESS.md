@@ -2,6 +2,8 @@
 
 The 45 acceptance criteria of the final qualification, with the wording as given, their status after [Final Qualification II](../final-qualification-ii/RELEASE-READINESS.md) (on the published v1.0.0-rc.3) and on this candidate (the product code of `d38b3e4`, published on 2026-12-20 as v1.0.0-rc.4 from `3253165`). Status: **PASS**, **FAIL**, **PARTIAL**, **NOT TESTED**, **BLOCKED**. A missing proof is never a PASS. Forty criteria are critical; FQ-AC11, FQ-AC13, FQ-AC16, FQ-AC22 and FQ-AC25 are not. No threshold was changed. READY FOR STABLE RELEASE would need every critical criterion to PASS; this candidate is not proposed for the stable release.
 
+**v1.0.0 was released on 2026-12-20** from the same product code, on these statuses and five exceptions the maintainer approved for FQ-AC06, FQ-AC14, FQ-AC20, FQ-AC25 and FQ-AC30. The statuses below are unchanged; the exceptions are not passes ([release report](../V1.0.0_RELEASE_REPORT.md)).
+
 **Published on 2026-12-20** as the pre-release v1.0.0-rc.4 (tag `1d5bd63` on `3253165`, the same product code as `d38b3e4`); the checks on the published files and binaries all passed, and no status below changed with them ([PUBLICATION](PUBLICATION.md)).
 
 **On this candidate (2026-12-19):** 40 PASS, 3 PARTIAL, 0 FAIL, 1 BLOCKED, 1 NOT TESTED. Critical: 36 of 40 PASS; not PASS: FQ-AC06 (BLOCKED), FQ-AC14 (PARTIAL), FQ-AC20 (PARTIAL), FQ-AC30 (PARTIAL).

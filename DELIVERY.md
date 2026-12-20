@@ -1,8 +1,40 @@
 # Agent Bridge — Delivery report
 
-Latest release candidate: **Agent Bridge v1.0.0-rc.4 — Security & Reliability Hardening**, a GitHub pre-release published on 2026-12-20 (below). The rest of this file is kept as it was, from the rc.3 report on.
+Latest release: **Agent Bridge v1.0.0 — First Stable Release**, published on 2026-12-20 (below). Before it, **v1.0.0-rc.4 — Security & Reliability Hardening**, a GitHub pre-release published the same day. The rest of this file is kept as it was, from the rc.3 report on.
 
 Release, at the time of the rc.3 report: **Agent Bridge v1.0.0-rc.3 — Final Reliability Fixes**, a GitHub pre-release. v0.5.1 stays the latest stable release. The candidate is v1.0.0-rc.2 with the fixes its [final qualification](docs/FINAL_QUALIFICATION.md) asked for, and nothing else. The reports of the earlier candidates are DELIVERY.md at their tags: [v1.0.0-rc.1](https://github.com/OmegaMc1331/agent-bridge/blob/v1.0.0-rc.1/DELIVERY.md), [v1.0.0-rc.2](https://github.com/OmegaMc1331/agent-bridge/blob/v1.0.0-rc.2/DELIVERY.md) and, for the final qualification of rc.2, [this file at `9688d62`](https://github.com/OmegaMc1331/agent-bridge/blob/9688d62/DELIVERY.md).
+
+## v1.0.0: stable release (2026-12-20)
+
+**Agent Bridge v1.0.0 — First Stable Release** is published as the latest release, with the maintainer's approval: [release](https://github.com/OmegaMc1331/agent-bridge/releases/tag/v1.0.0). Report: [V1.0.0_RELEASE_REPORT.md](docs/V1.0.0_RELEASE_REPORT.md).
+
+- **Verdict: V1.0.0 RELEASED AND VERIFIED**, with five exceptions the maintainer approved. They are not passes.
+- **Identity:**
+  - The release commit `9abb538` holds the product code of `d38b3e4`, qualified as v1.0.0-rc.4, with only the version changed.
+  - The tag `v1.0.0` is annotated, object `cf4c7ff`, by OmegaMc1331.
+  - `main` was fast-forwarded from `35f3ef9`. The earlier tags and releases are unchanged, and the release candidates stay pre-releases.
+- **Before publication:**
+  - CI passed, 24 of 24, on the release branch ([50636706840](https://github.com/OmegaMc1331/agent-bridge/actions/runs/50636706840)) and on `main` ([50640264000](https://github.com/OmegaMc1331/agent-bridge/actions/runs/50640264000)). `cargo audit` and `npm audit` found 0 vulnerabilities.
+  - The release's candidate archives were installed over seven earlier releases on the five targets, 35 of 35 ([50640001598](https://github.com/OmegaMc1331/agent-bridge/actions/runs/50640001598)).
+- **Release workflow [50643064299](https://github.com/OmegaMc1331/agent-bridge/actions/runs/50643064299):** 26 of 26 on the first attempt. It published the five archives, the two SDK packages and `SHA256SUMS` (`63b14209…`), with build attestations, and checked them after publication on the five targets.
+- **After publication:**
+  - checksums and attestations verified on a downloaded copy;
+  - upgrades from v0.4.0 to rc.4, 35 of 35 ([50645941208](https://github.com/OmegaMc1331/agent-bridge/actions/runs/50645941208));
+  - the runtime scenarios S-01 to S-13 on the published binaries of the five targets, all passed ([50645944063](https://github.com/OmegaMc1331/agent-bridge/actions/runs/50645944063)).
+- **Gates:**
+  - FQ2-F01, F02 and F05 stay fixed, with no product code changed.
+  - Revocation stays within the 1-second bound.
+  - Revocations answered `200` held through kills, and `503` answers follow the invariants.
+  - No unresolved critical or high-severity product defect remains.
+- **Criteria unchanged:** 40 PASS, 3 PARTIAL, 1 BLOCKED, 1 NOT TESTED; 36 of 40 critical PASS.
+- **Exceptions approved by the maintainer:**
+  - FQ-AC06: S-16 deferred to v1.1.0.
+  - FQ-AC30: accepted on the two hosted 4-hour Windows S-15 runs, whose evidence and commit were verified.
+  - FQ-AC14: accepted on the Claude Code turns already run.
+  - FQ-AC20: FQ2-F08 accepted as a known limitation of WebKit on macOS Intel.
+  - FQ-AC25: screen reader pass deferred.
+- **Reported:** against v0.5.1, the full terminal snapshot on Linux x64 meets the historical regression test in one of two runs: 0.72 → 0.89 ms, p = 0.008. It comes from before v1.0.0-rc.3, for a cause not established. FQ-AC40 asks only that it be investigated and documented.
+- **Git:** every commit authored by OmegaMc1331, with no trailer. Nothing was forced or amended. No package registry was used.
 
 ## v1.0.0-rc.4: publication (2026-12-20)
 
