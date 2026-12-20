@@ -150,6 +150,31 @@ What these show:
 - **The answer costs a disk sync.** On the Windows runner it takes about 5 ms, 10 ms on the idle machine of `quiet`, with a long tail under load: in `load`, P95 110 ms, P99 424 ms, and one answer of 2,071 ms whose token had been refused at 0.7 ms and whose stream had been told at 0.6 ms. rc.3's answers in `load` on Windows were 0.8 / 1.3 / 50.9 / 2,192.5 ms. On Linux and macOS the answer stays under 31 ms.
 - **Daemon warnings** were the expected ones: slow statements while the lock was held, a write given up in `refused-write`, and in `restart` one recording of token use refused by a closing pool.
 
+### Before publication: what an answer promises
+
+Added on 2026-12-20, before publication, at the maintainer's request to clarify FQ2-F02: the `recovery` scenario of `scripts/revocation.mjs` (commit `96447a1`, which changes no product code). Each run is one of these:
+
+- **200, then killed:** the write lock is held so that only `revocations.pending` can record the revocation. The daemon is killed as soon as it answers.
+- **503, then killed:** the pending file is replaced by a folder and the database refuses the write, so that nothing can record it. The daemon is then killed, and storage is repaired.
+- **503, storage repaired, then stopped:** as above, but storage is repaired while the daemon runs, then the daemon is stopped.
+
+After each 503, the revocation is made again and the daemon killed as soon as it answers. After every restart, a token that was never revoked is checked inside its scope and outside it.
+
+Runtime qualification [50572117402](https://github.com/OmegaMc1331/agent-bridge/actions/runs/50572117402), release builds of `96447a1`, product code of `d38b3e4`:
+
+| System | Binary SHA-256 | 200, then killed: held after the restart | 503 `revocation_not_saved`: refused while running, told within | 503: after the restart | Made again, then killed: held | Never-revoked token: inside / outside its scope | Result |
+|---|---|---|---|---|---|---|---|
+| Linux x64 | `ee5d8076c2e7…` | 25 of 25, recorded | 25 of 25 (13 killed, 12 stopped), 2.6 ms | accepted, not recorded, listed `active`: 25 of 25 | 25 of 25, recorded | `200` / `403 insufficient_scope` in every check | PASS |
+| Windows | `15c412dcd2c5…` | 25 of 25, recorded | 25 of 25 (13, 12), 1.0 ms | the same, 25 of 25 | 25 of 25, recorded | the same | PASS |
+| macOS Apple silicon | `baecd6b9ffab…` | 25 of 25, recorded | 25 of 25 (13, 12), 2.6 ms | the same, 25 of 25 | 25 of 25, recorded | the same | PASS |
+| Windows 11, local | `03fb55a27b91…` (the CI build of `7bc082a`) | 4 of 4, recorded | 4 of 4 (2, 2), 3.1 ms | the same, 4 of 4 | 4 of 4, recorded | the same | PASS |
+
+- **The answers match the guarantees.** No `503` was followed by a revocation the restart kept, and no `200` by one it lost.
+- **The listing while the daemon runs.** After a `503` the token was listed as `revoked` in every run, as it is refused. The listing does not show that the revocation was not saved; the `503` answer does. This is now stated in [SECURITY-INVARIANTS.md](SECURITY-INVARIANTS.md#r5-a-revocation-that-cannot-be-saved-says-so).
+- **The other token's access stayed the same throughout:** it was let in within its scope and refused outside it while the daemon ran and after every restart.
+
+Evidence: [evidence/pre-publication/recovery](evidence/pre-publication/recovery).
+
 ## Storage campaign
 
 `scripts/storage-faults.mjs`, run by the qualification workflow's `storage` job on Windows, Linux and macOS. Each cycle holds the database's write lock for 1, 5, 15, 30 or 60 s. Meanwhile, a session's program exits, a token is revoked, a token and a session are created, and a session is renamed. A valid token and the revoked one are then used. A last cycle makes the database refuse the end of runs with an error that is not a lock.
@@ -281,7 +306,11 @@ The two stable flags were investigated with a second run against rc.3, which iso
 - **On macOS**, only 18 and 20 of 63 rows are stable against rc.3. The flagged rows include paths this candidate does not change: the echo of a keystroke, reconnection and the terminal's snapshot moved by 11 % to 61 %. The flag of create, stop and delete with Git on Apple silicon goes the other way on Intel (-22.9 %). The final qualification of rc.2 saw the same operation move this way on the same runners, 31.7 → 37.6 ms ([RESULTS.md](../final-qualification/RESULTS.md)).
 - **What this candidate changes on that path**, the retry of a write that meets a busy database, adds no wait when the database is free. One attempt is made, behind a semaphore of two writers that is free when nothing waits.
 
-Evidence: [evidence/performance](evidence/performance), the comparisons of both runs and the integration API's measurements.
+**Run again before publication**, at the maintainer's request to determine the two stable deviations' effect on the criterion: run [50572126398](https://github.com/OmegaMc1331/agent-bridge/actions/runs/50572126398) on `96447a1`, v0.5.1 against the same candidate code, five pairs on each target. Neither deviation was flagged again: create, stop and delete p50 on Linux x64 was 8.88 → 9.12 ms (+2.7 %), and with Git p95 on macOS Apple silicon 33.68 → 34.68 ms (+3 %). Two other rows were flagged as stable, both on Linux x64: the full snapshot p50, 0.72 → 0.89 ms (+23.6 %) alone and 0.71 → 0.79 ms (+11.3 %) with Git. Windows, Linux Arm, macOS Apple silicon and macOS Intel: none.
+
+The full snapshot on Linux x64 was slower than v0.5.1 in the first run too, +30.5 % and +21.8 %, but too spread to count as stable. It is 0.1 to 0.25 ms on a measure under 1.1 ms. Against rc.3 it is +2 %, -12.1 % and -7.9 %: it is not this candidate's doing. Neither v0.5.1 against rc.2 nor rc.2 against rc.3 flagged it, and which of the changes since v0.5.1 adds up to it was not established. How these findings bear on FQ-AC40 is in [PUBLICATION.md](PUBLICATION.md#the-two-stable-performance-deviations-against-v051).
+
+Evidence: [evidence/performance](evidence/performance), the comparisons of the three runs and the integration API's measurements.
 
 ## S-14
 

@@ -45,12 +45,22 @@ If the file exists but cannot be read, the daemon does not start: it may hold re
 - `rc4_a_revocation_that_took_effect_survives_a_restart_while_the_database_stays_locked`: the write lock is held through the revocation and the stop. After a restart the token is refused, and the database holds the revocation with the time of the answer. With rc.3's code this test fails: the token is accepted after the restart.
 - `rc4_a_revocation_the_database_refuses_is_kept_and_written_after_a_restart`: a trigger makes the database refuse the write with an error that is not a lock. The answer is `200` and the file holds the revocation. After a restart the token is refused and the database holds it.
 - The revocation campaign: `failed-write` (lock of 7 s), `refused-write` (trigger), `restart` (stopped during the request) and `killed` (process killed from 8 ms before to 30 ms after the request, with the lock held in every other run). In every run the database agrees with what the daemon does after the restart.
+- The revocation campaign's `recovery` scenario, added before publication: the write lock is held so that only the file can record the revocation, and the daemon is killed as soon as it answers `200`. After the restart the token is refused, the database holds the revocation, and a token never revoked keeps exactly its access: let in within its scope, `403 insufficient_scope` outside it. 75 runs on Linux, Windows and macOS, all held ([REGRESSION-RESULTS.md](REGRESSION-RESULTS.md#before-publication-what-an-answer-promises)).
 
 ### R5: a revocation that cannot be saved says so
 
 If neither the file nor the database can be written, the answer is `503 revocation_not_saved`. The token is refused from then on while this daemon runs, and its streams have ended. The message says that it would be accepted again after a restart, and asks the user to revoke it again. Repeating the revocation once storage works saves it and answers `200`. This is the conservative recovery policy for a storage failure: Agent Bridge does not claim a durability it does not have, and the token is not released in the meantime.
 
+What the user sees meanwhile, and what is not done for them:
+
+- While the daemon runs, the token is listed as `revoked`, because it is refused. The listing does not say whether the revocation was saved: the `503` answer, whose message the web interface shows, and the error in the log say so.
+- Nothing tries to save it later. It is in neither the file nor the database, so the minute's retry of pending revocations does not see it, even once storage works again.
+- After a restart, whether the daemon was stopped or killed, the token is listed as `active` and accepted, as the answer said.
+
+Tests:
+
 - `rc4_a_revocation_that_cannot_be_saved_says_so_and_can_be_repeated`.
+- The `recovery` scenario: the pending file is replaced by a folder and the database refuses the write. The answer is `503 revocation_not_saved` and the token is refused, its streams told within 3 ms. Then the daemon is killed, or storage is repaired and the daemon stopped. After the restart the token is accepted again and the database does not hold the revocation, as the answer said. Made again, the revocation answers `200` and holds across another kill. A token never revoked keeps exactly its access throughout. 75 runs on Linux, Windows and macOS, all as described.
 
 ### R6: repeating a revocation changes nothing
 
