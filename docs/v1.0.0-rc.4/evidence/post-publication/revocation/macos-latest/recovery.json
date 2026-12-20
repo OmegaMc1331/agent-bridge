@@ -1,0 +1,1335 @@
+{
+  "machine": {
+    "os": "Darwin 25.6.0",
+    "platform": "darwin",
+    "arch": "arm64",
+    "cpu": "Apple M1 (Virtual)",
+    "cores": 3,
+    "memoryGiB": 7,
+    "node": "v24.24.0",
+    "commit": "3253165"
+  },
+  "binary": {
+    "sha256": "6e42672d2afe3f27a60f340ee6a5c034d78884a02c4980a0135f0421f6905212",
+    "version": "agent-bridge 1.0.0-rc.4"
+  },
+  "scenario": "recovery",
+  "options": {
+    "runs": 50,
+    "streams": 1,
+    "lockMs": 7000
+  },
+  "runs": [
+    {
+      "run": 0,
+      "kind": "durable",
+      "answer": 200,
+      "answerCode": null,
+      "answeredMs": 3,
+      "told": "token_revoked",
+      "toldMs": 0.5,
+      "afterRestart": "token_revoked",
+      "recordedAfterRestart": true,
+      "listedAfterRestart": "revoked",
+      "accessAfterRestart": {
+        "inside": 200,
+        "outside": "insufficient_scope"
+      }
+    },
+    {
+      "run": 1,
+      "kind": "unsaved-killed",
+      "answer": 503,
+      "answerCode": "revocation_not_saved",
+      "answerSaysRestart": true,
+      "answeredMs": 1.5,
+      "told": "token_revoked",
+      "toldMs": 0.6,
+      "whileRunning": "token_revoked",
+      "listedWhileRunning": "revoked",
+      "recordedWhileRunning": false,
+      "pendingWhileRunning": 0,
+      "accessWhileRunning": {
+        "inside": 200,
+        "outside": "insufficient_scope"
+      },
+      "afterRestart": 200,
+      "recordedAfterRestart": false,
+      "listedAfterRestart": "active",
+      "accessAfterRestart": {
+        "inside": 200,
+        "outside": "insufficient_scope"
+      },
+      "again": 200,
+      "afterAgain": "token_revoked",
+      "recordedAfterAgain": true,
+      "accessAfterAgain": {
+        "inside": 200,
+        "outside": "insufficient_scope"
+      }
+    },
+    {
+      "run": 2,
+      "kind": "durable",
+      "answer": 200,
+      "answerCode": null,
+      "answeredMs": 2,
+      "told": "token_revoked",
+      "toldMs": 0.4,
+      "afterRestart": "token_revoked",
+      "recordedAfterRestart": true,
+      "listedAfterRestart": "revoked",
+      "accessAfterRestart": {
+        "inside": 200,
+        "outside": "insufficient_scope"
+      }
+    },
+    {
+      "run": 3,
+      "kind": "unsaved-repaired",
+      "answer": 503,
+      "answerCode": "revocation_not_saved",
+      "answerSaysRestart": true,
+      "answeredMs": 1.5,
+      "told": "token_revoked",
+      "toldMs": 0.6,
+      "whileRunning": "token_revoked",
+      "listedWhileRunning": "revoked",
+      "recordedWhileRunning": false,
+      "pendingWhileRunning": 0,
+      "accessWhileRunning": {
+        "inside": 200,
+        "outside": "insufficient_scope"
+      },
+      "recordedOnceRepaired": false,
+      "afterRestart": 200,
+      "recordedAfterRestart": false,
+      "listedAfterRestart": "active",
+      "accessAfterRestart": {
+        "inside": 200,
+        "outside": "insufficient_scope"
+      },
+      "again": 200,
+      "afterAgain": "token_revoked",
+      "recordedAfterAgain": true,
+      "accessAfterAgain": {
+        "inside": 200,
+        "outside": "insufficient_scope"
+      }
+    },
+    {
+      "run": 4,
+      "kind": "durable",
+      "answer": 200,
+      "answerCode": null,
+      "answeredMs": 2.4,
+      "told": "token_revoked",
+      "toldMs": 0.4,
+      "afterRestart": "token_revoked",
+      "recordedAfterRestart": true,
+      "listedAfterRestart": "revoked",
+      "accessAfterRestart": {
+        "inside": 200,
+        "outside": "insufficient_scope"
+      }
+    },
+    {
+      "run": 5,
+      "kind": "unsaved-killed",
+      "answer": 503,
+      "answerCode": "revocation_not_saved",
+      "answerSaysRestart": true,
+      "answeredMs": 1.3,
+      "told": "token_revoked",
+      "toldMs": 0.6,
+      "whileRunning": "token_revoked",
+      "listedWhileRunning": "revoked",
+      "recordedWhileRunning": false,
+      "pendingWhileRunning": 0,
+      "accessWhileRunning": {
+        "inside": 200,
+        "outside": "insufficient_scope"
+      },
+      "afterRestart": 200,
+      "recordedAfterRestart": false,
+      "listedAfterRestart": "active",
+      "accessAfterRestart": {
+        "inside": 200,
+        "outside": "insufficient_scope"
+      },
+      "again": 200,
+      "afterAgain": "token_revoked",
+      "recordedAfterAgain": true,
+      "accessAfterAgain": {
+        "inside": 200,
+        "outside": "insufficient_scope"
+      }
+    },
+    {
+      "run": 6,
+      "kind": "durable",
+      "answer": 200,
+      "answerCode": null,
+      "answeredMs": 1.7,
+      "told": "token_revoked",
+      "toldMs": 0.4,
+      "afterRestart": "token_revoked",
+      "recordedAfterRestart": true,
+      "listedAfterRestart": "revoked",
+      "accessAfterRestart": {
+        "inside": 200,
+        "outside": "insufficient_scope"
+      }
+    },
+    {
+      "run": 7,
+      "kind": "unsaved-repaired",
+      "answer": 503,
+      "answerCode": "revocation_not_saved",
+      "answerSaysRestart": true,
+      "answeredMs": 1.4,
+      "told": "token_revoked",
+      "toldMs": 0.6,
+      "whileRunning": "token_revoked",
+      "listedWhileRunning": "revoked",
+      "recordedWhileRunning": false,
+      "pendingWhileRunning": 0,
+      "accessWhileRunning": {
+        "inside": 200,
+        "outside": "insufficient_scope"
+      },
+      "recordedOnceRepaired": false,
+      "afterRestart": 200,
+      "recordedAfterRestart": false,
+      "listedAfterRestart": "active",
+      "accessAfterRestart": {
+        "inside": 200,
+        "outside": "insufficient_scope"
+      },
+      "again": 200,
+      "afterAgain": "token_revoked",
+      "recordedAfterAgain": true,
+      "accessAfterAgain": {
+        "inside": 200,
+        "outside": "insufficient_scope"
+      }
+    },
+    {
+      "run": 8,
+      "kind": "durable",
+      "answer": 200,
+      "answerCode": null,
+      "answeredMs": 1.7,
+      "told": "token_revoked",
+      "toldMs": 0.5,
+      "afterRestart": "token_revoked",
+      "recordedAfterRestart": true,
+      "listedAfterRestart": "revoked",
+      "accessAfterRestart": {
+        "inside": 200,
+        "outside": "insufficient_scope"
+      }
+    },
+    {
+      "run": 9,
+      "kind": "unsaved-killed",
+      "answer": 503,
+      "answerCode": "revocation_not_saved",
+      "answerSaysRestart": true,
+      "answeredMs": 2.3,
+      "told": "token_revoked",
+      "toldMs": 1.1,
+      "whileRunning": "token_revoked",
+      "listedWhileRunning": "revoked",
+      "recordedWhileRunning": false,
+      "pendingWhileRunning": 0,
+      "accessWhileRunning": {
+        "inside": 200,
+        "outside": "insufficient_scope"
+      },
+      "afterRestart": 200,
+      "recordedAfterRestart": false,
+      "listedAfterRestart": "active",
+      "accessAfterRestart": {
+        "inside": 200,
+        "outside": "insufficient_scope"
+      },
+      "again": 200,
+      "afterAgain": "token_revoked",
+      "recordedAfterAgain": true,
+      "accessAfterAgain": {
+        "inside": 200,
+        "outside": "insufficient_scope"
+      }
+    },
+    {
+      "run": 10,
+      "kind": "durable",
+      "answer": 200,
+      "answerCode": null,
+      "answeredMs": 2.3,
+      "told": "token_revoked",
+      "toldMs": 0.6,
+      "afterRestart": "token_revoked",
+      "recordedAfterRestart": true,
+      "listedAfterRestart": "revoked",
+      "accessAfterRestart": {
+        "inside": 200,
+        "outside": "insufficient_scope"
+      }
+    },
+    {
+      "run": 11,
+      "kind": "unsaved-repaired",
+      "answer": 503,
+      "answerCode": "revocation_not_saved",
+      "answerSaysRestart": true,
+      "answeredMs": 1.2,
+      "told": "token_revoked",
+      "toldMs": 0.7,
+      "whileRunning": "token_revoked",
+      "listedWhileRunning": "revoked",
+      "recordedWhileRunning": false,
+      "pendingWhileRunning": 0,
+      "accessWhileRunning": {
+        "inside": 200,
+        "outside": "insufficient_scope"
+      },
+      "recordedOnceRepaired": false,
+      "afterRestart": 200,
+      "recordedAfterRestart": false,
+      "listedAfterRestart": "active",
+      "accessAfterRestart": {
+        "inside": 200,
+        "outside": "insufficient_scope"
+      },
+      "again": 200,
+      "afterAgain": "token_revoked",
+      "recordedAfterAgain": true,
+      "accessAfterAgain": {
+        "inside": 200,
+        "outside": "insufficient_scope"
+      }
+    },
+    {
+      "run": 12,
+      "kind": "durable",
+      "answer": 200,
+      "answerCode": null,
+      "answeredMs": 2,
+      "told": "token_revoked",
+      "toldMs": 0.4,
+      "afterRestart": "token_revoked",
+      "recordedAfterRestart": true,
+      "listedAfterRestart": "revoked",
+      "accessAfterRestart": {
+        "inside": 200,
+        "outside": "insufficient_scope"
+      }
+    },
+    {
+      "run": 13,
+      "kind": "unsaved-killed",
+      "answer": 503,
+      "answerCode": "revocation_not_saved",
+      "answerSaysRestart": true,
+      "answeredMs": 1.6,
+      "told": "token_revoked",
+      "toldMs": 0.8,
+      "whileRunning": "token_revoked",
+      "listedWhileRunning": "revoked",
+      "recordedWhileRunning": false,
+      "pendingWhileRunning": 0,
+      "accessWhileRunning": {
+        "inside": 200,
+        "outside": "insufficient_scope"
+      },
+      "afterRestart": 200,
+      "recordedAfterRestart": false,
+      "listedAfterRestart": "active",
+      "accessAfterRestart": {
+        "inside": 200,
+        "outside": "insufficient_scope"
+      },
+      "again": 200,
+      "afterAgain": "token_revoked",
+      "recordedAfterAgain": true,
+      "accessAfterAgain": {
+        "inside": 200,
+        "outside": "insufficient_scope"
+      }
+    },
+    {
+      "run": 14,
+      "kind": "durable",
+      "answer": 200,
+      "answerCode": null,
+      "answeredMs": 2.7,
+      "told": "token_revoked",
+      "toldMs": 0.4,
+      "afterRestart": "token_revoked",
+      "recordedAfterRestart": true,
+      "listedAfterRestart": "revoked",
+      "accessAfterRestart": {
+        "inside": 200,
+        "outside": "insufficient_scope"
+      }
+    },
+    {
+      "run": 15,
+      "kind": "unsaved-repaired",
+      "answer": 503,
+      "answerCode": "revocation_not_saved",
+      "answerSaysRestart": true,
+      "answeredMs": 1,
+      "told": "token_revoked",
+      "toldMs": 0.4,
+      "whileRunning": "token_revoked",
+      "listedWhileRunning": "revoked",
+      "recordedWhileRunning": false,
+      "pendingWhileRunning": 0,
+      "accessWhileRunning": {
+        "inside": 200,
+        "outside": "insufficient_scope"
+      },
+      "recordedOnceRepaired": false,
+      "afterRestart": 200,
+      "recordedAfterRestart": false,
+      "listedAfterRestart": "active",
+      "accessAfterRestart": {
+        "inside": 200,
+        "outside": "insufficient_scope"
+      },
+      "again": 200,
+      "afterAgain": "token_revoked",
+      "recordedAfterAgain": true,
+      "accessAfterAgain": {
+        "inside": 200,
+        "outside": "insufficient_scope"
+      }
+    },
+    {
+      "run": 16,
+      "kind": "durable",
+      "answer": 200,
+      "answerCode": null,
+      "answeredMs": 1.2,
+      "told": "token_revoked",
+      "toldMs": 0.2,
+      "afterRestart": "token_revoked",
+      "recordedAfterRestart": true,
+      "listedAfterRestart": "revoked",
+      "accessAfterRestart": {
+        "inside": 200,
+        "outside": "insufficient_scope"
+      }
+    },
+    {
+      "run": 17,
+      "kind": "unsaved-killed",
+      "answer": 503,
+      "answerCode": "revocation_not_saved",
+      "answerSaysRestart": true,
+      "answeredMs": 1.4,
+      "told": "token_revoked",
+      "toldMs": 0.6,
+      "whileRunning": "token_revoked",
+      "listedWhileRunning": "revoked",
+      "recordedWhileRunning": false,
+      "pendingWhileRunning": 0,
+      "accessWhileRunning": {
+        "inside": 200,
+        "outside": "insufficient_scope"
+      },
+      "afterRestart": 200,
+      "recordedAfterRestart": false,
+      "listedAfterRestart": "active",
+      "accessAfterRestart": {
+        "inside": 200,
+        "outside": "insufficient_scope"
+      },
+      "again": 200,
+      "afterAgain": "token_revoked",
+      "recordedAfterAgain": true,
+      "accessAfterAgain": {
+        "inside": 200,
+        "outside": "insufficient_scope"
+      }
+    },
+    {
+      "run": 18,
+      "kind": "durable",
+      "answer": 200,
+      "answerCode": null,
+      "answeredMs": 1.8,
+      "told": "token_revoked",
+      "toldMs": 0.4,
+      "afterRestart": "token_revoked",
+      "recordedAfterRestart": true,
+      "listedAfterRestart": "revoked",
+      "accessAfterRestart": {
+        "inside": 200,
+        "outside": "insufficient_scope"
+      }
+    },
+    {
+      "run": 19,
+      "kind": "unsaved-repaired",
+      "answer": 503,
+      "answerCode": "revocation_not_saved",
+      "answerSaysRestart": true,
+      "answeredMs": 1.1,
+      "told": "token_revoked",
+      "toldMs": 0.4,
+      "whileRunning": "token_revoked",
+      "listedWhileRunning": "revoked",
+      "recordedWhileRunning": false,
+      "pendingWhileRunning": 0,
+      "accessWhileRunning": {
+        "inside": 200,
+        "outside": "insufficient_scope"
+      },
+      "recordedOnceRepaired": false,
+      "afterRestart": 200,
+      "recordedAfterRestart": false,
+      "listedAfterRestart": "active",
+      "accessAfterRestart": {
+        "inside": 200,
+        "outside": "insufficient_scope"
+      },
+      "again": 200,
+      "afterAgain": "token_revoked",
+      "recordedAfterAgain": true,
+      "accessAfterAgain": {
+        "inside": 200,
+        "outside": "insufficient_scope"
+      }
+    },
+    {
+      "run": 20,
+      "kind": "durable",
+      "answer": 200,
+      "answerCode": null,
+      "answeredMs": 1.1,
+      "told": "token_revoked",
+      "toldMs": 0.3,
+      "afterRestart": "token_revoked",
+      "recordedAfterRestart": true,
+      "listedAfterRestart": "revoked",
+      "accessAfterRestart": {
+        "inside": 200,
+        "outside": "insufficient_scope"
+      }
+    },
+    {
+      "run": 21,
+      "kind": "unsaved-killed",
+      "answer": 503,
+      "answerCode": "revocation_not_saved",
+      "answerSaysRestart": true,
+      "answeredMs": 0.8,
+      "told": "token_revoked",
+      "toldMs": 0.4,
+      "whileRunning": "token_revoked",
+      "listedWhileRunning": "revoked",
+      "recordedWhileRunning": false,
+      "pendingWhileRunning": 0,
+      "accessWhileRunning": {
+        "inside": 200,
+        "outside": "insufficient_scope"
+      },
+      "afterRestart": 200,
+      "recordedAfterRestart": false,
+      "listedAfterRestart": "active",
+      "accessAfterRestart": {
+        "inside": 200,
+        "outside": "insufficient_scope"
+      },
+      "again": 200,
+      "afterAgain": "token_revoked",
+      "recordedAfterAgain": true,
+      "accessAfterAgain": {
+        "inside": 200,
+        "outside": "insufficient_scope"
+      }
+    },
+    {
+      "run": 22,
+      "kind": "durable",
+      "answer": 200,
+      "answerCode": null,
+      "answeredMs": 1.6,
+      "told": "token_revoked",
+      "toldMs": 0.4,
+      "afterRestart": "token_revoked",
+      "recordedAfterRestart": true,
+      "listedAfterRestart": "revoked",
+      "accessAfterRestart": {
+        "inside": 200,
+        "outside": "insufficient_scope"
+      }
+    },
+    {
+      "run": 23,
+      "kind": "unsaved-repaired",
+      "answer": 503,
+      "answerCode": "revocation_not_saved",
+      "answerSaysRestart": true,
+      "answeredMs": 0.6,
+      "told": "token_revoked",
+      "toldMs": 0.3,
+      "whileRunning": "token_revoked",
+      "listedWhileRunning": "revoked",
+      "recordedWhileRunning": false,
+      "pendingWhileRunning": 0,
+      "accessWhileRunning": {
+        "inside": 200,
+        "outside": "insufficient_scope"
+      },
+      "recordedOnceRepaired": false,
+      "afterRestart": 200,
+      "recordedAfterRestart": false,
+      "listedAfterRestart": "active",
+      "accessAfterRestart": {
+        "inside": 200,
+        "outside": "insufficient_scope"
+      },
+      "again": 200,
+      "afterAgain": "token_revoked",
+      "recordedAfterAgain": true,
+      "accessAfterAgain": {
+        "inside": 200,
+        "outside": "insufficient_scope"
+      }
+    },
+    {
+      "run": 24,
+      "kind": "durable",
+      "answer": 200,
+      "answerCode": null,
+      "answeredMs": 1.2,
+      "told": "token_revoked",
+      "toldMs": 0.3,
+      "afterRestart": "token_revoked",
+      "recordedAfterRestart": true,
+      "listedAfterRestart": "revoked",
+      "accessAfterRestart": {
+        "inside": 200,
+        "outside": "insufficient_scope"
+      }
+    },
+    {
+      "run": 25,
+      "kind": "unsaved-killed",
+      "answer": 503,
+      "answerCode": "revocation_not_saved",
+      "answerSaysRestart": true,
+      "answeredMs": 1,
+      "told": "token_revoked",
+      "toldMs": 0.4,
+      "whileRunning": "token_revoked",
+      "listedWhileRunning": "revoked",
+      "recordedWhileRunning": false,
+      "pendingWhileRunning": 0,
+      "accessWhileRunning": {
+        "inside": 200,
+        "outside": "insufficient_scope"
+      },
+      "afterRestart": 200,
+      "recordedAfterRestart": false,
+      "listedAfterRestart": "active",
+      "accessAfterRestart": {
+        "inside": 200,
+        "outside": "insufficient_scope"
+      },
+      "again": 200,
+      "afterAgain": "token_revoked",
+      "recordedAfterAgain": true,
+      "accessAfterAgain": {
+        "inside": 200,
+        "outside": "insufficient_scope"
+      }
+    },
+    {
+      "run": 26,
+      "kind": "durable",
+      "answer": 200,
+      "answerCode": null,
+      "answeredMs": 1.2,
+      "told": "token_revoked",
+      "toldMs": 0.2,
+      "afterRestart": "token_revoked",
+      "recordedAfterRestart": true,
+      "listedAfterRestart": "revoked",
+      "accessAfterRestart": {
+        "inside": 200,
+        "outside": "insufficient_scope"
+      }
+    },
+    {
+      "run": 27,
+      "kind": "unsaved-repaired",
+      "answer": 503,
+      "answerCode": "revocation_not_saved",
+      "answerSaysRestart": true,
+      "answeredMs": 1.2,
+      "told": "token_revoked",
+      "toldMs": 0.5,
+      "whileRunning": "token_revoked",
+      "listedWhileRunning": "revoked",
+      "recordedWhileRunning": false,
+      "pendingWhileRunning": 0,
+      "accessWhileRunning": {
+        "inside": 200,
+        "outside": "insufficient_scope"
+      },
+      "recordedOnceRepaired": false,
+      "afterRestart": 200,
+      "recordedAfterRestart": false,
+      "listedAfterRestart": "active",
+      "accessAfterRestart": {
+        "inside": 200,
+        "outside": "insufficient_scope"
+      },
+      "again": 200,
+      "afterAgain": "token_revoked",
+      "recordedAfterAgain": true,
+      "accessAfterAgain": {
+        "inside": 200,
+        "outside": "insufficient_scope"
+      }
+    },
+    {
+      "run": 28,
+      "kind": "durable",
+      "answer": 200,
+      "answerCode": null,
+      "answeredMs": 1.5,
+      "told": "token_revoked",
+      "toldMs": 0.3,
+      "afterRestart": "token_revoked",
+      "recordedAfterRestart": true,
+      "listedAfterRestart": "revoked",
+      "accessAfterRestart": {
+        "inside": 200,
+        "outside": "insufficient_scope"
+      }
+    },
+    {
+      "run": 29,
+      "kind": "unsaved-killed",
+      "answer": 503,
+      "answerCode": "revocation_not_saved",
+      "answerSaysRestart": true,
+      "answeredMs": 0.9,
+      "told": "token_revoked",
+      "toldMs": 0.3,
+      "whileRunning": "token_revoked",
+      "listedWhileRunning": "revoked",
+      "recordedWhileRunning": false,
+      "pendingWhileRunning": 0,
+      "accessWhileRunning": {
+        "inside": 200,
+        "outside": "insufficient_scope"
+      },
+      "afterRestart": 200,
+      "recordedAfterRestart": false,
+      "listedAfterRestart": "active",
+      "accessAfterRestart": {
+        "inside": 200,
+        "outside": "insufficient_scope"
+      },
+      "again": 200,
+      "afterAgain": "token_revoked",
+      "recordedAfterAgain": true,
+      "accessAfterAgain": {
+        "inside": 200,
+        "outside": "insufficient_scope"
+      }
+    },
+    {
+      "run": 30,
+      "kind": "durable",
+      "answer": 200,
+      "answerCode": null,
+      "answeredMs": 1.1,
+      "told": "token_revoked",
+      "toldMs": 0.2,
+      "afterRestart": "token_revoked",
+      "recordedAfterRestart": true,
+      "listedAfterRestart": "revoked",
+      "accessAfterRestart": {
+        "inside": 200,
+        "outside": "insufficient_scope"
+      }
+    },
+    {
+      "run": 31,
+      "kind": "unsaved-repaired",
+      "answer": 503,
+      "answerCode": "revocation_not_saved",
+      "answerSaysRestart": true,
+      "answeredMs": 0.8,
+      "told": "token_revoked",
+      "toldMs": 0.3,
+      "whileRunning": "token_revoked",
+      "listedWhileRunning": "revoked",
+      "recordedWhileRunning": false,
+      "pendingWhileRunning": 0,
+      "accessWhileRunning": {
+        "inside": 200,
+        "outside": "insufficient_scope"
+      },
+      "recordedOnceRepaired": false,
+      "afterRestart": 200,
+      "recordedAfterRestart": false,
+      "listedAfterRestart": "active",
+      "accessAfterRestart": {
+        "inside": 200,
+        "outside": "insufficient_scope"
+      },
+      "again": 200,
+      "afterAgain": "token_revoked",
+      "recordedAfterAgain": true,
+      "accessAfterAgain": {
+        "inside": 200,
+        "outside": "insufficient_scope"
+      }
+    },
+    {
+      "run": 32,
+      "kind": "durable",
+      "answer": 200,
+      "answerCode": null,
+      "answeredMs": 1.3,
+      "told": "token_revoked",
+      "toldMs": 0.3,
+      "afterRestart": "token_revoked",
+      "recordedAfterRestart": true,
+      "listedAfterRestart": "revoked",
+      "accessAfterRestart": {
+        "inside": 200,
+        "outside": "insufficient_scope"
+      }
+    },
+    {
+      "run": 33,
+      "kind": "unsaved-killed",
+      "answer": 503,
+      "answerCode": "revocation_not_saved",
+      "answerSaysRestart": true,
+      "answeredMs": 0.9,
+      "told": "token_revoked",
+      "toldMs": 0.4,
+      "whileRunning": "token_revoked",
+      "listedWhileRunning": "revoked",
+      "recordedWhileRunning": false,
+      "pendingWhileRunning": 0,
+      "accessWhileRunning": {
+        "inside": 200,
+        "outside": "insufficient_scope"
+      },
+      "afterRestart": 200,
+      "recordedAfterRestart": false,
+      "listedAfterRestart": "active",
+      "accessAfterRestart": {
+        "inside": 200,
+        "outside": "insufficient_scope"
+      },
+      "again": 200,
+      "afterAgain": "token_revoked",
+      "recordedAfterAgain": true,
+      "accessAfterAgain": {
+        "inside": 200,
+        "outside": "insufficient_scope"
+      }
+    },
+    {
+      "run": 34,
+      "kind": "durable",
+      "answer": 200,
+      "answerCode": null,
+      "answeredMs": 1.2,
+      "told": "token_revoked",
+      "toldMs": 0.2,
+      "afterRestart": "token_revoked",
+      "recordedAfterRestart": true,
+      "listedAfterRestart": "revoked",
+      "accessAfterRestart": {
+        "inside": 200,
+        "outside": "insufficient_scope"
+      }
+    },
+    {
+      "run": 35,
+      "kind": "unsaved-repaired",
+      "answer": 503,
+      "answerCode": "revocation_not_saved",
+      "answerSaysRestart": true,
+      "answeredMs": 1.1,
+      "told": "token_revoked",
+      "toldMs": 0.4,
+      "whileRunning": "token_revoked",
+      "listedWhileRunning": "revoked",
+      "recordedWhileRunning": false,
+      "pendingWhileRunning": 0,
+      "accessWhileRunning": {
+        "inside": 200,
+        "outside": "insufficient_scope"
+      },
+      "recordedOnceRepaired": false,
+      "afterRestart": 200,
+      "recordedAfterRestart": false,
+      "listedAfterRestart": "active",
+      "accessAfterRestart": {
+        "inside": 200,
+        "outside": "insufficient_scope"
+      },
+      "again": 200,
+      "afterAgain": "token_revoked",
+      "recordedAfterAgain": true,
+      "accessAfterAgain": {
+        "inside": 200,
+        "outside": "insufficient_scope"
+      }
+    },
+    {
+      "run": 36,
+      "kind": "durable",
+      "answer": 200,
+      "answerCode": null,
+      "answeredMs": 1.1,
+      "told": "token_revoked",
+      "toldMs": 0.3,
+      "afterRestart": "token_revoked",
+      "recordedAfterRestart": true,
+      "listedAfterRestart": "revoked",
+      "accessAfterRestart": {
+        "inside": 200,
+        "outside": "insufficient_scope"
+      }
+    },
+    {
+      "run": 37,
+      "kind": "unsaved-killed",
+      "answer": 503,
+      "answerCode": "revocation_not_saved",
+      "answerSaysRestart": true,
+      "answeredMs": 1.2,
+      "told": "token_revoked",
+      "toldMs": 0.6,
+      "whileRunning": "token_revoked",
+      "listedWhileRunning": "revoked",
+      "recordedWhileRunning": false,
+      "pendingWhileRunning": 0,
+      "accessWhileRunning": {
+        "inside": 200,
+        "outside": "insufficient_scope"
+      },
+      "afterRestart": 200,
+      "recordedAfterRestart": false,
+      "listedAfterRestart": "active",
+      "accessAfterRestart": {
+        "inside": 200,
+        "outside": "insufficient_scope"
+      },
+      "again": 200,
+      "afterAgain": "token_revoked",
+      "recordedAfterAgain": true,
+      "accessAfterAgain": {
+        "inside": 200,
+        "outside": "insufficient_scope"
+      }
+    },
+    {
+      "run": 38,
+      "kind": "durable",
+      "answer": 200,
+      "answerCode": null,
+      "answeredMs": 1.1,
+      "told": "token_revoked",
+      "toldMs": 0.2,
+      "afterRestart": "token_revoked",
+      "recordedAfterRestart": true,
+      "listedAfterRestart": "revoked",
+      "accessAfterRestart": {
+        "inside": 200,
+        "outside": "insufficient_scope"
+      }
+    },
+    {
+      "run": 39,
+      "kind": "unsaved-repaired",
+      "answer": 503,
+      "answerCode": "revocation_not_saved",
+      "answerSaysRestart": true,
+      "answeredMs": 1,
+      "told": "token_revoked",
+      "toldMs": 0.4,
+      "whileRunning": "token_revoked",
+      "listedWhileRunning": "revoked",
+      "recordedWhileRunning": false,
+      "pendingWhileRunning": 0,
+      "accessWhileRunning": {
+        "inside": 200,
+        "outside": "insufficient_scope"
+      },
+      "recordedOnceRepaired": false,
+      "afterRestart": 200,
+      "recordedAfterRestart": false,
+      "listedAfterRestart": "active",
+      "accessAfterRestart": {
+        "inside": 200,
+        "outside": "insufficient_scope"
+      },
+      "again": 200,
+      "afterAgain": "token_revoked",
+      "recordedAfterAgain": true,
+      "accessAfterAgain": {
+        "inside": 200,
+        "outside": "insufficient_scope"
+      }
+    },
+    {
+      "run": 40,
+      "kind": "durable",
+      "answer": 200,
+      "answerCode": null,
+      "answeredMs": 1.3,
+      "told": "token_revoked",
+      "toldMs": 0.2,
+      "afterRestart": "token_revoked",
+      "recordedAfterRestart": true,
+      "listedAfterRestart": "revoked",
+      "accessAfterRestart": {
+        "inside": 200,
+        "outside": "insufficient_scope"
+      }
+    },
+    {
+      "run": 41,
+      "kind": "unsaved-killed",
+      "answer": 503,
+      "answerCode": "revocation_not_saved",
+      "answerSaysRestart": true,
+      "answeredMs": 1.4,
+      "told": "token_revoked",
+      "toldMs": 1,
+      "whileRunning": "token_revoked",
+      "listedWhileRunning": "revoked",
+      "recordedWhileRunning": false,
+      "pendingWhileRunning": 0,
+      "accessWhileRunning": {
+        "inside": 200,
+        "outside": "insufficient_scope"
+      },
+      "afterRestart": 200,
+      "recordedAfterRestart": false,
+      "listedAfterRestart": "active",
+      "accessAfterRestart": {
+        "inside": 200,
+        "outside": "insufficient_scope"
+      },
+      "again": 200,
+      "afterAgain": "token_revoked",
+      "recordedAfterAgain": true,
+      "accessAfterAgain": {
+        "inside": 200,
+        "outside": "insufficient_scope"
+      }
+    },
+    {
+      "run": 42,
+      "kind": "durable",
+      "answer": 200,
+      "answerCode": null,
+      "answeredMs": 2,
+      "told": "token_revoked",
+      "toldMs": 0.4,
+      "afterRestart": "token_revoked",
+      "recordedAfterRestart": true,
+      "listedAfterRestart": "revoked",
+      "accessAfterRestart": {
+        "inside": 200,
+        "outside": "insufficient_scope"
+      }
+    },
+    {
+      "run": 43,
+      "kind": "unsaved-repaired",
+      "answer": 503,
+      "answerCode": "revocation_not_saved",
+      "answerSaysRestart": true,
+      "answeredMs": 1,
+      "told": "token_revoked",
+      "toldMs": 0.5,
+      "whileRunning": "token_revoked",
+      "listedWhileRunning": "revoked",
+      "recordedWhileRunning": false,
+      "pendingWhileRunning": 0,
+      "accessWhileRunning": {
+        "inside": 200,
+        "outside": "insufficient_scope"
+      },
+      "recordedOnceRepaired": false,
+      "afterRestart": 200,
+      "recordedAfterRestart": false,
+      "listedAfterRestart": "active",
+      "accessAfterRestart": {
+        "inside": 200,
+        "outside": "insufficient_scope"
+      },
+      "again": 200,
+      "afterAgain": "token_revoked",
+      "recordedAfterAgain": true,
+      "accessAfterAgain": {
+        "inside": 200,
+        "outside": "insufficient_scope"
+      }
+    },
+    {
+      "run": 44,
+      "kind": "durable",
+      "answer": 200,
+      "answerCode": null,
+      "answeredMs": 1.8,
+      "told": "token_revoked",
+      "toldMs": 0.3,
+      "afterRestart": "token_revoked",
+      "recordedAfterRestart": true,
+      "listedAfterRestart": "revoked",
+      "accessAfterRestart": {
+        "inside": 200,
+        "outside": "insufficient_scope"
+      }
+    },
+    {
+      "run": 45,
+      "kind": "unsaved-killed",
+      "answer": 503,
+      "answerCode": "revocation_not_saved",
+      "answerSaysRestart": true,
+      "answeredMs": 0.9,
+      "told": "token_revoked",
+      "toldMs": 0.4,
+      "whileRunning": "token_revoked",
+      "listedWhileRunning": "revoked",
+      "recordedWhileRunning": false,
+      "pendingWhileRunning": 0,
+      "accessWhileRunning": {
+        "inside": 200,
+        "outside": "insufficient_scope"
+      },
+      "afterRestart": 200,
+      "recordedAfterRestart": false,
+      "listedAfterRestart": "active",
+      "accessAfterRestart": {
+        "inside": 200,
+        "outside": "insufficient_scope"
+      },
+      "again": 200,
+      "afterAgain": "token_revoked",
+      "recordedAfterAgain": true,
+      "accessAfterAgain": {
+        "inside": 200,
+        "outside": "insufficient_scope"
+      }
+    },
+    {
+      "run": 46,
+      "kind": "durable",
+      "answer": 200,
+      "answerCode": null,
+      "answeredMs": 1.6,
+      "told": "token_revoked",
+      "toldMs": 0.4,
+      "afterRestart": "token_revoked",
+      "recordedAfterRestart": true,
+      "listedAfterRestart": "revoked",
+      "accessAfterRestart": {
+        "inside": 200,
+        "outside": "insufficient_scope"
+      }
+    },
+    {
+      "run": 47,
+      "kind": "unsaved-repaired",
+      "answer": 503,
+      "answerCode": "revocation_not_saved",
+      "answerSaysRestart": true,
+      "answeredMs": 0.8,
+      "told": "token_revoked",
+      "toldMs": 0.4,
+      "whileRunning": "token_revoked",
+      "listedWhileRunning": "revoked",
+      "recordedWhileRunning": false,
+      "pendingWhileRunning": 0,
+      "accessWhileRunning": {
+        "inside": 200,
+        "outside": "insufficient_scope"
+      },
+      "recordedOnceRepaired": false,
+      "afterRestart": 200,
+      "recordedAfterRestart": false,
+      "listedAfterRestart": "active",
+      "accessAfterRestart": {
+        "inside": 200,
+        "outside": "insufficient_scope"
+      },
+      "again": 200,
+      "afterAgain": "token_revoked",
+      "recordedAfterAgain": true,
+      "accessAfterAgain": {
+        "inside": 200,
+        "outside": "insufficient_scope"
+      }
+    },
+    {
+      "run": 48,
+      "kind": "durable",
+      "answer": 200,
+      "answerCode": null,
+      "answeredMs": 1.7,
+      "told": "token_revoked",
+      "toldMs": 0.2,
+      "afterRestart": "token_revoked",
+      "recordedAfterRestart": true,
+      "listedAfterRestart": "revoked",
+      "accessAfterRestart": {
+        "inside": 200,
+        "outside": "insufficient_scope"
+      }
+    },
+    {
+      "run": 49,
+      "kind": "unsaved-killed",
+      "answer": 503,
+      "answerCode": "revocation_not_saved",
+      "answerSaysRestart": true,
+      "answeredMs": 0.8,
+      "told": "token_revoked",
+      "toldMs": 0.3,
+      "whileRunning": "token_revoked",
+      "listedWhileRunning": "revoked",
+      "recordedWhileRunning": false,
+      "pendingWhileRunning": 0,
+      "accessWhileRunning": {
+        "inside": 200,
+        "outside": "insufficient_scope"
+      },
+      "afterRestart": 200,
+      "recordedAfterRestart": false,
+      "listedAfterRestart": "active",
+      "accessAfterRestart": {
+        "inside": 200,
+        "outside": "insufficient_scope"
+      },
+      "again": 200,
+      "afterAgain": "token_revoked",
+      "recordedAfterAgain": true,
+      "accessAfterAgain": {
+        "inside": 200,
+        "outside": "insufficient_scope"
+      }
+    }
+  ],
+  "errors": [],
+  "daemonWarnings": {
+    "count": 50,
+    "last": [
+      "2026-12-20T05:39:17.287702Z ERROR could not write a revocation to the pending revocations file token=2faa1b2e224d3b84 error=Is a directory (os error 21) file=/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/agent-bridge-revocation-NcplV8/data/revocations.pending",
+      "2026-12-20T05:39:17.288299Z ERROR a write was given up write=\"record a revocation\" error=database error: error returned from database: (code: 1811) injected storage failure waited_ms=0",
+      "2026-12-20T05:39:24.482397Z ERROR could not write a revocation to the pending revocations file token=453011b3f315cfe4 error=Is a directory (os error 21) file=/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/agent-bridge-revocation-NcplV8/data/revocations.pending",
+      "2026-12-20T05:39:24.482959Z ERROR a write was given up write=\"record a revocation\" error=database error: error returned from database: (code: 1811) injected storage failure waited_ms=0",
+      "2026-12-20T05:39:32.852847Z ERROR could not write a revocation to the pending revocations file token=9d91aa36dd2e0bee error=Is a directory (os error 21) file=/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/agent-bridge-revocation-NcplV8/data/revocations.pending",
+      "2026-12-20T05:39:32.853294Z ERROR a write was given up write=\"record a revocation\" error=database error: error returned from database: (code: 1811) injected storage failure waited_ms=0",
+      "2026-12-20T05:39:40.032928Z ERROR could not write a revocation to the pending revocations file token=c1079f44bc18ff3b error=Is a directory (os error 21) file=/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/agent-bridge-revocation-NcplV8/data/revocations.pending",
+      "2026-12-20T05:39:40.033374Z ERROR a write was given up write=\"record a revocation\" error=database error: error returned from database: (code: 1811) injected storage failure waited_ms=0",
+      "2026-12-20T05:39:48.437317Z ERROR could not write a revocation to the pending revocations file token=ecb0996b687e8cbf error=Is a directory (os error 21) file=/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/agent-bridge-revocation-NcplV8/data/revocations.pending",
+      "2026-12-20T05:39:48.438132Z ERROR a write was given up write=\"record a revocation\" error=database error: error returned from database: (code: 1811) injected storage failure waited_ms=0",
+      "2026-12-20T05:39:55.595228Z ERROR could not write a revocation to the pending revocations file token=baa2a9b5909b8b67 error=Is a directory (os error 21) file=/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/agent-bridge-revocation-NcplV8/data/revocations.pending",
+      "2026-12-20T05:39:55.595817Z ERROR a write was given up write=\"record a revocation\" error=database error: error returned from database: (code: 1811) injected storage failure waited_ms=0",
+      "2026-12-20T05:40:03.999877Z ERROR could not write a revocation to the pending revocations file token=a5e69b6575a6ab5f error=Is a directory (os error 21) file=/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/agent-bridge-revocation-NcplV8/data/revocations.pending",
+      "2026-12-20T05:40:04.000422Z ERROR a write was given up write=\"record a revocation\" error=database error: error returned from database: (code: 1811) injected storage failure waited_ms=0",
+      "2026-12-20T05:40:11.186908Z ERROR could not write a revocation to the pending revocations file token=fb8e1dee49cbe732 error=Is a directory (os error 21) file=/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/agent-bridge-revocation-NcplV8/data/revocations.pending",
+      "2026-12-20T05:40:11.187273Z ERROR a write was given up write=\"record a revocation\" error=database error: error returned from database: (code: 1811) injected storage failure waited_ms=0",
+      "2026-12-20T05:40:19.494163Z ERROR could not write a revocation to the pending revocations file token=81eacc816d332dee error=Is a directory (os error 21) file=/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/agent-bridge-revocation-NcplV8/data/revocations.pending",
+      "2026-12-20T05:40:19.494615Z ERROR a write was given up write=\"record a revocation\" error=database error: error returned from database: (code: 1811) injected storage failure waited_ms=0",
+      "2026-12-20T05:40:26.703397Z ERROR could not write a revocation to the pending revocations file token=e8520ef2e7a4a823 error=Is a directory (os error 21) file=/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/agent-bridge-revocation-NcplV8/data/revocations.pending",
+      "2026-12-20T05:40:26.703805Z ERROR a write was given up write=\"record a revocation\" error=database error: error returned from database: (code: 1811) injected storage failure waited_ms=0",
+      "2026-12-20T05:40:35.028100Z ERROR could not write a revocation to the pending revocations file token=b4a6f00e469d8882 error=Is a directory (os error 21) file=/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/agent-bridge-revocation-NcplV8/data/revocations.pending",
+      "2026-12-20T05:40:35.028415Z ERROR a write was given up write=\"record a revocation\" error=database error: error returned from database: (code: 1811) injected storage failure waited_ms=0",
+      "2026-12-20T05:40:42.166735Z ERROR could not write a revocation to the pending revocations file token=3ac9900cd6348b2a error=Is a directory (os error 21) file=/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/agent-bridge-revocation-NcplV8/data/revocations.pending",
+      "2026-12-20T05:40:42.167005Z ERROR a write was given up write=\"record a revocation\" error=database error: error returned from database: (code: 1811) injected storage failure waited_ms=0",
+      "2026-12-20T05:40:50.620867Z ERROR could not write a revocation to the pending revocations file token=66886bcb1ea867e4 error=Is a directory (os error 21) file=/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/agent-bridge-revocation-NcplV8/data/revocations.pending",
+      "2026-12-20T05:40:50.621285Z ERROR a write was given up write=\"record a revocation\" error=database error: error returned from database: (code: 1811) injected storage failure waited_ms=0",
+      "2026-12-20T05:40:57.806989Z ERROR could not write a revocation to the pending revocations file token=a8b0a06f4b9f5090 error=Is a directory (os error 21) file=/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/agent-bridge-revocation-NcplV8/data/revocations.pending",
+      "2026-12-20T05:40:57.807498Z ERROR a write was given up write=\"record a revocation\" error=database error: error returned from database: (code: 1811) injected storage failure waited_ms=0",
+      "2026-12-20T05:41:06.122928Z ERROR could not write a revocation to the pending revocations file token=72a3398999486246 error=Is a directory (os error 21) file=/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/agent-bridge-revocation-NcplV8/data/revocations.pending",
+      "2026-12-20T05:41:06.123314Z ERROR a write was given up write=\"record a revocation\" error=database error: error returned from database: (code: 1811) injected storage failure waited_ms=0",
+      "2026-12-20T05:41:13.271508Z ERROR could not write a revocation to the pending revocations file token=1b430f0199625459 error=Is a directory (os error 21) file=/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/agent-bridge-revocation-NcplV8/data/revocations.pending",
+      "2026-12-20T05:41:13.271828Z ERROR a write was given up write=\"record a revocation\" error=database error: error returned from database: (code: 1811) injected storage failure waited_ms=0",
+      "2026-12-20T05:41:21.581042Z ERROR could not write a revocation to the pending revocations file token=b6f9336a7c38cd45 error=Is a directory (os error 21) file=/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/agent-bridge-revocation-NcplV8/data/revocations.pending",
+      "2026-12-20T05:41:21.581435Z ERROR a write was given up write=\"record a revocation\" error=database error: error returned from database: (code: 1811) injected storage failure waited_ms=0",
+      "2026-12-20T05:41:28.766728Z ERROR could not write a revocation to the pending revocations file token=0ccf542ac076da30 error=Is a directory (os error 21) file=/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/agent-bridge-revocation-NcplV8/data/revocations.pending",
+      "2026-12-20T05:41:28.767200Z ERROR a write was given up write=\"record a revocation\" error=database error: error returned from database: (code: 1811) injected storage failure waited_ms=0",
+      "2026-12-20T05:41:37.110004Z ERROR could not write a revocation to the pending revocations file token=46f2fc5cf775baa8 error=Is a directory (os error 21) file=/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/agent-bridge-revocation-NcplV8/data/revocations.pending",
+      "2026-12-20T05:41:37.110467Z ERROR a write was given up write=\"record a revocation\" error=database error: error returned from database: (code: 1811) injected storage failure waited_ms=0",
+      "2026-12-20T05:41:44.270815Z ERROR could not write a revocation to the pending revocations file token=525e412ab85ec6d7 error=Is a directory (os error 21) file=/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/agent-bridge-revocation-NcplV8/data/revocations.pending",
+      "2026-12-20T05:41:44.271236Z ERROR a write was given up write=\"record a revocation\" error=database error: error returned from database: (code: 1811) injected storage failure waited_ms=0",
+      "2026-12-20T05:41:52.525338Z ERROR could not write a revocation to the pending revocations file token=c26c28ca8e7fa5f0 error=Is a directory (os error 21) file=/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/agent-bridge-revocation-NcplV8/data/revocations.pending",
+      "2026-12-20T05:41:52.525728Z ERROR a write was given up write=\"record a revocation\" error=database error: error returned from database: (code: 1811) injected storage failure waited_ms=0",
+      "2026-12-20T05:41:59.722532Z ERROR could not write a revocation to the pending revocations file token=0c0b863968fdaab5 error=Is a directory (os error 21) file=/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/agent-bridge-revocation-NcplV8/data/revocations.pending",
+      "2026-12-20T05:41:59.722864Z ERROR a write was given up write=\"record a revocation\" error=database error: error returned from database: (code: 1811) injected storage failure waited_ms=0",
+      "2026-12-20T05:42:08.147204Z ERROR could not write a revocation to the pending revocations file token=83fa214447e19f83 error=Is a directory (os error 21) file=/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/agent-bridge-revocation-NcplV8/data/revocations.pending",
+      "2026-12-20T05:42:08.147523Z ERROR a write was given up write=\"record a revocation\" error=database error: error returned from database: (code: 1811) injected storage failure waited_ms=0",
+      "2026-12-20T05:42:15.328454Z ERROR could not write a revocation to the pending revocations file token=29106cb9ea303dfe error=Is a directory (os error 21) file=/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/agent-bridge-revocation-NcplV8/data/revocations.pending",
+      "2026-12-20T05:42:15.328744Z ERROR a write was given up write=\"record a revocation\" error=database error: error returned from database: (code: 1811) injected storage failure waited_ms=0",
+      "2026-12-20T05:42:23.642230Z ERROR could not write a revocation to the pending revocations file token=454ea0a067c0b6d8 error=Is a directory (os error 21) file=/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T/agent-bridge-revocation-NcplV8/data/revocations.pending",
+      "2026-12-20T05:42:23.642554Z ERROR a write was given up write=\"record a revocation\" error=database error: error returned from database: (code: 1811) injected storage failure waited_ms=0"
+    ]
+  },
+  "stages": {
+    "acceptedMs": null,
+    "refusedMs": null,
+    "recordedMs": null,
+    "answeredMs": {
+      "count": 50,
+      "p50": 1.2,
+      "p95": 2.4,
+      "p99": 3,
+      "max": 3
+    },
+    "toldMs": {
+      "count": 50,
+      "p50": 0.4,
+      "p95": 0.8,
+      "p99": 1.1,
+      "max": 1.1
+    },
+    "endedMs": null
+  },
+  "told": {
+    "token_revoked": 50
+  },
+  "overBound": null,
+  "eventsAfterRefusal": 0,
+  "reachedAfterRefusal": 0,
+  "checks": {
+    "completed": true,
+    "nothingAfterRefusal": true,
+    "refusedOnceAnswered": true,
+    "everyStreamTold": true,
+    "noErrors": true,
+    "everyKind": true,
+    "durableAnsweredAndHeld": true,
+    "unsavedSaidSo": true,
+    "unsavedRefusedWhileRunning": true,
+    "unsavedAsAnswered": true,
+    "madeAgainAndHeld": true,
+    "databaseAgrees": true,
+    "othersUnaffected": true
+  },
+  "passed": true,
+  "run": "https://github.com/OmegaMc1331/agent-bridge/actions/runs/50583987907"
+}

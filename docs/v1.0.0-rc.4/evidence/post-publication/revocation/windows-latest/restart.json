@@ -1,0 +1,511 @@
+{
+  "machine": {
+    "os": "Windows_NT 10.0.26100",
+    "platform": "win32",
+    "arch": "x64",
+    "cpu": "AMD EPYC 7763 64-Core Processor",
+    "cores": 4,
+    "memoryGiB": 16,
+    "node": "v24.24.0",
+    "commit": "3253165"
+  },
+  "binary": {
+    "sha256": "348e4f76045ee61a2c0902c69f98e063d0211029d508bb42afafeb5664d3afe9",
+    "version": "agent-bridge 1.0.0-rc.4"
+  },
+  "scenario": "restart",
+  "options": {
+    "runs": 50,
+    "streams": 1
+  },
+  "runs": [
+    {
+      "run": 0,
+      "offsetMs": -6.3,
+      "answer": 200,
+      "told": "token_revoked",
+      "toldMs": 0.8,
+      "afterRestart": "token_revoked",
+      "recorded": true
+    },
+    {
+      "run": 1,
+      "offsetMs": -2.7,
+      "answer": 200,
+      "told": "token_revoked",
+      "toldMs": 0.6,
+      "afterRestart": "token_revoked",
+      "recorded": true
+    },
+    {
+      "run": 2,
+      "offsetMs": 6.2,
+      "answer": 200,
+      "told": "token_revoked",
+      "toldMs": 0.8,
+      "afterRestart": "token_revoked",
+      "recorded": true
+    },
+    {
+      "run": 3,
+      "offsetMs": 1,
+      "answer": 200,
+      "told": "token_revoked",
+      "toldMs": 0.6,
+      "afterRestart": "token_revoked",
+      "recorded": true
+    },
+    {
+      "run": 4,
+      "offsetMs": -0.1,
+      "answer": 200,
+      "told": "token_revoked",
+      "toldMs": 0.5,
+      "afterRestart": "token_revoked",
+      "recorded": true
+    },
+    {
+      "run": 5,
+      "offsetMs": -4.9,
+      "answer": 200,
+      "told": "token_revoked",
+      "toldMs": 0.6,
+      "afterRestart": "token_revoked",
+      "recorded": true
+    },
+    {
+      "run": 6,
+      "offsetMs": 4.5,
+      "answer": 200,
+      "told": "token_revoked",
+      "toldMs": 0.6,
+      "afterRestart": "token_revoked",
+      "recorded": true
+    },
+    {
+      "run": 7,
+      "offsetMs": -3.7,
+      "answer": 200,
+      "told": "token_revoked",
+      "toldMs": 0.4,
+      "afterRestart": "token_revoked",
+      "recorded": true
+    },
+    {
+      "run": 8,
+      "offsetMs": 7.5,
+      "answer": "ECONNREFUSED",
+      "told": "shutdown",
+      "toldMs": -0.7,
+      "afterRestart": 200,
+      "recorded": false
+    },
+    {
+      "run": 9,
+      "offsetMs": 4,
+      "answer": 200,
+      "told": "token_revoked",
+      "toldMs": 0.5,
+      "afterRestart": "token_revoked",
+      "recorded": true
+    },
+    {
+      "run": 10,
+      "offsetMs": -1.1,
+      "answer": 200,
+      "told": "token_revoked",
+      "toldMs": 0.5,
+      "afterRestart": "token_revoked",
+      "recorded": true
+    },
+    {
+      "run": 11,
+      "offsetMs": -0.7,
+      "answer": 200,
+      "told": "token_revoked",
+      "toldMs": 2.8,
+      "afterRestart": "token_revoked",
+      "recorded": true
+    },
+    {
+      "run": 12,
+      "offsetMs": -4.9,
+      "answer": 200,
+      "told": "token_revoked",
+      "toldMs": 0.5,
+      "afterRestart": "token_revoked",
+      "recorded": true
+    },
+    {
+      "run": 13,
+      "offsetMs": -4.1,
+      "answer": 200,
+      "told": "token_revoked",
+      "toldMs": 0.5,
+      "afterRestart": "token_revoked",
+      "recorded": true
+    },
+    {
+      "run": 14,
+      "offsetMs": -1.2,
+      "answer": 200,
+      "told": "token_revoked",
+      "toldMs": 0.5,
+      "afterRestart": "token_revoked",
+      "recorded": true
+    },
+    {
+      "run": 15,
+      "offsetMs": -7.8,
+      "answer": 200,
+      "told": "token_revoked",
+      "toldMs": 0.5,
+      "afterRestart": "token_revoked",
+      "recorded": true
+    },
+    {
+      "run": 16,
+      "offsetMs": -0.2,
+      "answer": 200,
+      "told": "token_revoked",
+      "toldMs": 3.5,
+      "afterRestart": "token_revoked",
+      "recorded": true
+    },
+    {
+      "run": 17,
+      "offsetMs": -5,
+      "answer": 200,
+      "told": "token_revoked",
+      "toldMs": 0.4,
+      "afterRestart": "token_revoked",
+      "recorded": true
+    },
+    {
+      "run": 18,
+      "offsetMs": 0.3,
+      "answer": "ECONNREFUSED",
+      "told": "shutdown",
+      "toldMs": -0.4,
+      "afterRestart": 200,
+      "recorded": false
+    },
+    {
+      "run": 19,
+      "offsetMs": 7.7,
+      "answer": 200,
+      "told": "token_revoked",
+      "toldMs": 0.6,
+      "afterRestart": "token_revoked",
+      "recorded": true
+    },
+    {
+      "run": 20,
+      "offsetMs": 2.8,
+      "answer": 200,
+      "told": "token_revoked",
+      "toldMs": 0.6,
+      "afterRestart": "token_revoked",
+      "recorded": true
+    },
+    {
+      "run": 21,
+      "offsetMs": 0.2,
+      "answer": "ECONNREFUSED",
+      "told": "shutdown",
+      "toldMs": -0.5,
+      "afterRestart": 200,
+      "recorded": false
+    },
+    {
+      "run": 22,
+      "offsetMs": 0.3,
+      "answer": 200,
+      "told": "token_revoked",
+      "toldMs": 0.5,
+      "afterRestart": "token_revoked",
+      "recorded": true
+    },
+    {
+      "run": 23,
+      "offsetMs": -7.5,
+      "answer": 200,
+      "told": "token_revoked",
+      "toldMs": 0.4,
+      "afterRestart": "token_revoked",
+      "recorded": true
+    },
+    {
+      "run": 24,
+      "offsetMs": 6.2,
+      "answer": "ECONNREFUSED",
+      "told": "shutdown",
+      "toldMs": -0.5,
+      "afterRestart": 200,
+      "recorded": false
+    },
+    {
+      "run": 25,
+      "offsetMs": -0.8,
+      "answer": 200,
+      "told": "token_revoked",
+      "toldMs": 0.4,
+      "afterRestart": "token_revoked",
+      "recorded": true
+    },
+    {
+      "run": 26,
+      "offsetMs": -7.5,
+      "answer": 200,
+      "told": "token_revoked",
+      "toldMs": 0.5,
+      "afterRestart": "token_revoked",
+      "recorded": true
+    },
+    {
+      "run": 27,
+      "offsetMs": -7.6,
+      "answer": 200,
+      "told": "token_revoked",
+      "toldMs": 0.5,
+      "afterRestart": "token_revoked",
+      "recorded": true
+    },
+    {
+      "run": 28,
+      "offsetMs": 1.6,
+      "answer": "ECONNREFUSED",
+      "told": "shutdown",
+      "toldMs": -0.9,
+      "afterRestart": 200,
+      "recorded": false
+    },
+    {
+      "run": 29,
+      "offsetMs": 7.2,
+      "answer": "ECONNREFUSED",
+      "told": "shutdown",
+      "toldMs": -0.4,
+      "afterRestart": 200,
+      "recorded": false
+    },
+    {
+      "run": 30,
+      "offsetMs": 0.2,
+      "answer": "ECONNREFUSED",
+      "told": "shutdown",
+      "toldMs": -0.6,
+      "afterRestart": 200,
+      "recorded": false
+    },
+    {
+      "run": 31,
+      "offsetMs": 4.6,
+      "answer": "ECONNREFUSED",
+      "told": "shutdown",
+      "toldMs": -0.6,
+      "afterRestart": 200,
+      "recorded": false
+    },
+    {
+      "run": 32,
+      "offsetMs": 7.7,
+      "answer": "ECONNREFUSED",
+      "told": "shutdown",
+      "toldMs": -0.4,
+      "afterRestart": 200,
+      "recorded": false
+    },
+    {
+      "run": 33,
+      "offsetMs": -4.1,
+      "answer": 200,
+      "told": "token_revoked",
+      "toldMs": 0.3,
+      "afterRestart": "token_revoked",
+      "recorded": true
+    },
+    {
+      "run": 34,
+      "offsetMs": 5,
+      "answer": 200,
+      "told": "token_revoked",
+      "toldMs": 0.5,
+      "afterRestart": "token_revoked",
+      "recorded": true
+    },
+    {
+      "run": 35,
+      "offsetMs": 0.1,
+      "answer": 200,
+      "told": "token_revoked",
+      "toldMs": 0.6,
+      "afterRestart": "token_revoked",
+      "recorded": true
+    },
+    {
+      "run": 36,
+      "offsetMs": 0.2,
+      "answer": 200,
+      "told": "token_revoked",
+      "toldMs": 0.6,
+      "afterRestart": "token_revoked",
+      "recorded": true
+    },
+    {
+      "run": 37,
+      "offsetMs": 2.5,
+      "answer": "ECONNREFUSED",
+      "told": "shutdown",
+      "toldMs": -0.4,
+      "afterRestart": 200,
+      "recorded": false
+    },
+    {
+      "run": 38,
+      "offsetMs": -3.3,
+      "answer": 200,
+      "told": "token_revoked",
+      "toldMs": 0.4,
+      "afterRestart": "token_revoked",
+      "recorded": true
+    },
+    {
+      "run": 39,
+      "offsetMs": -0.1,
+      "answer": 200,
+      "told": "token_revoked",
+      "toldMs": 0.4,
+      "afterRestart": "token_revoked",
+      "recorded": true
+    },
+    {
+      "run": 40,
+      "offsetMs": -3.7,
+      "answer": 200,
+      "told": "token_revoked",
+      "toldMs": 0.4,
+      "afterRestart": "token_revoked",
+      "recorded": true
+    },
+    {
+      "run": 41,
+      "offsetMs": 5.9,
+      "answer": 200,
+      "told": "token_revoked",
+      "toldMs": 0.6,
+      "afterRestart": "token_revoked",
+      "recorded": true
+    },
+    {
+      "run": 42,
+      "offsetMs": 0.1,
+      "answer": 200,
+      "told": "shutdown",
+      "toldMs": 1,
+      "afterRestart": "token_revoked",
+      "recorded": true
+    },
+    {
+      "run": 43,
+      "offsetMs": 2.5,
+      "answer": 200,
+      "told": "token_revoked",
+      "toldMs": 0.6,
+      "afterRestart": "token_revoked",
+      "recorded": true
+    },
+    {
+      "run": 44,
+      "offsetMs": -0.6,
+      "answer": 200,
+      "told": "token_revoked",
+      "toldMs": 4.3,
+      "afterRestart": "token_revoked",
+      "recorded": true
+    },
+    {
+      "run": 45,
+      "offsetMs": -5.3,
+      "answer": 200,
+      "told": "token_revoked",
+      "toldMs": 0.5,
+      "afterRestart": "token_revoked",
+      "recorded": true
+    },
+    {
+      "run": 46,
+      "offsetMs": 4.4,
+      "answer": 200,
+      "told": "shutdown",
+      "toldMs": 0.6,
+      "afterRestart": "token_revoked",
+      "recorded": true
+    },
+    {
+      "run": 47,
+      "offsetMs": -1.4,
+      "answer": 200,
+      "told": "token_revoked",
+      "toldMs": 0.4,
+      "afterRestart": "token_revoked",
+      "recorded": true
+    },
+    {
+      "run": 48,
+      "offsetMs": 5.7,
+      "answer": 200,
+      "told": "token_revoked",
+      "toldMs": 0.5,
+      "afterRestart": "token_revoked",
+      "recorded": true
+    },
+    {
+      "run": 49,
+      "offsetMs": 8,
+      "answer": "ECONNREFUSED",
+      "told": "shutdown",
+      "toldMs": -0.5,
+      "afterRestart": 200,
+      "recorded": false
+    }
+  ],
+  "errors": [],
+  "daemonWarnings": {
+    "count": 1,
+    "last": [
+      "2026-12-20T05:29:14.962240Z  WARN could not list repositories to recover interrupted operations error=database error: attempted to acquire a connection on a closed pool"
+    ]
+  },
+  "stages": {
+    "acceptedMs": null,
+    "refusedMs": null,
+    "recordedMs": null,
+    "answeredMs": null,
+    "toldMs": {
+      "count": 50,
+      "p50": 0.5,
+      "p95": 2.8,
+      "p99": 4.3,
+      "max": 4.3
+    },
+    "endedMs": null
+  },
+  "told": {
+    "token_revoked": 37,
+    "shutdown": 13
+  },
+  "overBound": null,
+  "eventsAfterRefusal": 0,
+  "reachedAfterRefusal": 0,
+  "checks": {
+    "completed": true,
+    "nothingAfterRefusal": true,
+    "refusedOnceAnswered": true,
+    "everyStreamTold": true,
+    "noErrors": true,
+    "databaseAgrees": true
+  },
+  "passed": true,
+  "run": "https://github.com/OmegaMc1331/agent-bridge/actions/runs/50583987907"
+}

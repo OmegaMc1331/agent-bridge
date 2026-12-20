@@ -1,6 +1,37 @@
-# Agent Bridge v1.0.0-rc.3 — Delivery report
+# Agent Bridge — Delivery report
 
-Release: **Agent Bridge v1.0.0-rc.3 — Final Reliability Fixes**, a GitHub pre-release. v0.5.1 stays the latest stable release. The candidate is v1.0.0-rc.2 with the fixes its [final qualification](docs/FINAL_QUALIFICATION.md) asked for, and nothing else. The reports of the earlier candidates are DELIVERY.md at their tags: [v1.0.0-rc.1](https://github.com/OmegaMc1331/agent-bridge/blob/v1.0.0-rc.1/DELIVERY.md), [v1.0.0-rc.2](https://github.com/OmegaMc1331/agent-bridge/blob/v1.0.0-rc.2/DELIVERY.md) and, for the final qualification of rc.2, [this file at `9688d62`](https://github.com/OmegaMc1331/agent-bridge/blob/9688d62/DELIVERY.md).
+Latest release candidate: **Agent Bridge v1.0.0-rc.4 — Security & Reliability Hardening**, a GitHub pre-release published on 2026-12-20 (below). The rest of this file is kept as it was, from the rc.3 report on.
+
+Release, at the time of the rc.3 report: **Agent Bridge v1.0.0-rc.3 — Final Reliability Fixes**, a GitHub pre-release. v0.5.1 stays the latest stable release. The candidate is v1.0.0-rc.2 with the fixes its [final qualification](docs/FINAL_QUALIFICATION.md) asked for, and nothing else. The reports of the earlier candidates are DELIVERY.md at their tags: [v1.0.0-rc.1](https://github.com/OmegaMc1331/agent-bridge/blob/v1.0.0-rc.1/DELIVERY.md), [v1.0.0-rc.2](https://github.com/OmegaMc1331/agent-bridge/blob/v1.0.0-rc.2/DELIVERY.md) and, for the final qualification of rc.2, [this file at `9688d62`](https://github.com/OmegaMc1331/agent-bridge/blob/9688d62/DELIVERY.md).
+
+## v1.0.0-rc.4: publication (2026-12-20)
+
+**Agent Bridge v1.0.0-rc.4 — Security & Reliability Hardening** is published as a GitHub pre-release, with the maintainer's approval: [release](https://github.com/OmegaMc1331/agent-bridge/releases/tag/v1.0.0-rc.4). v0.5.1 stays the latest release. Record: [PUBLICATION.md](docs/v1.0.0-rc.4/PUBLICATION.md), with the raw results in [evidence/pre-publication](docs/v1.0.0-rc.4/evidence/pre-publication) and [evidence/post-publication](docs/v1.0.0-rc.4/evidence/post-publication).
+
+- **Verdict: RC.4 PUBLISHED AND VERIFIED.** It is not a stable release and not fully qualified.
+- **Before publication:**
+  - The release commit `3253165` holds the qualified product code of `d38b3e4`, with test and documentation changes only.
+  - FQ2-F02 was clarified by a new scenario, `recovery`, on Linux, Windows and macOS and on the maintainer's computer. A `200` held through an immediate kill. When nothing could save the revocation, the answer was `503 revocation_not_saved`, and the token was accepted again after a restart, as that answer says.
+  - Against v0.5.1, neither earlier stable performance deviation reproduced. A new one appeared, the full snapshot on Linux x64. It is not attributable to rc.4 and its cause is not established. FQ-AC40 was neither waived nor changed.
+- **Merge and tag:**
+  - `main` was fast-forwarded from `2eb7ba0` to `3253165`. CI [50576436277](https://github.com/OmegaMc1331/agent-bridge/actions/runs/50576436277) passed, 24 of 24.
+  - The tag `v1.0.0-rc.4` is annotated, object `1d5bd63`, by OmegaMc1331.
+- **Release workflow [50580794801](https://github.com/OmegaMc1331/agent-bridge/actions/runs/50580794801):**
+  - It published the five archives, the two SDK packages and `SHA256SUMS` (`261fe765…`), with build attestations.
+  - Both macOS installer jobs failed once on the GitHub API's rate limit and passed when run again. This is recorded, not counted as a pass.
+- **On the published files and binaries:**
+  - checksums and attestations verified;
+  - upgrades from v0.4.0, v0.5.0, v0.5.1, rc.1, rc.2 and rc.3 on the five targets, 30 of 30 ([50583979830](https://github.com/OmegaMc1331/agent-bridge/actions/runs/50583979830));
+  - in [50583987907](https://github.com/OmegaMc1331/agent-bridge/actions/runs/50583987907): revocation, 22 of 22 scenarios on each of three systems (9,885 revocations, none told after 1 s); storage faults, 6 of 6 cycles on three; S-14 on the five targets; SDK matrix, 12 of 12 pairs on three;
+  - every job recorded the archive and binary SHA-256 it used.
+- **Criteria: unchanged.** 40 PASS, 3 PARTIAL, 0 FAIL, 1 BLOCKED, 1 NOT TESTED. Critical: 36 of 40 PASS.
+- **Still needed before 1.0.0:**
+  - S-15 on Windows on a dedicated machine;
+  - S-16 (24 h);
+  - Claude Code real turns, or the maintainer's acceptance;
+  - the maintainer's decision on WebKit on macOS Intel (FQ2-F08);
+  - optionally, a screen reader pass and a decision on RC4-F03.
+- **Git:** every commit authored by OmegaMc1331, with no trailer. Nothing was forced or amended. The earlier tags and releases are unchanged.
 
 ## v1.0.0-rc.4: security and reliability hardening (2026-12-19)
 

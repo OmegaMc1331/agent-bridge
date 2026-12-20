@@ -1,0 +1,509 @@
+{
+  "machine": {
+    "os": "Darwin 25.6.0",
+    "platform": "darwin",
+    "arch": "arm64",
+    "cpu": "Apple M1 (Virtual)",
+    "cores": 3,
+    "memoryGiB": 7,
+    "node": "v24.24.0",
+    "commit": "3253165"
+  },
+  "binary": {
+    "sha256": "6e42672d2afe3f27a60f340ee6a5c034d78884a02c4980a0135f0421f6905212",
+    "version": "agent-bridge 1.0.0-rc.4"
+  },
+  "scenario": "killed",
+  "options": {
+    "runs": 50,
+    "streams": 1,
+    "lockMs": 7000
+  },
+  "runs": [
+    {
+      "run": 0,
+      "locked": false,
+      "offsetMs": 27.6,
+      "answer": 200,
+      "answeredMs": 3.3,
+      "afterRestart": "token_revoked",
+      "recorded": true
+    },
+    {
+      "run": 1,
+      "locked": true,
+      "offsetMs": 21.8,
+      "answer": 200,
+      "answeredMs": 2.8,
+      "afterRestart": "token_revoked",
+      "recorded": true
+    },
+    {
+      "run": 2,
+      "locked": false,
+      "offsetMs": 11.5,
+      "answer": 200,
+      "answeredMs": 3.1,
+      "afterRestart": "token_revoked",
+      "recorded": true
+    },
+    {
+      "run": 3,
+      "locked": true,
+      "offsetMs": 0.3,
+      "answer": "UND_ERR_SOCKET",
+      "answeredMs": 2.4,
+      "afterRestart": "token_revoked",
+      "recorded": true
+    },
+    {
+      "run": 4,
+      "locked": false,
+      "offsetMs": 15.4,
+      "answer": 200,
+      "answeredMs": 2.3,
+      "afterRestart": "token_revoked",
+      "recorded": true
+    },
+    {
+      "run": 5,
+      "locked": true,
+      "offsetMs": 28,
+      "answer": 200,
+      "answeredMs": 2.5,
+      "afterRestart": "token_revoked",
+      "recorded": true
+    },
+    {
+      "run": 6,
+      "locked": false,
+      "offsetMs": 28.8,
+      "answer": 200,
+      "answeredMs": 2.6,
+      "afterRestart": "token_revoked",
+      "recorded": true
+    },
+    {
+      "run": 7,
+      "locked": true,
+      "offsetMs": 0.6,
+      "answer": "UND_ERR_SOCKET",
+      "answeredMs": 1.2,
+      "afterRestart": 200,
+      "recorded": false
+    },
+    {
+      "run": 8,
+      "locked": false,
+      "offsetMs": 1,
+      "answer": "UND_ERR_SOCKET",
+      "answeredMs": 0.8,
+      "afterRestart": 200,
+      "recorded": false
+    },
+    {
+      "run": 9,
+      "locked": true,
+      "offsetMs": -1.1,
+      "answer": "ECONNREFUSED",
+      "answeredMs": 0.7,
+      "afterRestart": 200,
+      "recorded": false
+    },
+    {
+      "run": 10,
+      "locked": false,
+      "offsetMs": 7.6,
+      "answer": 200,
+      "answeredMs": 1.9,
+      "afterRestart": "token_revoked",
+      "recorded": true
+    },
+    {
+      "run": 11,
+      "locked": true,
+      "offsetMs": 6.1,
+      "answer": 200,
+      "answeredMs": 2.4,
+      "afterRestart": "token_revoked",
+      "recorded": true
+    },
+    {
+      "run": 12,
+      "locked": false,
+      "offsetMs": 7.9,
+      "answer": 200,
+      "answeredMs": 4.3,
+      "afterRestart": "token_revoked",
+      "recorded": true
+    },
+    {
+      "run": 13,
+      "locked": true,
+      "offsetMs": -6.8,
+      "answer": "ECONNREFUSED",
+      "answeredMs": 2.8,
+      "afterRestart": 200,
+      "recorded": false
+    },
+    {
+      "run": 14,
+      "locked": false,
+      "offsetMs": -2.1,
+      "answer": "ECONNREFUSED",
+      "answeredMs": 1.1,
+      "afterRestart": 200,
+      "recorded": false
+    },
+    {
+      "run": 15,
+      "locked": true,
+      "offsetMs": 16.3,
+      "answer": 200,
+      "answeredMs": 2.9,
+      "afterRestart": "token_revoked",
+      "recorded": true
+    },
+    {
+      "run": 16,
+      "locked": false,
+      "offsetMs": 15.4,
+      "answer": 200,
+      "answeredMs": 1.9,
+      "afterRestart": "token_revoked",
+      "recorded": true
+    },
+    {
+      "run": 17,
+      "locked": true,
+      "offsetMs": 4.1,
+      "answer": 200,
+      "answeredMs": 1.9,
+      "afterRestart": "token_revoked",
+      "recorded": true
+    },
+    {
+      "run": 18,
+      "locked": false,
+      "offsetMs": 15,
+      "answer": 200,
+      "answeredMs": 2.9,
+      "afterRestart": "token_revoked",
+      "recorded": true
+    },
+    {
+      "run": 19,
+      "locked": true,
+      "offsetMs": 1.9,
+      "answer": "UND_ERR_SOCKET",
+      "answeredMs": 3.8,
+      "afterRestart": "token_revoked",
+      "recorded": true
+    },
+    {
+      "run": 20,
+      "locked": false,
+      "offsetMs": 19.6,
+      "answer": 200,
+      "answeredMs": 2.8,
+      "afterRestart": "token_revoked",
+      "recorded": true
+    },
+    {
+      "run": 21,
+      "locked": true,
+      "offsetMs": 19.7,
+      "answer": 200,
+      "answeredMs": 1.9,
+      "afterRestart": "token_revoked",
+      "recorded": true
+    },
+    {
+      "run": 22,
+      "locked": false,
+      "offsetMs": -0.7,
+      "answer": "ECONNREFUSED",
+      "answeredMs": 0.5,
+      "afterRestart": 200,
+      "recorded": false
+    },
+    {
+      "run": 23,
+      "locked": true,
+      "offsetMs": -3.3,
+      "answer": "ECONNREFUSED",
+      "answeredMs": 0.6,
+      "afterRestart": 200,
+      "recorded": false
+    },
+    {
+      "run": 24,
+      "locked": false,
+      "offsetMs": -7.9,
+      "answer": "ECONNREFUSED",
+      "answeredMs": 1,
+      "afterRestart": 200,
+      "recorded": false
+    },
+    {
+      "run": 25,
+      "locked": true,
+      "offsetMs": -7.9,
+      "answer": "ECONNREFUSED",
+      "answeredMs": 0.5,
+      "afterRestart": 200,
+      "recorded": false
+    },
+    {
+      "run": 26,
+      "locked": false,
+      "offsetMs": 17.1,
+      "answer": 200,
+      "answeredMs": 2.6,
+      "afterRestart": "token_revoked",
+      "recorded": true
+    },
+    {
+      "run": 27,
+      "locked": true,
+      "offsetMs": 16.4,
+      "answer": 200,
+      "answeredMs": 1.9,
+      "afterRestart": "token_revoked",
+      "recorded": true
+    },
+    {
+      "run": 28,
+      "locked": false,
+      "offsetMs": 10.4,
+      "answer": 200,
+      "answeredMs": 2,
+      "afterRestart": "token_revoked",
+      "recorded": true
+    },
+    {
+      "run": 29,
+      "locked": true,
+      "offsetMs": 5.8,
+      "answer": 200,
+      "answeredMs": 1.9,
+      "afterRestart": "token_revoked",
+      "recorded": true
+    },
+    {
+      "run": 30,
+      "locked": false,
+      "offsetMs": 28.1,
+      "answer": 200,
+      "answeredMs": 3.7,
+      "afterRestart": "token_revoked",
+      "recorded": true
+    },
+    {
+      "run": 31,
+      "locked": true,
+      "offsetMs": 14,
+      "answer": 200,
+      "answeredMs": 1.4,
+      "afterRestart": "token_revoked",
+      "recorded": true
+    },
+    {
+      "run": 32,
+      "locked": false,
+      "offsetMs": 17.7,
+      "answer": 200,
+      "answeredMs": 2.9,
+      "afterRestart": "token_revoked",
+      "recorded": true
+    },
+    {
+      "run": 33,
+      "locked": true,
+      "offsetMs": 1.9,
+      "answer": "UND_ERR_SOCKET",
+      "answeredMs": 1.1,
+      "afterRestart": 200,
+      "recorded": false
+    },
+    {
+      "run": 34,
+      "locked": false,
+      "offsetMs": -0.7,
+      "answer": "ECONNREFUSED",
+      "answeredMs": 0.5,
+      "afterRestart": 200,
+      "recorded": false
+    },
+    {
+      "run": 35,
+      "locked": true,
+      "offsetMs": -2.4,
+      "answer": "ECONNREFUSED",
+      "answeredMs": 1.1,
+      "afterRestart": 200,
+      "recorded": false
+    },
+    {
+      "run": 36,
+      "locked": false,
+      "offsetMs": 19.7,
+      "answer": 200,
+      "answeredMs": 2.9,
+      "afterRestart": "token_revoked",
+      "recorded": true
+    },
+    {
+      "run": 37,
+      "locked": true,
+      "offsetMs": -5.1,
+      "answer": "ECONNREFUSED",
+      "answeredMs": 1,
+      "afterRestart": 200,
+      "recorded": false
+    },
+    {
+      "run": 38,
+      "locked": false,
+      "offsetMs": 5.4,
+      "answer": 200,
+      "answeredMs": 2.6,
+      "afterRestart": "token_revoked",
+      "recorded": true
+    },
+    {
+      "run": 39,
+      "locked": true,
+      "offsetMs": 29.7,
+      "answer": 200,
+      "answeredMs": 1.1,
+      "afterRestart": "token_revoked",
+      "recorded": true
+    },
+    {
+      "run": 40,
+      "locked": false,
+      "offsetMs": 0,
+      "answer": "ECONNREFUSED",
+      "answeredMs": 1.5,
+      "afterRestart": 200,
+      "recorded": false
+    },
+    {
+      "run": 41,
+      "locked": true,
+      "offsetMs": -7.2,
+      "answer": "ECONNREFUSED",
+      "answeredMs": 1.2,
+      "afterRestart": 200,
+      "recorded": false
+    },
+    {
+      "run": 42,
+      "locked": false,
+      "offsetMs": -0.5,
+      "answer": "ECONNREFUSED",
+      "answeredMs": 0.6,
+      "afterRestart": 200,
+      "recorded": false
+    },
+    {
+      "run": 43,
+      "locked": true,
+      "offsetMs": -3.4,
+      "answer": "ECONNREFUSED",
+      "answeredMs": 0.7,
+      "afterRestart": 200,
+      "recorded": false
+    },
+    {
+      "run": 44,
+      "locked": false,
+      "offsetMs": 2,
+      "answer": "UND_ERR_SOCKET",
+      "answeredMs": 1.1,
+      "afterRestart": 200,
+      "recorded": false
+    },
+    {
+      "run": 45,
+      "locked": true,
+      "offsetMs": 24.9,
+      "answer": 200,
+      "answeredMs": 1.3,
+      "afterRestart": "token_revoked",
+      "recorded": true
+    },
+    {
+      "run": 46,
+      "locked": false,
+      "offsetMs": 1.2,
+      "answer": "UND_ERR_SOCKET",
+      "answeredMs": 3.3,
+      "afterRestart": "token_revoked",
+      "recorded": true
+    },
+    {
+      "run": 47,
+      "locked": true,
+      "offsetMs": 26.5,
+      "answer": 200,
+      "answeredMs": 2.6,
+      "afterRestart": "token_revoked",
+      "recorded": true
+    },
+    {
+      "run": 48,
+      "locked": false,
+      "offsetMs": 19.8,
+      "answer": 200,
+      "answeredMs": 2.7,
+      "afterRestart": "token_revoked",
+      "recorded": true
+    },
+    {
+      "run": 49,
+      "locked": true,
+      "offsetMs": 12.1,
+      "answer": 200,
+      "answeredMs": 2.4,
+      "afterRestart": "token_revoked",
+      "recorded": true
+    }
+  ],
+  "errors": [],
+  "daemonWarnings": {
+    "count": 0,
+    "last": []
+  },
+  "stages": {
+    "acceptedMs": null,
+    "refusedMs": null,
+    "recordedMs": null,
+    "answeredMs": {
+      "count": 50,
+      "p50": 1.9,
+      "p95": 3.7,
+      "p99": 4.3,
+      "max": 4.3
+    },
+    "toldMs": null,
+    "endedMs": null
+  },
+  "told": {
+    "nothing": 50
+  },
+  "overBound": null,
+  "eventsAfterRefusal": 0,
+  "reachedAfterRefusal": 0,
+  "checks": {
+    "completed": true,
+    "nothingAfterRefusal": true,
+    "refusedOnceAnswered": true,
+    "everyStreamTold": true,
+    "noErrors": true,
+    "databaseAgrees": true
+  },
+  "passed": true,
+  "run": "https://github.com/OmegaMc1331/agent-bridge/actions/runs/50583987907"
+}
