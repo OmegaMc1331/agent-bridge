@@ -1065,6 +1065,8 @@ jobs:
           scenario refused-write --scenario refused-write --runs 10
           # The daemon killed around the revocation, the write lock held in every other run.
           scenario killed --scenario killed --runs "$few"
+          # What an answer promises against a kill: 200 held, 503 revocation_not_saved not kept, as it says.
+          scenario recovery --scenario recovery --runs "$few"
           # Ten streams on each token, every one told.
           scenario streams --scenario events --streams 10 --runs "$few"
           exit "$failed"
