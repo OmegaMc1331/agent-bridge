@@ -4,6 +4,102 @@ All notable changes to Agent Bridge are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-20
+
+The first stable release of Agent Bridge. Its product code is that of v1.0.0-rc.4, qualified and published as a pre-release, with only the version changed; it adds nothing to it. From v0.5.1, it is the work of four release candidates: no new feature beyond the Antigravity CLI profile, and the fixes, hardening and qualification that 1.0.0 needed. The integration API is version 1.1, the adapter protocol 1.0, the database schema 5, and both SDKs are 1.0.0. From this version on, the [compatibility policy](docs/compatibility-policy.md) applies to the [public contracts](docs/public-contracts.md). The installers now install 1.0.0 by default.
+
+### Since v0.5.1
+
+The details are in the sections of v1.0.0-rc.1 to v1.0.0-rc.4 below.
+
+- **Revocation of integration tokens**:
+  - It takes effect at once, before anything is written, and tells the token's open streams within the 1-second bound, even while the database is locked.
+  - It is synced to the disk before it is answered as done, and a restart keeps it, including after the daemon is killed.
+  - If it cannot be saved, the answer says so: `503 revocation_not_saved`.
+  - Deleting a token revokes it durably first.
+- **A busy database**:
+  - Writes are retried within bounds, and only while the database is busy.
+  - What cannot be written is counted and logged, never dropped silently.
+  - A request that cannot write answers `503 storage_busy`.
+- **Tokens limited to some projects** read only those projects' sessions.
+- **Terminal liveness**: a page that stops responding gives control to a window on screen, and is disconnected after two minutes.
+- **New commands**: `agent-bridge data info`, `data compact` and `data remove-backup`.
+- **Settings → Integrations** shows each adapter's status, the versions it was tested with and its limitations.
+- **A built-in profile for Antigravity CLI** (`agy`), added once to existing installations.
+- **Fixed**:
+  - a terminal view left behind its program in WebKit;
+  - keyboard focus outlines;
+  - Codex and OpenCode events that claimed more than the agents say;
+  - the adapter hook commands;
+  - terminals without a usable graphics processor;
+  - database connections replaced under load.
+- **Public contracts** are written down, with what may change; tests check the SDKs and databases of earlier versions.
+
+### Changed
+
+- Version 1.0.0 for the product and both SDKs.
+- Without `--version`, the installers install 1.0.0. They replace v0.5.1 or any v1.0.0 release candidate and keep the data as it is, at schema 5.
+
+### Upgrading
+
+Stop Agent Bridge (`agent-bridge stop`) and run the installation command again ([README](README.md#update)):
+
+- **From v0.5.1 or a release candidate:** the database stays at schema 5 and is neither copied nor changed.
+- **From v0.5.0 or earlier:** the migrations of those versions run first, each after a backup.
+- **Going back to v0.5.1 or a release candidate** needs no restore, once `revocations.pending` in the data folder is absent or empty ([compatibility policy](docs/compatibility-policy.md#data)).
+
+### Qualification
+
+The final qualification has 45 acceptance criteria, unchanged since it began. On the product code of this release, 40 PASS, 3 PARTIAL, 1 BLOCKED and 1 NOT TESTED; of the 40 critical criteria, 36 PASS ([release readiness](docs/v1.0.0-rc.4/RELEASE-READINESS.md)).
+
+The maintainer approved five exceptions for 1.0.0. They are recorded as exceptions, not as passes:
+
+- **FQ-AC06, BLOCKED:** the continuous 24-hour endurance run (S-16) is deferred to v1.1.0.
+- **FQ-AC30, PARTIAL:** S-15 on Windows is accepted on the two 4-hour runs that passed on hosted runners (runs [50482330712](https://github.com/OmegaMc1331/agent-bridge/actions/runs/50482330712) and [50482333214](https://github.com/OmegaMc1331/agent-bridge/actions/runs/50482333214), on this release's product code). They were not on a dedicated machine with servicing paused, as the criterion asks.
+- **FQ-AC14, PARTIAL:** Claude Code is accepted on the coverage already run. That is 37 real turns with Claude Code 2.1.347 in Final Qualification II, and earlier series; once in 19 turns with tools, with v1.0.0-rc.2, its end of turn was not reported.
+- **FQ-AC20, PARTIAL:** the first-load stall in WebKit on macOS Intel (FQ2-F08) is accepted as a known limitation. WebKit and Safari stay supported. Native Safari was checked only on hosted macOS virtual machines, with its own short steps and 100 first loads.
+- **FQ-AC25, NOT TESTED:** the screen reader pass is deferred.
+
+On the published v1.0.0-rc.4 binaries, the same product code:
+
+- revocation on Linux, Windows and macOS: 9,885 revocations, none told after 1 s, nothing delivered after a refusal, every revocation answered `200` kept through restarts and kills;
+- the storage faults on three systems;
+- S-14 on the five targets;
+- upgrades from six earlier releases on the five targets;
+- the SDK matrix on three systems.
+
+Every check passed ([publication of v1.0.0-rc.4](docs/v1.0.0-rc.4/PUBLICATION.md)).
+
+**Performance against v0.5.1:** one measure meets the regression test used since v0.3.0 (more than 10 % worse, a variation under 10 % in both builds, p < 0.05). It is the full terminal snapshot on Linux x64, 0.72 → 0.89 ms (+23.6 %, p = 0.008), in one of two runs; in the other it was +30.5 % but too variable to count. It is not this release's doing: against v1.0.0-rc.3 it is within 2 %. Its cause, between v0.5.1 and v1.0.0-rc.3, is not established ([publication of v1.0.0-rc.4](docs/v1.0.0-rc.4/PUBLICATION.md#the-two-stable-performance-deviations-against-v051)).
+
+### Known limitations
+
+- Real agents were signed in and given real prompts on Windows only. On Linux and macOS they were started through their profiles without an account.
+- Agents' adapters:
+  - Claude Code's adapter is qualified: an interrupted turn stays "turn running" until its next event.
+  - Codex's and OpenCode's adapters are experimental.
+  - Gemini CLI and Antigravity CLI have no adapter.
+- In WebKit on macOS Intel, the first page of a new browser rarely stalls inside the browser (FQ2-F08). It happened in 6 of 450 first loads with v1.0.0-rc.3's code and 1 of 300 in Final Qualification II, though Agent Bridge's whole answer had reached the browser. WebKit was tested as Playwright's build on hosted runners. Safari itself was tested only briefly.
+- In Safari, the activity view's list cannot be scrolled with the keyboard alone while none of its sessions is loaded (RC4-F03).
+- No screen reader pass has been made.
+- Revocation:
+  - A revocation's answer waits for the disk (up to 2.7 s on a loaded Windows runner), though the token is refused and its streams are told at once.
+  - A revocation answered `503 revocation_not_saved` holds only until Agent Bridge stops.
+- A request that meets a busy database can take 10 to 15 s to answer `503 storage_busy`.
+- The full terminal snapshot on Linux x64 is about 0.17 ms slower than in v0.5.1 (above).
+- Binaries are not signed or notarized; provenance attestations say which workflow built them.
+- The other limitations are listed in the [README](README.md#current-limitations) and [platform support](docs/platform-support.md).
+
+### Deferred to v1.1.0
+
+- S-16, the continuous 24-hour endurance run (FQ-AC06).
+- S-15 on a dedicated Windows machine whose servicing is paused (FQ-AC30).
+- More real Claude Code turns: 63 of the 100 authorised were not run (FQ-AC14).
+- The first-load stall in WebKit on macOS Intel (FQ2-F08, FQ-AC20).
+- A screen reader pass (FQ-AC25).
+- RC4-F03.
+- The cause of the full-snapshot difference on Linux x64.
+
 ## [1.0.0-rc.4] - 2026-12-20
 
 The fourth release candidate of 1.0.0, published as a pre-release: installers keep installing v0.5.1 unless you name the candidate. It is v1.0.0-rc.3 with the fixes Final Qualification II asked for, on the revocation of integration tokens and on writes to a busy database, and nothing else. It is not the stable release, and not fully qualified for it: what 1.0.0 still needs is listed below. The integration API stays at version 1.1, the adapter protocol at 1.0 and the database at schema 5. What was found is in the [audit](docs/v1.0.0-rc.4-audit.md), what was run in the [qualification](docs/v1.0.0-rc.4-qualification.md), and what is guaranteed in the [security invariants](docs/v1.0.0-rc.4/SECURITY-INVARIANTS.md).
@@ -444,7 +540,8 @@ First release.
 - Documentation: architecture, agent profiles, session lifecycle, terminal protocol and REST API, security, platform support, testing and performance.
 - Test suites: Rust unit and integration tests, web unit tests, Playwright end-to-end tests in Chromium and Firefox, terminal fidelity checks against recordings of real programs, a real-agent check and performance measurements.
 
-[Unreleased]: https://github.com/OmegaMc1331/agent-bridge/compare/v1.0.0-rc.4...HEAD
+[Unreleased]: https://github.com/OmegaMc1331/agent-bridge/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/OmegaMc1331/agent-bridge/releases/tag/v1.0.0
 [1.0.0-rc.4]: https://github.com/OmegaMc1331/agent-bridge/releases/tag/v1.0.0-rc.4
 [1.0.0-rc.3]: https://github.com/OmegaMc1331/agent-bridge/releases/tag/v1.0.0-rc.3
 [1.0.0-rc.2]: https://github.com/OmegaMc1331/agent-bridge/releases/tag/v1.0.0-rc.2

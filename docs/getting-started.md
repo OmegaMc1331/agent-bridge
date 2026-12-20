@@ -23,7 +23,7 @@ irm https://raw.githubusercontent.com/OmegaMc1331/agent-bridge/main/install.ps1 
 curl -fsSL https://raw.githubusercontent.com/OmegaMc1331/agent-bridge/main/install.sh | sh
 ```
 
-This installs the latest stable release. To try the release candidate, see [pre-releases](installation.md#pre-releases). Open a new terminal afterwards so that `agent-bridge` is on your `PATH`, and check:
+This installs the latest stable release. To install another version, see [going back to an earlier version](installation.md#going-back-to-an-earlier-version) and [pre-releases](installation.md#pre-releases). Open a new terminal afterwards so that `agent-bridge` is on your `PATH`, and check:
 
 ```sh
 agent-bridge --version

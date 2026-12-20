@@ -9,6 +9,7 @@ Agent Bridge is one native binary with the web interface built in. Installing it
 - [PATH](#path)
 - [Updating](#updating)
 - [Pre-releases](#pre-releases)
+- [Going back to an earlier version](#going-back-to-an-earlier-version)
 - [Uninstalling](#uninstalling)
 - [Manual installation](#manual-installation)
 - [Common errors](#common-errors)
@@ -195,7 +196,7 @@ Only one installer or uninstaller works on a directory at a time; a second one s
 
 A pre-release, such as `v1.0.0-rc.4`, is installed only when you name it. Without `--version` the installers take the latest stable release, and they never move you from a stable release to a pre-release by themselves. A pre-release is published on GitHub as a pre-release and is never marked as the latest release.
 
-To install the release candidate:
+To install one, name it:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/OmegaMc1331/agent-bridge/main/install.sh | sh -s -- --version v1.0.0-rc.4
@@ -205,9 +206,11 @@ curl -fsSL https://raw.githubusercontent.com/OmegaMc1331/agent-bridge/main/insta
 & ([scriptblock]::Create((irm https://raw.githubusercontent.com/OmegaMc1331/agent-bridge/main/install.ps1))) -Version v1.0.0-rc.4
 ```
 
-The installer says `Note: v1.0.0-rc.4 is a pre-release.` and replaces an installed v0.5.1, v1.0.0-rc.1, v1.0.0-rc.2 or v1.0.0-rc.3. Stop Agent Bridge first (`agent-bridge stop`). Running the installer again without `--version` then changes nothing: the installed candidate is newer than the latest stable release.
+The installer says `Note: v1.0.0-rc.4 is a pre-release.` If the GitHub API's limit of requests without an account is reached, it says so, reads the release from github.com instead, and installs the version you named without that note. Stop Agent Bridge first (`agent-bridge stop`). A release candidate of a version already released, such as v1.0.0-rc.4 once v1.0.0 is out, is older than that version: installing it over v1.0.0 needs `--allow-downgrade`, and running the installer again without `--version` updates it to the latest stable release.
 
-To go back to v0.5.1:
+## Going back to an earlier version
+
+Stop Agent Bridge, then name the version and allow the downgrade. For v0.5.1:
 
 ```sh
 agent-bridge stop
@@ -219,7 +222,7 @@ agent-bridge stop
 & ([scriptblock]::Create((irm https://raw.githubusercontent.com/OmegaMc1331/agent-bridge/main/install.ps1))) -Version v0.5.1 -AllowDowngrade
 ```
 
-v1.0.0-rc.4 keeps the database schema of v0.5.0 and v0.5.1, so v0.5.1 opens the data the candidate used, as it is: nothing to restore. Before going back, check that `revocations.pending` in the data folder is absent or empty: an earlier version does not read it ([compatibility policy](compatibility-policy.md#data)). The release workflow checks this path on every system after publication: stable by default, the candidate by name, back to the stable release on the same data.
+v1.0.0 keeps the database schema of v0.5.0, v0.5.1 and the v1.0.0 release candidates, so these versions open the data v1.0.0 used, as it is: nothing to restore. Before going back to v1.0.0-rc.3 or an earlier version, check that `revocations.pending` in the data folder is absent or empty: those versions do not read it ([compatibility policy](compatibility-policy.md#data)). The release workflow checks after each publication that the documented command installs the latest stable release on every system. The upgrades workflow updates each earlier release to the new one, then goes back, on the same data.
 
 ## Uninstalling
 
