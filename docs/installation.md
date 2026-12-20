@@ -193,19 +193,19 @@ Only one installer or uninstaller works on a directory at a time; a second one s
 
 ## Pre-releases
 
-A pre-release, such as `v1.0.0-rc.3`, is installed only when you name it. Without `--version` the installers take the latest stable release, and they never move you from a stable release to a pre-release by themselves. A pre-release is published on GitHub as a pre-release and is never marked as the latest release.
+A pre-release, such as `v1.0.0-rc.4`, is installed only when you name it. Without `--version` the installers take the latest stable release, and they never move you from a stable release to a pre-release by themselves. A pre-release is published on GitHub as a pre-release and is never marked as the latest release.
 
 To install the release candidate:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/OmegaMc1331/agent-bridge/main/install.sh | sh -s -- --version v1.0.0-rc.3
+curl -fsSL https://raw.githubusercontent.com/OmegaMc1331/agent-bridge/main/install.sh | sh -s -- --version v1.0.0-rc.4
 ```
 
 ```powershell
-& ([scriptblock]::Create((irm https://raw.githubusercontent.com/OmegaMc1331/agent-bridge/main/install.ps1))) -Version v1.0.0-rc.3
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/OmegaMc1331/agent-bridge/main/install.ps1))) -Version v1.0.0-rc.4
 ```
 
-The installer says `Note: v1.0.0-rc.3 is a pre-release.` and replaces an installed v0.5.1, v1.0.0-rc.1 or v1.0.0-rc.2. Stop Agent Bridge first (`agent-bridge stop`). Running the installer again without `--version` then changes nothing: the installed candidate is newer than the latest stable release.
+The installer says `Note: v1.0.0-rc.4 is a pre-release.` and replaces an installed v0.5.1, v1.0.0-rc.1, v1.0.0-rc.2 or v1.0.0-rc.3. Stop Agent Bridge first (`agent-bridge stop`). Running the installer again without `--version` then changes nothing: the installed candidate is newer than the latest stable release.
 
 To go back to v0.5.1:
 
@@ -219,7 +219,7 @@ agent-bridge stop
 & ([scriptblock]::Create((irm https://raw.githubusercontent.com/OmegaMc1331/agent-bridge/main/install.ps1))) -Version v0.5.1 -AllowDowngrade
 ```
 
-v1.0.0-rc.3 keeps the database schema of v0.5.0 and v0.5.1, so v0.5.1 opens the data the candidate used, as it is: nothing to restore ([compatibility policy](compatibility-policy.md#data)). The release workflow checks this path on every system after publication: stable by default, the candidate by name, back to the stable release on the same data.
+v1.0.0-rc.4 keeps the database schema of v0.5.0 and v0.5.1, so v0.5.1 opens the data the candidate used, as it is: nothing to restore. Before going back, check that `revocations.pending` in the data folder is absent or empty: an earlier version does not read it ([compatibility policy](compatibility-policy.md#data)). The release workflow checks this path on every system after publication: stable by default, the candidate by name, back to the stable release on the same data.
 
 ## Uninstalling
 

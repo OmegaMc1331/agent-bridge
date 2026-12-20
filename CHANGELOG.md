@@ -4,13 +4,50 @@ All notable changes to Agent Bridge are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [1.0.0-rc.4] - 2026-12-20
+
+The fourth release candidate of 1.0.0, published as a pre-release: installers keep installing v0.5.1 unless you name the candidate. It is v1.0.0-rc.3 with the fixes Final Qualification II asked for, on the revocation of integration tokens and on writes to a busy database, and nothing else. It is not the stable release, and not fully qualified for it: what 1.0.0 still needs is listed below. The integration API stays at version 1.1, the adapter protocol at 1.0 and the database at schema 5. What was found is in the [audit](docs/v1.0.0-rc.4-audit.md), what was run in the [qualification](docs/v1.0.0-rc.4-qualification.md), and what is guaranteed in the [security invariants](docs/v1.0.0-rc.4/SECURITY-INVARIANTS.md).
+
 ### Fixed
 
-These were found by Final Qualification II of v1.0.0-rc.3 ([findings](docs/final-qualification-ii/FINDINGS.md)); the guarantees are listed in the [security invariants](docs/v1.0.0-rc.4/SECURITY-INVARIANTS.md).
+These were found by Final Qualification II of v1.0.0-rc.3 ([findings](docs/final-qualification-ii/FINDINGS.md)).
 
 - **A revoked token's streams were told only once the database recorded the revocation** (FQ2-F01): a slow or locked database delayed the `token_revoked` notice past the one-second bound, by as long as the write took. A revocation now takes effect and wakes the token's streams before anything is written.
 - **A revocation the database could not record was undone by a restart** (FQ2-F02): when the database stayed locked past its five-second wait, the revocation answered `500`, the token was refused while Agent Bridge ran, and accepted again after a restart. A revocation is now written to `revocations.pending` in the data folder and synced to the disk before it is answered as done; the database receives it afterwards, and a restart applies what it did not get. If it can be saved nowhere, the answer is `503 revocation_not_saved` and the token stays refused until Agent Bridge stops. Deleting a token revokes it durably first; a deletion the database refuses answers `503 storage_unavailable` and leaves the token revoked.
 - **Writes dropped while the database was locked** (FQ2-F05): when another program, or a stalled disk, kept the database locked past five seconds, the end of a session, its final screen, the start and end of a run, the end of a Git operation and a batch of supervision events were logged as failed and dropped. They are now written again once the database is free, for up to two minutes, and a write given up is counted (`storage.writes_failed` in `GET /api/v1/status`) and logged as an error. Only a busy database is retried, so nothing is written twice. A session's record after its process was started or stopped waits out a busy database for up to 30 seconds instead of failing the request. A request whose write still finds the database busy after five seconds answers `503 storage_busy`, with nothing saved, instead of `500 internal`. When tokens were last used is kept for the next write instead of being dropped.
+
+### Changed
+
+- Version 1.0.0-rc.4 for the product and both SDKs.
+- `GET /api/v1/status` reports `storage`: `writes_retried`, `writes_failed` and `revocations_pending`.
+- The internal API can answer `503 revocation_not_saved` on a revocation and `503 storage_unavailable` on a deletion. A request whose write meets a busy database answers `503 storage_busy` with `Retry-After: 5` where it answered `500 internal`, on the internal API and on the integration API's adapter events. The integration API's routes, fields and documented statuses, and its OpenAPI description, are unchanged.
+- The data folder can hold `revocations.pending`. Before going back to v1.0.0-rc.3 or an earlier version, which do not read it, check that it is absent or empty ([compatibility policy](docs/compatibility-policy.md#data)).
+
+### Qualification
+
+Measured on GitHub-hosted runners with this candidate's product code ([regression results](docs/v1.0.0-rc.4/REGRESSION-RESULTS.md)):
+
+- **Revocation**, on Linux, Windows and macOS, under load and with the database locked for up to 60 s: 9,735 revocations. The slowest was told to its streams in 38 ms, none after the 1-second bound. None of 181,553 events offered after a refusal reached a stream. Every revocation answered `200` held after a restart, including after the daemon was killed. Checked again before publication on three systems: 75 revocations answered `200` held after the daemon was killed as soon as it answered, and 75 answered `503 revocation_not_saved` were not kept by a restart, as their answers said.
+- **Storage**, with locks of 1 to 60 s and a write the database refuses, on three systems: nothing answered as done was lost, nothing refused was kept, and authorization never waited.
+- **Non-regression:** CI, the runtime scenarios, Git operations, S-14 and the installers on the five targets; upgrades from v1.0.0-rc.1, rc.2 and rc.3; S-15 on four targets; the SDK matrix. Against v1.0.0-rc.3, no performance measure is more than 10 % worse and steady on any target. Against v0.5.1, each of two runs found two such measures, not the same ones. Only the full terminal snapshot on Linux x64 was slower in both, by 0.1 to 0.25 ms, and the cause, from before v1.0.0-rc.3, was not established.
+- **Found and fixed before publication:** the answer to a revocation waited up to 5 s for a database connection in an earlier build of this candidate (RC4-F02), and CI failed on `main` (RC4-F01).
+
+### Known limitations
+
+- A revocation is answered as done only once it is synced to the disk. On a stalled disk the answer waits, though the token is refused and its streams told at once: one answer took 2,071 ms on a loaded Windows runner, its stream told after 0.6 ms.
+- A revocation answered `503 revocation_not_saved` holds only while Agent Bridge runs, and the token is listed as revoked meanwhile. Revoke it again once storage works.
+- A request whose write meets a busy database can take about 10 s to answer `503 storage_busy`, up to 15 s on a loaded Mac.
+- The activity view's list can scroll with nothing in it to focus while none of its sessions is loaded: in Safari it cannot then be scrolled with the keyboard alone. An accessibility check flagged it once in Firefox, with v1.0.0-rc.3's interface (RC4-F03). It is not fixed.
+- In WebKit on the hosted macOS Intel runner, the first page of a new browser sometimes never loaded (v1.0.0-rc.3, FQ2-F08). It is unchanged and awaits the maintainer's decision. Safari and WebKit stay supported.
+- The other known limitations of v1.0.0-rc.1 to v1.0.0-rc.3 remain.
+
+### Before 1.0.0
+
+- S-15, the four-hour endurance scenario, on a dedicated Windows machine whose servicing is paused: it was not run. Two runs on hosted Windows runners passed, and count only as supplementary evidence.
+- S-16, the continuous 24-hour endurance run.
+- Real Claude Code turns, or the maintainer's acceptance of those already run. None was run for this candidate.
+- The maintainer's decision on the WebKit issue above.
+- A pass with a screen reader, not yet tested.
 
 ## [1.0.0-rc.3] - 2026-12-14
 
@@ -407,7 +444,8 @@ First release.
 - Documentation: architecture, agent profiles, session lifecycle, terminal protocol and REST API, security, platform support, testing and performance.
 - Test suites: Rust unit and integration tests, web unit tests, Playwright end-to-end tests in Chromium and Firefox, terminal fidelity checks against recordings of real programs, a real-agent check and performance measurements.
 
-[Unreleased]: https://github.com/OmegaMc1331/agent-bridge/compare/v1.0.0-rc.3...HEAD
+[Unreleased]: https://github.com/OmegaMc1331/agent-bridge/compare/v1.0.0-rc.4...HEAD
+[1.0.0-rc.4]: https://github.com/OmegaMc1331/agent-bridge/releases/tag/v1.0.0-rc.4
 [1.0.0-rc.3]: https://github.com/OmegaMc1331/agent-bridge/releases/tag/v1.0.0-rc.3
 [1.0.0-rc.2]: https://github.com/OmegaMc1331/agent-bridge/releases/tag/v1.0.0-rc.2
 [1.0.0-rc.1]: https://github.com/OmegaMc1331/agent-bridge/releases/tag/v1.0.0-rc.1

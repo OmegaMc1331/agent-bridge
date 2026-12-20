@@ -2,7 +2,7 @@
 
 **One workspace. Independent agents.**
 
-> **v1.0.0-rc.3 is a release candidate.** It is what 1.0.0 is meant to be, published so that people who use Agent Bridge on their own projects can try it and report problems before 1.0.0 is final. It is a GitHub pre-release: the installers take it only when you name it ([how](#trying-the-release-candidate)), and v0.5.1 stays the latest stable release. Next to the fixes, hardening and qualification of v1.0.0-rc.1 and the built-in profile for Google's Antigravity CLI (`agy`) of v1.0.0-rc.2, it fixes what the final qualification of v1.0.0-rc.2 found: a terminal view left behind its program after a change of the scrollback (seen in WebKit on macOS), controls without a visible keyboard focus, and how Codex and OpenCode turns are reported. Its [known limitations](#current-limitations) apply, and a contract can still change before 1.0.0 if the candidate shows a problem with it ([compatibility policy](docs/compatibility-policy.md)). What changed is in the [changelog](CHANGELOG.md); how it was examined and tested is in the [v1.0.0-rc.1 audit](docs/v1.0.0-rc.1-audit.md) and [qualification](docs/v1.0.0-rc.1-qualification.md), the [v1.0.0-rc.2 qualification](docs/v1.0.0-rc.2-qualification.md), and the [v1.0.0-rc.3 audit](docs/v1.0.0-rc.3-audit.md) and [qualification](docs/v1.0.0-rc.3-qualification.md).
+> **v1.0.0-rc.4 is a release candidate.** It is what 1.0.0 is meant to be, published so that people who use Agent Bridge on their own projects can try it and report problems before 1.0.0 is final. It is a GitHub pre-release: the installers take it only when you name it ([how](#trying-the-release-candidate)), and v0.5.1 stays the latest stable release. Next to the fixes, hardening and qualification of v1.0.0-rc.1 and the built-in profile for Google's Antigravity CLI (`agy`) of v1.0.0-rc.2, and the fixes of v1.0.0-rc.3 (a terminal view left behind its program in WebKit on macOS, keyboard focus, Codex and OpenCode turns), it fixes what Final Qualification II found: a revoked token's streams told late when the database was slow, a revocation the database could not record undone by a restart, and writes dropped while the database was locked. It is not yet the stable release: what 1.0.0 still needs is listed in its [qualification](docs/v1.0.0-rc.4-qualification.md#what-final-qualification-iii-needs). Its [known limitations](#current-limitations) apply, and a contract can still change before 1.0.0 if the candidate shows a problem with it ([compatibility policy](docs/compatibility-policy.md)). What changed is in the [changelog](CHANGELOG.md); how it was examined and tested is in the [v1.0.0-rc.1 audit](docs/v1.0.0-rc.1-audit.md) and [qualification](docs/v1.0.0-rc.1-qualification.md), the [v1.0.0-rc.2 qualification](docs/v1.0.0-rc.2-qualification.md), the [v1.0.0-rc.3 audit](docs/v1.0.0-rc.3-audit.md) and [qualification](docs/v1.0.0-rc.3-qualification.md), and the [v1.0.0-rc.4 audit](docs/v1.0.0-rc.4-audit.md), [qualification](docs/v1.0.0-rc.4-qualification.md) and [security invariants](docs/v1.0.0-rc.4/SECURITY-INVARIANTS.md).
 
 Agent Bridge runs your command-line coding agents (Codex, Claude Code, OpenCode, Gemini CLI, Antigravity or any other terminal program) in real terminals on your computer, and lets you work with all of them side by side from one local web page.
 
@@ -49,17 +49,17 @@ You also need [Git](https://git-scm.com/) for projects, and the agents you want 
 
 ### Trying the release candidate
 
-The commands above install the latest stable release. To install v1.0.0-rc.3, stop Agent Bridge (`agent-bridge stop`) and name the version:
+The commands above install the latest stable release. To install v1.0.0-rc.4, stop Agent Bridge (`agent-bridge stop`) and name the version:
 
 ```powershell
-& ([scriptblock]::Create((irm https://raw.githubusercontent.com/OmegaMc1331/agent-bridge/main/install.ps1))) -Version v1.0.0-rc.3   # Windows
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/OmegaMc1331/agent-bridge/main/install.ps1))) -Version v1.0.0-rc.4   # Windows
 ```
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/OmegaMc1331/agent-bridge/main/install.sh | sh -s -- --version v1.0.0-rc.3   # Linux and macOS
+curl -fsSL https://raw.githubusercontent.com/OmegaMc1331/agent-bridge/main/install.sh | sh -s -- --version v1.0.0-rc.4   # Linux and macOS
 ```
 
-It replaces v0.5.1, v1.0.0-rc.1 or v1.0.0-rc.2 and keeps your data as it is: the candidate uses the same database schema, so going back to v0.5.1 (`-Version v0.5.1 -AllowDowngrade`, or `--version v0.5.1 --allow-downgrade`) needs no restore. See [pre-releases](docs/installation.md#pre-releases).
+It replaces v0.5.1, v1.0.0-rc.1, v1.0.0-rc.2 or v1.0.0-rc.3 and keeps your data as it is: the candidate uses the same database schema, so going back to v0.5.1 (`-Version v0.5.1 -AllowDowngrade`, or `--version v0.5.1 --allow-downgrade`) needs no restore, once `revocations.pending` in the data folder is empty ([compatibility policy](docs/compatibility-policy.md#data)). See [pre-releases](docs/installation.md#pre-releases).
 
 ## Quick start
 
@@ -115,17 +115,21 @@ irm https://raw.githubusercontent.com/OmegaMc1331/agent-bridge/main/uninstall.ps
 curl -fsSL https://raw.githubusercontent.com/OmegaMc1331/agent-bridge/main/uninstall.sh | sh   # Linux and macOS
 ```
 
-### Upgrading from v1.0.0-rc.2 to v1.0.0-rc.3
+### Upgrading from v1.0.0-rc.3 to v1.0.0-rc.4
 
-Stop Agent Bridge and install v1.0.0-rc.3 by name ([above](#trying-the-release-candidate)). The database stays at schema 5 and is not copied or changed. What a user notices: the open terminal's tab, the rows of the supervision table, the entries of the folder browser and two lists of the Git panel show the focus outline when reached with the keyboard; with the Codex adapter on, the end of a turn shows as Codex waiting at its prompt instead of a completed turn, since Codex does not say whether the turn succeeded; with the OpenCode adapter on, an answer you stop shows as interrupted instead of failed ([agent integrations](docs/agent-integrations.md)). Going back to v1.0.0-rc.2, v1.0.0-rc.1 or v0.5.1 needs no restore.
+Stop Agent Bridge and install v1.0.0-rc.4 by name ([above](#trying-the-release-candidate)). The database stays at schema 5 and is not copied or changed. What a user notices: revoking a token takes effect at once, even while another program holds the database. A revocation is kept in `revocations.pending` in the data folder until the database records it. If it can be saved nowhere, the revocation answers that it holds only until Agent Bridge stops, and asks you to revoke the token again. While the database is locked, a request that must write answers `503 storage_busy` instead of failing with `500`, and what Agent Bridge records on its own is written once the database is free ([security invariants](docs/v1.0.0-rc.4/SECURITY-INVARIANTS.md)). Before going back to v1.0.0-rc.3 or an earlier version, check that `revocations.pending` is absent or empty ([compatibility policy](docs/compatibility-policy.md#data)); no restore is needed.
+
+### Upgrading from v1.0.0-rc.2
+
+Stop Agent Bridge and install v1.0.0-rc.4 by name ([above](#trying-the-release-candidate)). The database stays at schema 5 and is not copied or changed. What a user notices, from v1.0.0-rc.3: the open terminal's tab, the rows of the supervision table, the entries of the folder browser and two lists of the Git panel show the focus outline when reached with the keyboard; with the Codex adapter on, the end of a turn shows as Codex waiting at its prompt instead of a completed turn, since Codex does not say whether the turn succeeded; with the OpenCode adapter on, an answer you stop shows as interrupted instead of failed ([agent integrations](docs/agent-integrations.md)). The changes of v1.0.0-rc.4 above apply as well. Going back to v1.0.0-rc.2, v1.0.0-rc.1 or v0.5.1 needs no restore.
 
 ### Upgrading from v1.0.0-rc.1
 
-Stop Agent Bridge and install v1.0.0-rc.3 by name ([above](#trying-the-release-candidate)). The database stays at schema 5. On its first start, the candidate adds the Antigravity profile to your agents, once: not if you already have a profile with the id `antigravity` or one that runs `agy`, and never again if you delete it ([details](docs/agent-profiles.md#built-in-profiles-added-by-a-later-version)). Nothing else changes. Going back to v1.0.0-rc.1 or v0.5.1 keeps the Antigravity profile as an ordinary profile. The changes of v1.0.0-rc.3 above apply as well.
+Stop Agent Bridge and install v1.0.0-rc.4 by name ([above](#trying-the-release-candidate)). The database stays at schema 5. On its first start, the candidate adds the Antigravity profile to your agents, once: not if you already have a profile with the id `antigravity` or one that runs `agy`, and never again if you delete it ([details](docs/agent-profiles.md#built-in-profiles-added-by-a-later-version)). Nothing else changes. Going back to v1.0.0-rc.1 or v0.5.1 keeps the Antigravity profile as an ordinary profile. The changes of v1.0.0-rc.3 and v1.0.0-rc.4 above apply as well.
 
 ### Upgrading from v0.5.1 to the release candidate
 
-Stop Agent Bridge and install v1.0.0-rc.3 by name ([above](#trying-the-release-candidate)). The database stays at schema 5 and is not copied or changed; tokens, profiles, adapters and the workspace stay as they were, and programs keep speaking integration API 1.1. What a user notices: a terminal page that stops responding for 30 seconds gives control to a window that is on screen, and after two minutes it is disconnected ([liveness](docs/terminal-protocol.md#liveness)); an OpenCode session that becomes idle shows its state as unknown rather than a completed turn, and the end of a Codex turn shows as Codex waiting at its prompt; a token limited to some projects reads only their sessions. `agent-bridge data` is new ([data management](docs/data-management.md)).
+Stop Agent Bridge and install v1.0.0-rc.4 by name ([above](#trying-the-release-candidate)). The database stays at schema 5 and is not copied or changed; tokens, profiles, adapters and the workspace stay as they were, and programs keep speaking integration API 1.1. What a user notices: a terminal page that stops responding for 30 seconds gives control to a window that is on screen, and after two minutes it is disconnected ([liveness](docs/terminal-protocol.md#liveness)); an OpenCode session that becomes idle shows its state as unknown rather than a completed turn, and the end of a Codex turn shows as Codex waiting at its prompt; a token limited to some projects reads only their sessions; a revocation takes effect at once and is kept across restarts, as above. `agent-bridge data` is new ([data management](docs/data-management.md)).
 
 ### Upgrading from v0.5.0
 
@@ -262,6 +266,7 @@ needs Rust 1.94+, Node.js 24+ and a C compiler. [CONTRIBUTING.md](CONTRIBUTING.m
 - [Platform support](docs/platform-support.md)
 - [Testing and performance](docs/testing.md)
 - [Runtime qualification: scenarios, guarantees and diagnostics](docs/runtime-qualification.md)
+- [v1.0.0-rc.4 audit](docs/v1.0.0-rc.4-audit.md), [qualification](docs/v1.0.0-rc.4-qualification.md) and [security invariants](docs/v1.0.0-rc.4/SECURITY-INVARIANTS.md)
 - [v1.0.0-rc.3 audit](docs/v1.0.0-rc.3-audit.md) and [qualification](docs/v1.0.0-rc.3-qualification.md)
 - [v1.0.0-rc.2 qualification](docs/v1.0.0-rc.2-qualification.md)
 - [v1.0.0-rc.1 audit](docs/v1.0.0-rc.1-audit.md) and [qualification](docs/v1.0.0-rc.1-qualification.md)
@@ -269,7 +274,7 @@ needs Rust 1.94+, Node.js 24+ and a C compiler. [CONTRIBUTING.md](CONTRIBUTING.m
 
 ## Current limitations
 
-- Real agents were signed in and given real prompts on Windows only: Claude Code, Codex CLI, OpenCode and Antigravity CLI in the [final qualification](docs/FINAL_QUALIFICATION.md) of v1.0.0-rc.2, and Codex CLI, OpenCode and Antigravity CLI again for [v1.0.0-rc.3](docs/v1.0.0-rc.3-qualification.md), which ran no real Claude Code turn. On Linux and macOS the five agents were started through their profiles without an account, on hosted runners, and not used for real work; those systems are covered by automated tests and the runtime qualification, not by daily use.
+- Real agents were signed in and given real prompts on Windows only: Claude Code, Codex CLI, OpenCode and Antigravity CLI in the [final qualification](docs/FINAL_QUALIFICATION.md) of v1.0.0-rc.2, and Codex CLI, OpenCode and Antigravity CLI again for [v1.0.0-rc.3](docs/v1.0.0-rc.3-qualification.md), which ran no real Claude Code turn. v1.0.0-rc.4 changes no agent path and ran no real agent. On Linux and macOS the five agents were started through their profiles without an account, on hosted runners, and not used for real work; those systems are covered by automated tests and the runtime qualification, not by daily use.
 - A terminal page that sends nothing for 30 seconds (its script stuck, its computer overloaded, its browser suspended) counts as unresponsive: if another window shows the session, control passes to it, and after two minutes the page is disconnected and attaches again when it recovers. A page busy for less than 20 seconds keeps control, and a tab left in the background stays connected ([liveness](docs/terminal-protocol.md#liveness)).
 - Gemini CLI was started from a real installation without an account only; no prompt was sent to it.
 - Antigravity CLI was signed in and used for a real exchange on Windows only (1.5.30, [final qualification](docs/final-qualification/RESULTS.md#fq-q04-antigravity-cli-authenticated)); on Linux and macOS it was started without an account. It has no adapter, so its state stays unknown.
@@ -294,6 +299,7 @@ needs Rust 1.94+, Node.js 24+ and a C compiler. [CONTRIBUTING.md](CONTRIBUTING.m
 - Integration tokens limit what a program can do through the API; they do not protect you from programs running under your own account, which can read Agent Bridge's data folder ([integration security](docs/integration-security.md#what-is-not-protected)). The SDKs are release files, not packages on crates.io or npm.
 - Resource figures cover the processes a session started on this computer; a helper that leaves the session's job (Windows), session (Linux) or process group (macOS) is not counted, and memory shared between processes is counted in each ([details](docs/resource-monitoring.md)).
 - Desktop notifications need the browser's permission and an open Agent Bridge page; without one, notifications wait in the notification center.
+- A revocation is answered as done only once it is synced to the disk, so on a stalled disk the answer waits, though the token is refused and its streams are told at once (2 s once on a loaded Windows runner). A revocation that can be saved nowhere holds only until Agent Bridge stops, and says so ([security invariants](docs/v1.0.0-rc.4/SECURITY-INVARIANTS.md#what-is-not-guaranteed)).
 - Sessions do not survive the daemon: after a crash or a reboot they are *interrupted* and must be restarted by hand.
 - Scrollback is limited to the number of lines chosen in the settings (5,000 by default, at most 25,000) and to about 8 MiB per session. It is not a complete record of a session: older lines are dropped.
 - A window keeps up to six hidden terminals ready; a tab hidden longer than that is rebuilt from the daemon when shown again, which takes a moment for a long scrollback.
