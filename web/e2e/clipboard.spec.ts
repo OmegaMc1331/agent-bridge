@@ -161,6 +161,12 @@ test.beforeAll(async ({ browser, browserName }) => {
   project = await api(token, "POST", "/api/v1/projects", { path });
 });
 
+test.beforeEach(({ browserName }) => {
+  // On the hosted runners, which have no real graphics processor, WebKit can take five to ten seconds for a
+  // click. What a test checks is the same; it only has more time.
+  if (browserName === "webkit") test.setTimeout(600_000);
+});
+
 test.afterAll(async () => {
   await context?.close();
   if (!token) return;
@@ -246,7 +252,7 @@ test("text that holds the end of a bracketed paste cannot press keys", async () 
 });
 
 test("a large prompt arrives whole", async () => {
-  test.setTimeout(180_000);
+  test.setTimeout(Math.max(test.info().timeout, 180_000));
   const session = await record("clip large");
   // More than three of the 64 KiB messages the page splits its input into.
   const text = Array.from({ length: 4000 }, (_, index) => `${String(index)} é漢🙂 ${"x".repeat(40)}`).join(
@@ -491,12 +497,15 @@ test("Ctrl+V can be sent to the terminal, in every window and after a reload", a
   // A change made elsewhere reaches a terminal already open.
   await preference("paste");
   await expect
-    .poll(async () => {
-      await page.getByRole("button", { name: "Settings" }).click();
-      const value = await choice.inputValue();
-      await settings.getByRole("button", { name: "Done" }).click();
-      return value;
-    })
+    .poll(
+      async () => {
+        await page.getByRole("button", { name: "Settings" }).click();
+        const value = await choice.inputValue();
+        await settings.getByRole("button", { name: "Done" }).click();
+        return value;
+      },
+      { timeout: 90_000 },
+    )
     .toBe("paste");
   await terminalOf(page, session).click();
   await page.keyboard.press("Control+V");
