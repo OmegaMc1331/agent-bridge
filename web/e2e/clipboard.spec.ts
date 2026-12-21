@@ -45,6 +45,8 @@ let project: { id: string };
 // and Linux, does not always have it.
 let pasteKeys = [PASTE];
 const profiles: string[] = [];
+// The sessions of the test that runs.
+const open: string[] = [];
 
 const terminalOf = (target: Page, session: Session) =>
   target.locator(`[data-testid="terminal"][data-session="${session.id}"]`);
@@ -91,6 +93,7 @@ async function start(name: string, profile: string, file: string): Promise<Recor
     cols: 100,
     rows: 30,
   });
+  open.push(session.id);
   await waitForScreen(token, session.id, (text) => text.includes("READY"));
   await show(session);
   return { ...session, received: () => (existsSync(file) ? readFileSync(file) : Buffer.alloc(0)) };
@@ -193,6 +196,24 @@ test.beforeEach(({ browserName }) => {
   // On the hosted runners, which have no real graphics processor, WebKit can take five to ten seconds for a
   // click. What a test checks is the same; it only has more time.
   if (browserName === "webkit") test.setTimeout(600_000);
+});
+
+test.afterEach(async () => {
+  // Terminals left open are drawn all the same, and a machine without a graphics processor slows down with
+  // each of them until a window takes minutes to open.
+  for (const id of open.splice(0)) {
+    await api(token, "POST", `/api/v1/sessions/${id}/stop`).catch(() => undefined);
+    await expect
+      .poll(
+        () =>
+          api(token, "DELETE", `/api/v1/sessions/${id}`).then(
+            () => "removed",
+            (error: unknown) => String(error),
+          ),
+        { timeout: 30_000 },
+      )
+      .toBe("removed");
+  }
 });
 
 test.afterAll(async () => {
