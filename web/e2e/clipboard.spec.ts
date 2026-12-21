@@ -45,8 +45,6 @@ let project: { id: string };
 // and Linux, does not always have it.
 let pasteKeys = [PASTE];
 const profiles: string[] = [];
-// The sessions of the test that runs.
-const open: string[] = [];
 
 const terminalOf = (target: Page, session: Session) =>
   target.locator(`[data-testid="terminal"][data-session="${session.id}"]`);
@@ -93,9 +91,10 @@ async function start(name: string, profile: string, file: string): Promise<Recor
     cols: 100,
     rows: 30,
   });
-  open.push(session.id);
   await waitForScreen(token, session.id, (text) => text.includes("READY"));
   await show(session);
+  // Until the page has given the terminal the size of its pane: xterm.js drops a selection when it changes.
+  await expect(terminalOf(page, session)).not.toHaveAttribute("data-size", "100x30");
   return { ...session, received: () => (existsSync(file) ? readFileSync(file) : Buffer.alloc(0)) };
 }
 
@@ -193,27 +192,9 @@ test.beforeAll(async ({ browser, browserName }) => {
 });
 
 test.beforeEach(({ browserName }) => {
-  // On the hosted runners, which have no real graphics processor, WebKit can take five to ten seconds for a
-  // click. What a test checks is the same; it only has more time.
+  // Without a real graphics processor, as on the hosted runners, Playwright's recording can make WebKit take
+  // ten seconds for a click. What a test checks is the same; it only has more time.
   if (browserName === "webkit") test.setTimeout(600_000);
-});
-
-test.afterEach(async () => {
-  // Terminals left open are drawn all the same, and a machine without a graphics processor slows down with
-  // each of them until a window takes minutes to open.
-  for (const id of open.splice(0)) {
-    await api(token, "POST", `/api/v1/sessions/${id}/stop`).catch(() => undefined);
-    await expect
-      .poll(
-        () =>
-          api(token, "DELETE", `/api/v1/sessions/${id}`).then(
-            () => "removed",
-            (error: unknown) => String(error),
-          ),
-        { timeout: 30_000 },
-      )
-      .toBe("removed");
-  }
 });
 
 test.afterAll(async () => {
@@ -408,8 +389,10 @@ test("a view-only terminal takes no paste and says how to type", async ({ browse
   await copy(PROMPT);
   const other = await browser.newContext({ viewport: { width: 1200, height: 800 } });
   try {
+    // Signed in already: a sign-in link may run out before a slow machine has opened the window.
+    await other.addInitScript((value) => window.localStorage.setItem("agent-bridge.token", value), token);
     const theirs = await other.newPage();
-    await theirs.goto(signInLink());
+    await theirs.goto(state().url);
     await theirs.getByTestId("session-item").filter({ hasText: session.name }).click();
     await expect(terminalOf(theirs, session)).toHaveAttribute("data-phase", "live");
     await theirs.getByRole("button", { name: "Take control" }).first().click();
