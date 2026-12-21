@@ -30,7 +30,7 @@ Everything Agent Bridge keeps stays on your computer. This page says where it is
 Outside this folder:
 
 - **Working trees** go next to the repository, or where you chose. Deleting a session or a project never removes them ([remove one](git-integration.md#remove-one)).
-- **Your browser** keeps the sign-in, for at most 30 days, and the layout of the Git panel.
+- **Your browser** keeps the sign-in, which ends after 30 days without use, and the layout of the Git panel.
 - **Agents** keep their own data where they always do. Agent Bridge neither reads nor deletes it.
 
 ## What deleting removes
