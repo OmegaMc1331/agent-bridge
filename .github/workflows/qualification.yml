@@ -1049,7 +1049,12 @@ jobs:
         run: |
           display=""
           if [ "$RUNNER_OS" = Linux ]; then display="xvfb-run -a"; fi
-          $display npx playwright test e2e/clipboard.spec.ts --project="$BROWSER" --reporter=list
+          # Playwright records traces with Firefox's own screen capture. With a window, that ends the browser on
+          # the hosted Apple silicon runners (SIGSEGV in its DesktopCapture thread, with v1.0.0 as with v1.0.1),
+          # and once hung on Windows before the test began.
+          trace=()
+          if [ "$BROWSER" = firefox ]; then trace=(--trace off); fi
+          $display npx playwright test e2e/clipboard.spec.ts --project="$BROWSER" --reporter=list ${trace[@]+"${trace[@]}"}
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: failure()
         with:

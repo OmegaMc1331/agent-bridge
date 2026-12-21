@@ -30,7 +30,8 @@ Going back to v1.0.0 needs no restore. If you chose *Send to terminal*, choose *
 ### Known limitations
 
 - An image is not pasted as such, and nothing is converted: *Paste text* pastes text only, and says so when the clipboard holds an image.
-- The tests paste into stand-ins for the programs of the five built-in profiles, not into signed-in agents.
+- WebKit as built for Windows and Linux does not always paste on `Ctrl+Shift+V`, which Agent Bridge leaves to the browser; `Ctrl+V` pastes there. Chromium and Firefox paste on both.
+- The tests paste into stand-ins for the programs of the five built-in profiles, not into signed-in agents. Pasting was not tested in Safari itself, only in WebKit on macOS.
 - The known limitations of v1.0.0, and what it deferred to v1.1.0, are unchanged.
 
 ## [1.0.0] - 2026-12-20
