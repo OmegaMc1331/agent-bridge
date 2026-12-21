@@ -6,10 +6,8 @@ Agent Bridge gives a web page control over terminals that can run anything your 
 
 | Version | Supported |
 |---|---|
-| 1.0.0-rc.2 | Yes, as a release candidate: fixes go into the next candidate or into 1.0.0 |
-| 1.0.0-rc.1 | No; please update to 1.0.0-rc.2 |
-| 0.5.x | Yes: 0.5.1 is the latest stable release |
-| 0.4.x and older | No; please update to 0.5.1 |
+| 1.0.x | Yes: 1.0.1 is the latest stable release |
+| 0.5.x and older, and every 1.0.0 release candidate | No; please update to 1.0.1 |
 
 Fixes are released as new versions; please update to the latest one. A pre-release is installed only when you ask for it by name ([installation](docs/installation.md#pre-releases)).
 
@@ -37,6 +35,7 @@ In scope, for example:
 - processes surviving a stop that Agent Bridge claims to clean up;
 - path traversal or file disclosure through the static files, the folder picker or projects;
 - terminal output, session or layout names, exported files or search patterns executing code in the page or in a terminal that displays an export;
+- pasted text ending its own paste, or pressing Enter by itself;
 - a shortcut, the command palette or a saved layout stopping, restarting or deleting a session without the confirmation the interface asks for;
 - an integration token reading projects, sessions, events or notifications outside its scopes or resources, or after it was revoked or expired; an integration token or an adapter credential reaching the internal API;
 - an adapter changing an agent's own configuration, or reporting for a run it does not belong to;

@@ -1,22 +1,15 @@
 # Security of integrations
 
-v0.5.0 opens Agent Bridge to programs other than its own interface: integrations that read through a token, and adapters that report what agents do. This page says what protects what, and what does not. It adds to [security.md](security.md), whose protections (loopback only, `Host` and `Origin` checks, authenticated HTTP and WebSocket, content security policy, no permissive CORS) are unchanged and still checked by the same tests.
+This page is for people who write integrations or review Agent Bridge. It lists what could go wrong when other programs read Agent Bridge or report to it, what answers each threat, and what is not protected. [Security](security.md) covers the rest: loopback only, `Host` and `Origin` checks, authentication.
 
-## What is new
+Integrations add no network listener, remote service or telemetry. Agent Bridge downloads nothing for them, and runs no code from a manifest or a profile. The last column names the scenarios that check each answer ([testing](testing.md)).
 
-- A second API, `/api/integrations/v1`, for native programs only, separate from the internal API the interface uses.
-- Integration tokens, scoped and revocable, stored as digests.
-- Adapter credentials, one per run, in memory only.
-- Built-in adapters that add a command-line option or an environment variable to the sessions Agent Bridge launches, pointing at files in its own data folder.
-- A local registry of integrations described by manifests, and portable profiles.
-
-Nothing new listens on the network, calls a remote service or sends telemetry. Agent Bridge downloads nothing, runs no code from a manifest or a profile file, and loads no plugin or library.
-
+<a id="what-is-new"></a>
 ## Threats and what answers them
 
 | Threat | Answer | Checked by |
 |---|---|---|
-| A web page you visit calls the integration API, with or without a stolen token | Requests with `Origin` or any `Sec-Fetch-*` header are refused before the token is read; `Host` must be a loopback name with the right port (DNS rebinding); no CORS headers are ever sent | EXT-01, security suite of v0.2.0 onward |
+| A web page you visit calls the integration API, with or without a stolen token | Requests with `Origin` or any `Sec-Fetch-*` header are refused before the token is read; `Host` must be a loopback name with the right port (DNS rebinding); no CORS headers are ever sent | EXT-01, the daemon's security tests |
 | A token leaks | It works only on the integration API, only for its scopes and resources, until it expires or you revoke it; revocation takes effect on the next request and ends its streams at once, during a replay too, with nothing more handed over; an expired token's streams end within about a second of the expiry ([event stream security](event-stream-security.md)) | EXT-02, EXT-05, EXT-06, EXT-08, EXT-10, HARD-08 to HARD-13 |
 | A token is guessed or forged | 256-bit secret from the operating system; only a SHA-256 digest is stored; compared in constant time; a wrong token gets the same `401` whatever is wrong | EXT-01, EXT-02 |
 | An integration reads more than it was given | Every route checks its scope; every answer is filtered by resource: details answer `404` as for a missing resource, lists leave out, filters narrow, events and notifications are filtered one by one, also on streams; a token limited to some resources gets no global sequence or count and pages by id, with cursors checked against it; a token limited to one run loses the session once a later run starts | EXT-05, EXT-06, EXT-07, HARD-20 to HARD-23 |
@@ -31,7 +24,7 @@ Nothing new listens on the network, calls a remote service or sends telemetry. A
 | A manifest or profile runs code | A manifest describes and cannot name a program; a profile is data, never run on import, and must be reviewed before it can start a session; the review covers the version shown, and changing what the profile runs needs a new one | EXT-29, EXT-31, HARD-19 |
 | An exported profile carries a secret | The default export holds no variable value, no argument and the program by its file name only, whatever they look like; a custom export holds only the fields picked, shown first as the file itself | EXT-30, HARD-16 to HARD-18 |
 | An adapter breaks your agent setup | Built-in adapters change no file of the agent; they add an option or a variable to the sessions Agent Bridge launches; turning one off removes only the files Agent Bridge wrote, and keeps any it finds changed | EXT-26, EXT-27 |
-| Agent Bridge being down blocks the agent | Hooks and notify commands give up after about two seconds, print nothing and exit 0 whatever happens; since v1.0.0-rc.3 they also end at most four seconds after they start when the agent keeps their input open | EXT-25, RC3-14 |
+| Agent Bridge being down blocks the agent | Hooks and notify commands give up after about two seconds, print nothing and exit 0 whatever happens; they also end at most four seconds after they start when the agent keeps their input open | EXT-25, RC3-14 |
 
 ## What is not protected
 
@@ -43,6 +36,6 @@ Nothing new listens on the network, calls a remote service or sends telemetry. A
 
 ## Privacy
 
-Agent Bridge stores and logs, for agent events, only the event type, its `detail` from a closed list, the adapter, the session, the run and the times. It never stores or logs hook input, prompts, conversations, transcripts or their paths, tool names or arguments, messages, tokens or credentials. What an agent shows in its terminal is another matter: as for every session since v0.2.0, the session's screen and scrollback are kept until the session is deleted, adapter or not. The tests send synthetic secrets through every hook and check that no file in the data folder, the logs included at the most verbose level, contains them (EXT-24); the real qualification with Claude Code checked the same on real data ([agent-integrations.md](agent-integrations.md#claude-code)).
+Agent Bridge stores and logs, for agent events, only the event type, its `detail` from a closed list, the adapter, the session, the run and the times. It never stores or logs hook input, prompts, conversations, transcripts or their paths, tool names or arguments, messages, tokens or credentials. What an agent shows in its terminal is another matter: as for every session, the session's screen and scrollback are kept until the session is deleted, adapter or not. The tests send synthetic secrets through every hook and check that no file in the data folder, the logs included at the most verbose level, contains them (EXT-24); the real qualification with Claude Code checked the same on real data ([agent qualification record](agent-qualification-record.md#claude-code)).
 
 Diagnostics show counts (active credentials, open subscriptions, refused requests), never contents.
