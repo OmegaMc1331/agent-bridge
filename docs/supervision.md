@@ -7,7 +7,7 @@ Supervision shows what every session is doing, in one place, and notifications t
 
 `Ctrl+Alt+O` opens a table of every session.
 
-![The Supervision view: seven sessions with their process state, terminal activity, CPU, memory, run and branch, and the details of a load test using 196% of one core, with its CPU and memory over five minutes and its runs](images/supervision.png)
+![The Supervision view: seven sessions with their process state, terminal activity, CPU, memory, run and branch, and the details of a load test using 198% of one core, with its CPU and memory over five minutes and its runs](images/supervision.png)
 
 | Column | What it shows |
 |---|---|

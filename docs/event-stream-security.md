@@ -78,4 +78,3 @@ A cursor is an id the token was given, checked against the token's reach on ever
 | HARD-21 invalid, altered and foreign cursors | `hard21_cursors_a_token_cannot_use_are_refused` |
 | Unit tests of the stream | `an_ended_outbox_drops_what_it_holds_and_refuses_more`, `delivery_sends_nothing_queued_once_the_caller_lapses`, `an_expiring_token_interrupts_a_silent_stream_when_it_expires` |
 | Under load for two hours | S-14 revokes and lets expire subscriptions among a hundred, while twenty clients saturate the API, and measures how long each takes to be told ([runtime qualification](runtime-qualification.md#s-14-prolonged-runtime-and-integration-recovery)) |
-

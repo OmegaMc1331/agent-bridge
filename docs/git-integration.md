@@ -82,7 +82,7 @@ Open it with the branch button of the toolbar or `Ctrl+Alt+G`. It shows the work
 | **History** | The commits of the working tree, newest first |
 | **Worktrees** | Every working tree of the repository |
 
-![The Git panel beside the terminals: the changed files of a working tree and the diff of one of them](images/git-changes.png)
+![The Git panel beside a terminal, on the Changes tab: the diff of one changed file of a working tree, with a line added](images/git-changes.png)
 
 ### Diffs
 

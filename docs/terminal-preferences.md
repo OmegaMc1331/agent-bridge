@@ -2,7 +2,7 @@
 
 **Settings → Terminal** changes how every terminal looks and how much history is kept. A change applies at once, in every window, and never restarts a session.
 
-![The Terminal section of the settings: theme, font family, font size, line height, letter spacing, cursor, scrollback, Ctrl+V behavior and stop confirmation](images/terminal-preferences.png)
+![The Terminal section of the settings: theme, font family, font size, line height, letter spacing, cursor, scrollback and Ctrl+V behavior](images/terminal-preferences.png)
 
 | Setting | Values | Default |
 |---|---|---|
