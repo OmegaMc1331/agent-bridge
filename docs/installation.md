@@ -222,7 +222,7 @@ agent-bridge stop
 & ([scriptblock]::Create((irm https://raw.githubusercontent.com/OmegaMc1331/agent-bridge/main/install.ps1))) -Version v0.5.1 -AllowDowngrade
 ```
 
-v1.0.0 keeps the database schema of v0.5.0, v0.5.1 and the v1.0.0 release candidates, so these versions open the data v1.0.0 used, as it is: nothing to restore. Before going back to v1.0.0-rc.3 or an earlier version, check that `revocations.pending` in the data folder is absent or empty: those versions do not read it ([compatibility policy](compatibility-policy.md#data)). The release workflow checks after each publication that the documented command installs the latest stable release on every system. The upgrades workflow updates each earlier release to the new one, then goes back, on the same data.
+v1.0.1 keeps the database schema of v0.5.0, v0.5.1, the v1.0.0 release candidates and v1.0.0, so these versions open the data v1.0.1 used, as it is: nothing to restore. If you changed **Settings → Terminal → Ctrl+V behavior**, choose *Paste text* again before going back: earlier versions do not know that setting and would start with default preferences. Before going back to v1.0.0-rc.3 or an earlier version, check that `revocations.pending` in the data folder is absent or empty: those versions do not read it ([compatibility policy](compatibility-policy.md#data)). The release workflow checks after each publication that the documented command installs the latest stable release on every system. The upgrades workflow updates each earlier release to the new one, then goes back, on the same data.
 
 ## Uninstalling
 

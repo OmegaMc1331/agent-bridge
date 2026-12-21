@@ -2,7 +2,7 @@
 
 **One workspace. Independent agents.**
 
-> **v1.0.0 is the first stable release.** Its product code is that of v1.0.0-rc.4, qualified and published as a pre-release, with only the version changed. From v0.5.1 it brings the fixes, hardening and qualification of four release candidates, and a built-in profile for Google's Antigravity CLI (`agy`). Revoking a token takes effect at once and survives restarts, and writes are no longer lost while the database is busy. Its public contracts now follow the [compatibility policy](docs/compatibility-policy.md). Its qualification passed with five exceptions the maintainer approved; they are not passes ([release report](docs/V1.0.0_RELEASE_REPORT.md)). The 24-hour endurance run and a screen reader pass are deferred to v1.1.0. S-15 on Windows was accepted on hosted runners, Claude Code on the turns already run, and a rare first-load stall in WebKit on macOS Intel as a known limitation ([changelog](CHANGELOG.md#100---2026-12-20)). Its [known limitations](#current-limitations) apply. How each candidate was examined and tested is in the [v1.0.0-rc.1 audit](docs/v1.0.0-rc.1-audit.md) and [qualification](docs/v1.0.0-rc.1-qualification.md), the [v1.0.0-rc.2 qualification](docs/v1.0.0-rc.2-qualification.md), the [v1.0.0-rc.3 audit](docs/v1.0.0-rc.3-audit.md) and [qualification](docs/v1.0.0-rc.3-qualification.md), and the [v1.0.0-rc.4 audit](docs/v1.0.0-rc.4-audit.md), [qualification](docs/v1.0.0-rc.4-qualification.md), [security invariants](docs/v1.0.0-rc.4/SECURITY-INVARIANTS.md) and [publication](docs/v1.0.0-rc.4/PUBLICATION.md).
+> **v1.0.1 is the latest stable release.** It makes `Ctrl+V` paste text in terminals on Windows and Linux ([changelog](CHANGELOG.md#101---2026-12-21)). **v1.0.0 was the first stable release.** Its product code is that of v1.0.0-rc.4, qualified and published as a pre-release, with only the version changed. From v0.5.1 it brings the fixes, hardening and qualification of four release candidates, and a built-in profile for Google's Antigravity CLI (`agy`). Revoking a token takes effect at once and survives restarts, and writes are no longer lost while the database is busy. Its public contracts now follow the [compatibility policy](docs/compatibility-policy.md). Its qualification passed with five exceptions the maintainer approved; they are not passes ([release report](docs/V1.0.0_RELEASE_REPORT.md)). The 24-hour endurance run and a screen reader pass are deferred to v1.1.0. S-15 on Windows was accepted on hosted runners, Claude Code on the turns already run, and a rare first-load stall in WebKit on macOS Intel as a known limitation ([changelog](CHANGELOG.md#100---2026-12-20)). Its [known limitations](#current-limitations) apply. How each candidate was examined and tested is in the [v1.0.0-rc.1 audit](docs/v1.0.0-rc.1-audit.md) and [qualification](docs/v1.0.0-rc.1-qualification.md), the [v1.0.0-rc.2 qualification](docs/v1.0.0-rc.2-qualification.md), the [v1.0.0-rc.3 audit](docs/v1.0.0-rc.3-audit.md) and [qualification](docs/v1.0.0-rc.3-qualification.md), and the [v1.0.0-rc.4 audit](docs/v1.0.0-rc.4-audit.md), [qualification](docs/v1.0.0-rc.4-qualification.md), [security invariants](docs/v1.0.0-rc.4/SECURITY-INVARIANTS.md) and [publication](docs/v1.0.0-rc.4/PUBLICATION.md).
 
 Agent Bridge runs your command-line coding agents (Codex, Claude Code, OpenCode, Gemini CLI, Antigravity or any other terminal program) in real terminals on your computer, and lets you work with all of them side by side from one local web page.
 
@@ -15,7 +15,7 @@ Each agent runs exactly as it would in your own terminal: its own process, its o
 - **Real terminals.** Every session is a pseudo-terminal (ConPTY on Windows, a Unix PTY elsewhere) rendered with xterm.js: colours, the alternate screen, mouse, bracketed paste and resizing all work.
 - **Sessions that outlive the browser.** Close the tab or the whole browser, reload, open a second window: agents keep running and every view comes back exactly as it was, scrollback included.
 - **Tabs and groups.** Open sessions as tabs, split the workspace into up to eight groups side by side or stacked, drag tabs between them, maximize one, and save arrangements you use often. Closing a tab or changing the layout never stops an agent. A dot marks a tab whose session printed something while you were not looking.
-- **Keyboard first, without taking keys from your agents.** A command palette lists every action, and shortcuts use combinations that terminal programs leave alone. `Ctrl+C`, `Ctrl+R` and `Alt` keys still reach the agent.
+- **Keyboard first, without taking keys from your agents.** A command palette lists every action, and shortcuts use combinations that terminal programs leave alone. `Ctrl+C`, `Ctrl+R` and `Alt` keys still reach the agent. `Ctrl+V` pastes text, or goes to the agent if you prefer.
 - **Find and export.** Search a terminal's scrollback (plain text, case, whole word or regular expression) and save it as plain or coloured text.
 - **Your terminal settings.** Theme, font, size, spacing, cursor and how much scrollback Agent Bridge keeps, applied at once to every terminal and window.
 - **Git working trees.** Projects are Git repositories you import from disk or clone. Give each agent its own working tree and branch, created, switched and removed safely from the interface, with the sessions grouped under the working tree they run in. A Git panel shows each working tree's changes and diffs, branches, history and comparisons, and keeps up when an agent edits files. Agent Bridge never commits, merges, pushes, resets or deletes your work. See [Git integration](docs/git-integration.md).
@@ -59,7 +59,7 @@ The commands above install the latest stable release. To install another version
 curl -fsSL https://raw.githubusercontent.com/OmegaMc1331/agent-bridge/main/install.sh | sh -s -- --version v0.5.1 --allow-downgrade   # Linux and macOS
 ```
 
-v1.0.0 keeps the database schema of v0.5.0, v0.5.1 and the release candidates, so going back needs no restore, once `revocations.pending` in the data folder is absent or empty ([compatibility policy](docs/compatibility-policy.md#data)). See [going back](docs/installation.md#going-back-to-an-earlier-version) and [pre-releases](docs/installation.md#pre-releases).
+v1.0.1 keeps the database schema of v0.5.0, v0.5.1, the release candidates and v1.0.0, so going back needs no restore, once `revocations.pending` in the data folder is absent or empty ([compatibility policy](docs/compatibility-policy.md#data)). See [going back](docs/installation.md#going-back-to-an-earlier-version) and [pre-releases](docs/installation.md#pre-releases).
 
 ## Quick start
 
@@ -99,7 +99,7 @@ Press `Ctrl+Shift+P` (`Cmd+Shift+P` on macOS) for every command. [Workspace](doc
 | `--foreground` | Run in this terminal instead of the background; stop with Ctrl+C. |
 | `--no-browser` | Print a single-use sign-in link instead of opening a browser. |
 
-The workspace is at <http://localhost:7432>. Opening it needs the sign-in link that the command line opens for you; if a page says you are not signed in, run `agent-bridge open`. In a terminal, select text and press Ctrl+Shift+C (Cmd+C on macOS) to copy.
+The workspace is at <http://localhost:7432>. Opening it needs the sign-in link that the command line opens for you; if a page says you are not signed in, run `agent-bridge open`. In a terminal, select text and press Ctrl+Shift+C (Cmd+C on macOS) to copy; Ctrl+V or Ctrl+Shift+V (Cmd+V on macOS) pastes ([copy and paste](docs/keyboard-shortcuts.md#copy-and-paste)).
 
 ## Update
 
@@ -115,9 +115,13 @@ irm https://raw.githubusercontent.com/OmegaMc1331/agent-bridge/main/uninstall.ps
 curl -fsSL https://raw.githubusercontent.com/OmegaMc1331/agent-bridge/main/uninstall.sh | sh   # Linux and macOS
 ```
 
+### Upgrading from v1.0.0
+
+Stop Agent Bridge and run the installation command again. The database and your preferences stay as they are. What a user notices: on Windows and Linux, `Ctrl+V` in a terminal pastes the clipboard's text instead of reaching the program. If you use `Ctrl+V` to give an agent an image, or in a program such as Vim, choose *Send to terminal* for **Settings → Terminal → Ctrl+V behavior** ([copy and paste](docs/keyboard-shortcuts.md#copy-and-paste)). Going back to v1.0.0 needs no restore; choose *Paste text* again first, or v1.0.0 starts with default preferences.
+
 ### Upgrading from v1.0.0-rc.4
 
-Stop Agent Bridge and run the installation command again. v1.0.0 is v1.0.0-rc.4 with only its version changed: nothing else changes, and going back needs no restore.
+Stop Agent Bridge and run the installation command again. v1.0.0 is v1.0.0-rc.4 with only its version changed, so only the change from v1.0.0 above applies.
 
 ### Upgrading from v1.0.0-rc.3
 
@@ -129,7 +133,7 @@ Stop Agent Bridge and run the installation command again. The database stays at 
 
 ### Upgrading from v1.0.0-rc.1
 
-Stop Agent Bridge and run the installation command again. The database stays at schema 5. On its first start, v1.0.0 adds the Antigravity profile to your agents, once: not if you already have a profile with the id `antigravity` or one that runs `agy`, and never again if you delete it ([details](docs/agent-profiles.md#built-in-profiles-added-by-a-later-version)). Nothing else changes. Going back to v1.0.0-rc.1 or v0.5.1 keeps the Antigravity profile as an ordinary profile. The changes from v1.0.0-rc.2 and v1.0.0-rc.3 above apply as well.
+Stop Agent Bridge and run the installation command again. The database stays at schema 5. On its first start, the new version adds the Antigravity profile to your agents, once: not if you already have a profile with the id `antigravity` or one that runs `agy`, and never again if you delete it ([details](docs/agent-profiles.md#built-in-profiles-added-by-a-later-version)). Nothing else changes. Going back to v1.0.0-rc.1 or v0.5.1 keeps the Antigravity profile as an ordinary profile. The changes from v1.0.0-rc.2 and v1.0.0-rc.3 above apply as well.
 
 ### Upgrading from v0.5.1
 
@@ -159,7 +163,7 @@ Install v0.2.0 or later with the installer, or replace the binary yourself, and 
 
 Download the archive for your platform and `SHA256SUMS` from the [latest release](https://github.com/OmegaMc1331/agent-bridge/releases/latest), check the archive, extract it and put `agent-bridge` (or `agent-bridge.exe`) somewhere on your `PATH`.
 
-`<version>` is the tag, such as `v1.0.0` or `v0.5.1`.
+`<version>` is the tag, such as `v1.0.1` or `v0.5.1`.
 
 | Platform | Archive |
 |---|---|
@@ -279,7 +283,7 @@ needs Rust 1.94+, Node.js 24+ and a C compiler. [CONTRIBUTING.md](CONTRIBUTING.m
 
 ## Current limitations
 
-- Real agents were signed in and given real prompts on Windows only: Claude Code, Codex CLI, OpenCode and Antigravity CLI in the [final qualification](docs/FINAL_QUALIFICATION.md) of v1.0.0-rc.2, and Codex CLI, OpenCode and Antigravity CLI again for [v1.0.0-rc.3](docs/v1.0.0-rc.3-qualification.md), which ran no real Claude Code turn. v1.0.0-rc.4 and v1.0.0 change no agent path and ran no real agent; the maintainer accepted the Claude Code coverage already run for 1.0.0. On Linux and macOS the five agents were started through their profiles without an account, on hosted runners, and not used for real work; those systems are covered by automated tests and the runtime qualification, not by daily use.
+- Real agents were signed in and given real prompts on Windows only: Claude Code, Codex CLI, OpenCode and Antigravity CLI in the [final qualification](docs/FINAL_QUALIFICATION.md) of v1.0.0-rc.2, and Codex CLI, OpenCode and Antigravity CLI again for [v1.0.0-rc.3](docs/v1.0.0-rc.3-qualification.md), which ran no real Claude Code turn. v1.0.0-rc.4, v1.0.0 and v1.0.1 ran no real agent; the maintainer accepted the Claude Code coverage already run for 1.0.0. On Linux and macOS the five agents were started through their profiles without an account, on hosted runners, and not used for real work; those systems are covered by automated tests and the runtime qualification, not by daily use.
 - A terminal page that sends nothing for 30 seconds (its script stuck, its computer overloaded, its browser suspended) counts as unresponsive: if another window shows the session, control passes to it, and after two minutes the page is disconnected and attaches again when it recovers. A page busy for less than 20 seconds keeps control, and a tab left in the background stays connected ([liveness](docs/terminal-protocol.md#liveness)).
 - Gemini CLI was started from a real installation without an account only; no prompt was sent to it.
 - Antigravity CLI was signed in and used for a real exchange on Windows only (1.5.30, [final qualification](docs/final-qualification/RESULTS.md#fq-q04-antigravity-cli-authenticated)); on Linux and macOS it was started without an account. It has no adapter, so its state stays unknown.
@@ -306,6 +310,7 @@ needs Rust 1.94+, Node.js 24+ and a C compiler. [CONTRIBUTING.md](CONTRIBUTING.m
 - Desktop notifications need the browser's permission and an open Agent Bridge page; without one, notifications wait in the notification center.
 - A revocation is answered as done only once it is synced to the disk, so on a stalled disk the answer waits, though the token is refused and its streams are told at once (up to 2.7 s on a loaded Windows runner). A revocation that can be saved nowhere holds only until Agent Bridge stops, and says so ([security invariants](docs/v1.0.0-rc.4/SECURITY-INVARIANTS.md#what-is-not-guaranteed)).
 - Against v0.5.1, the full terminal snapshot on Linux x64 is about 0.17 ms slower (0.72 → 0.89 ms in one of two runs, a regression by the test used since v0.3.0). It comes from between v0.5.1 and v1.0.0-rc.3, for a cause not established ([publication of v1.0.0-rc.4](docs/v1.0.0-rc.4/PUBLICATION.md#the-two-stable-performance-deviations-against-v051)).
+- *Paste text* pastes text only: an image in the clipboard reaches an agent only if the agent reads it itself, with `Ctrl+V` set to *Send to terminal* on Windows and Linux. Pasting was tested with stand-ins for the agents' programs, not with signed-in agents.
 - Not qualified for 1.0.0, by the maintainer's decision: the continuous 24-hour endurance run (S-16) and a pass with a screen reader, both deferred to v1.1.0. S-15 on Windows ran on hosted runners, not on a dedicated machine.
 - Sessions do not survive the daemon: after a crash or a reboot they are *interrupted* and must be restarted by hand.
 - Scrollback is limited to the number of lines chosen in the settings (5,000 by default, at most 25,000) and to about 8 MiB per session. It is not a complete record of a session: older lines are dropped.

@@ -316,6 +316,29 @@ test("a copy the browser refuses is reported", async () => {
   await page.evaluate(() => (window as unknown as { restoreClipboard: () => void }).restoreClipboard());
 });
 
+test("an image is not pasted, and the page says how an agent can read it", async ({ browserName }) => {
+  const session = await record("clip image");
+  if (browserName === "chromium") await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  const copied = await page.evaluate(async () => {
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 8;
+    canvas.getContext("2d")?.fillRect(0, 0, 8, 8);
+    const image = new Promise<Blob>((done, fail) =>
+      canvas.toBlob((blob) => (blob ? done(blob) : fail(new Error("no image")))),
+    );
+    return navigator.clipboard.write([new ClipboardItem({ "image/png": image })]).then(
+      () => "",
+      (error: unknown) => String(error),
+    );
+  });
+  test.skip(copied !== "", `this browser does not let a test copy an image: ${copied}`);
+  await terminalOf(page, session).click();
+  await page.keyboard.press(PASTES[0]);
+  // The terminal's own answer to a paste without text, which a program may use to look for the image.
+  await expectReceived(session, START + END);
+  await expect(toast("holds an image or a file, not text")).toHaveCount(MAC ? 0 : 1);
+});
+
 test("a view-only terminal takes no paste and says how to type", async ({ browser }) => {
   const session = await record("clip view only");
   await copy(PROMPT);

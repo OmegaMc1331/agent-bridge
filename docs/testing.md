@@ -121,7 +121,7 @@ Playwright drives the real binary in Chromium and Firefox, with a fresh data dir
 - `Ctrl+V`, `Ctrl+Shift+V` and `Cmd+V`, each pasting once, also with the key held down;
 - several lines, spaces, tabs, accents, other scripts and emoji, and a prompt of more than 192 KiB;
 - bracketed paste on and off, and text that holds the end marker of a bracketed paste;
-- an empty clipboard, a refused clipboard permission (Chromium) and a refused copy;
+- an empty clipboard, an image, a refused clipboard permission (Chromium) and a refused copy;
 - a tab changed right after the key, a view-only window, a terminal that is reconnecting or has ended;
 - text fields and dialogs, the native keys, and stand-ins for the programs of the five built-in profiles;
 - the *Ctrl+V behavior* setting, across a reload and from another window.

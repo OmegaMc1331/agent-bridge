@@ -4,6 +4,35 @@ All notable changes to Agent Bridge are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-12-21
+
+A patch release for pasting in terminals. `Ctrl+V` now pastes text on Windows and Linux, as in the rest of the browser. Nothing else changes: the integration API stays at version 1.1, the adapter protocol at 1.0 and the database at schema 5.
+
+### Fixed
+
+- **`Ctrl+V` in a terminal did not paste.** The terminal turned the key into the control character `^V` (0x16), sent it to the program and stopped the browser from pasting. An agent that answers `^V` by looking for an image could then say that the clipboard was empty, though it held text. The key is now left to the browser, which pastes the text into the terminal that has the focus, once and without pressing Enter. It needs no clipboard permission.
+- **A paste that went nowhere said nothing.** In a terminal that is reconnecting or has ended, and when the clipboard has no text, the page now says that nothing was pasted. In a view-only window it says how to take control. A copy with `Ctrl+Shift+C` that the browser refuses is reported too.
+- **Pasted text could end its own bracketed paste.** Text that held the end marker (`ESC [ 201 ~`) made the program take what followed for typed keys, Enter included. The marker no longer ends the paste.
+
+### Changed
+
+- **`Ctrl+V` no longer reaches the program by default, on Windows and Linux.** To give an agent an image from the clipboard with `Ctrl+V`, or to use `Ctrl+V` in a program such as Vim, choose **Settings → Terminal → Ctrl+V behavior → Send to terminal**, which restores the behaviour of v1.0.0. The choice is kept and applies to every terminal and window at once.
+- `Ctrl+Shift+V` still pastes in both cases. On macOS nothing changes: `Cmd+V` pastes and `Ctrl+V` goes to the program. Every other key reaches the program as before ([copy and paste](docs/keyboard-shortcuts.md#copy-and-paste)).
+- `GET` and `PATCH /api/v1/preferences` have `terminal.ctrl_v`: `paste` or `send`.
+- Version 1.0.1 for the product and both SDKs. The SDKs are otherwise unchanged.
+
+### Upgrading
+
+Stop Agent Bridge (`agent-bridge stop`) and run the installation command again ([README](README.md#update)). The database is neither copied nor changed, and preferences are kept.
+
+Going back to v1.0.0 needs no restore. If you chose *Send to terminal*, choose *Paste text* again first: v1.0.0 does not know the setting, and would start with default preferences.
+
+### Known limitations
+
+- An image is not pasted as such, and nothing is converted: *Paste text* pastes text only, and says so when the clipboard holds an image.
+- The tests paste into stand-ins for the programs of the five built-in profiles, not into signed-in agents.
+- The known limitations of v1.0.0, and what it deferred to v1.1.0, are unchanged.
+
 ## [1.0.0] - 2026-12-20
 
 The first stable release of Agent Bridge. Its product code is that of v1.0.0-rc.4, qualified and published as a pre-release, with only the version changed; it adds nothing to it. From v0.5.1, it is the work of four release candidates: no new feature beyond the Antigravity CLI profile, and the fixes, hardening and qualification that 1.0.0 needed. The integration API is version 1.1, the adapter protocol 1.0, the database schema 5, and both SDKs are 1.0.0. From this version on, the [compatibility policy](docs/compatibility-policy.md) applies to the [public contracts](docs/public-contracts.md). The installers now install 1.0.0 by default.
@@ -540,7 +569,8 @@ First release.
 - Documentation: architecture, agent profiles, session lifecycle, terminal protocol and REST API, security, platform support, testing and performance.
 - Test suites: Rust unit and integration tests, web unit tests, Playwright end-to-end tests in Chromium and Firefox, terminal fidelity checks against recordings of real programs, a real-agent check and performance measurements.
 
-[Unreleased]: https://github.com/OmegaMc1331/agent-bridge/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/OmegaMc1331/agent-bridge/compare/v1.0.1...HEAD
+[1.0.1]: https://github.com/OmegaMc1331/agent-bridge/releases/tag/v1.0.1
 [1.0.0]: https://github.com/OmegaMc1331/agent-bridge/releases/tag/v1.0.0
 [1.0.0-rc.4]: https://github.com/OmegaMc1331/agent-bridge/releases/tag/v1.0.0-rc.4
 [1.0.0-rc.3]: https://github.com/OmegaMc1331/agent-bridge/releases/tag/v1.0.0-rc.3

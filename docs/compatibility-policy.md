@@ -9,7 +9,7 @@ What may change from one version of Agent Bridge to the next. It applies to the 
   - A minor version may add features, routes, fields, event kinds, commands and options. It removes nothing stable.
   - A major version may remove or change stable contracts. Each removal is listed in the changelog and, when possible, announced in an earlier minor version.
 - A release candidate (`1.0.0-rc.2`) is a pre-release. Its stable contracts are those the release is meant to have; the release changes them only to fix a problem found while the candidate is qualified, and the change is named in the changelog. 1.0.0 changed none of the contracts of 1.0.0-rc.4. Installers never install a pre-release unless asked for it by name ([installation](installation.md)).
-- The integration API, the adapter protocol, the profile format and the integration manifest have versions of their own, separate from the product version. 1.0.0 speaks integration API 1.1 and adapter protocol 1.0, as v0.5.1 and the 1.0.0 release candidates did.
+- The integration API, the adapter protocol, the profile format and the integration manifest have versions of their own, separate from the product version. 1.0.0 and 1.0.1 speak integration API 1.1 and adapter protocol 1.0, as v0.5.1 and the 1.0.0 release candidates did.
 
 ## Integration API and adapter protocol
 
@@ -43,6 +43,7 @@ What may change from one version of Agent Bridge to the next. It applies to the 
 - An older Agent Bridge refuses to open a database written with a newer schema, with a message naming both versions; nothing is changed (`reopening_keeps_data_and_newer_schemas_are_refused`).
 - 1.0.0-rc.1 and 1.0.0-rc.2 keep schema 5, the schema of v0.5.0 and v0.5.1: going back to v0.5.1 after using a candidate needs no restore (RC-38, [data management](data-management.md)).
 - 1.0.0-rc.4 and 1.0.0 keep schema 5 too, and add `revocations.pending` to the data folder: revocations the database has not recorded yet ([data management](data-management.md)). Earlier versions do not read that file, so a revocation still in it would be forgotten. Before going back to an earlier version, stop Agent Bridge and check that `revocations.pending` is absent or empty. If it is not, start Agent Bridge again while no other program holds its database, and stop it once more: the revocations are then in the database, which every version reads.
+- 1.0.1 keeps schema 5 and adds one preference, `terminal.ctrl_v`. Earlier versions ignore stored preferences that hold a field they do not know and use the defaults, so it is stored only when it is not the default ([terminal preferences](terminal-preferences.md#where-preferences-are-stored)).
 - A built-in agent profile added by a later version reaches an existing installation once and is never recreated after you delete it; a profile of yours with its id or program is kept instead ([agent profiles](agent-profiles.md#built-in-profiles-added-by-a-later-version)).
 
 ## Platforms
