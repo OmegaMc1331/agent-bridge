@@ -1,8 +1,41 @@
 # Agent Bridge — Delivery report
 
-Latest release: **Agent Bridge v1.0.0 — First Stable Release**, published on 2026-12-20 (below). Before it, **v1.0.0-rc.4 — Security & Reliability Hardening**, a GitHub pre-release published the same day. The rest of this file is kept as it was, from the rc.3 report on.
+Latest release: **Agent Bridge v1.0.1 — Clipboard & Terminal Input Fix**, published on 2026-12-21 (below). Before it, **v1.0.0 — First Stable Release** and **v1.0.0-rc.4 — Security & Reliability Hardening**, a GitHub pre-release, both published on 2026-12-20. The rest of this file is kept as it was, from the rc.3 report on.
 
 Release, at the time of the rc.3 report: **Agent Bridge v1.0.0-rc.3 — Final Reliability Fixes**, a GitHub pre-release. v0.5.1 stays the latest stable release. The candidate is v1.0.0-rc.2 with the fixes its [final qualification](docs/FINAL_QUALIFICATION.md) asked for, and nothing else. The reports of the earlier candidates are DELIVERY.md at their tags: [v1.0.0-rc.1](https://github.com/OmegaMc1331/agent-bridge/blob/v1.0.0-rc.1/DELIVERY.md), [v1.0.0-rc.2](https://github.com/OmegaMc1331/agent-bridge/blob/v1.0.0-rc.2/DELIVERY.md) and, for the final qualification of rc.2, [this file at `9688d62`](https://github.com/OmegaMc1331/agent-bridge/blob/9688d62/DELIVERY.md).
+
+## v1.0.1: clipboard and terminal input fix (2026-12-21)
+
+**Agent Bridge v1.0.1 — Clipboard & Terminal Input Fix** is published as the latest release: [release](https://github.com/OmegaMc1331/agent-bridge/releases/tag/v1.0.1). What changed is in the [changelog](CHANGELOG.md#101---2026-12-21).
+
+- **Verdict: V1.0.1 RELEASED AND VERIFIED.**
+- **Root cause:** on `Ctrl+V`, xterm.js sent the control character `^V` (0x16) to the program and cancelled the key, so the browser never pasted. Reproduced with the published v1.0.0 binary.
+- **Fix:** the key is left to the browser, whose own paste event reaches the terminal. **Settings → Terminal → Ctrl+V behavior** restores the behaviour of v1.0.0. No agent is configured or driven, and the integration API, the adapter protocol and the database schema are unchanged.
+- **Identity:**
+  - The release commit is `f3acc56`. Its product code is that of `315703f`; the commits between them change tests, the qualification workflow and documentation.
+  - The tag `v1.0.1` is annotated, object `c808d5c`, by OmegaMc1331.
+  - `main` was fast-forwarded from `0e701ae`. The earlier tags and releases are unchanged.
+- **Before publication:**
+  - CI on `main`, 24 of 24 ([50744970741](https://github.com/OmegaMc1331/agent-bridge/actions/runs/50744970741)).
+  - Pasting with real keys and a real clipboard on the five systems in Chromium, Firefox and WebKit, 15 of 15 ([50743474065](https://github.com/OmegaMc1331/agent-bridge/actions/runs/50743474065)). Each combination ran without a window, then with one and the system's clipboard.
+  - Upgrades from eight releases, v0.4.0 to v1.0.0, on the five targets, 40 of 40 ([50724382131](https://github.com/OmegaMc1331/agent-bridge/actions/runs/50724382131), with the archives of `315703f`).
+- **Release workflow [50753018482](https://github.com/OmegaMc1331/agent-bridge/actions/runs/50753018482):** 26 of 26 on the first attempt. It published the five archives, the two SDK packages and `SHA256SUMS` (`7de1c391…`).
+- **After publication, on the published files:**
+  - checksums (7 of 7) and attestations (8 of 8) verified on a downloaded copy;
+  - pasting, 15 of 15, and the runtime scenarios S-01 to S-13 on the five targets, all passed ([50758851928](https://github.com/OmegaMc1331/agent-bridge/actions/runs/50758851928));
+  - upgrades, 40 of 40 ([50758857022](https://github.com/OmegaMc1331/agent-bridge/actions/runs/50758857022)).
+- **Qualification runs that failed first:** six runs of the paste tests, on earlier commits of the branch, did not pass in every combination: [50722316415](https://github.com/OmegaMc1331/agent-bridge/actions/runs/50722316415), [50723174050](https://github.com/OmegaMc1331/agent-bridge/actions/runs/50723174050), [50725376537](https://github.com/OmegaMc1331/agent-bridge/actions/runs/50725376537), [50730054882](https://github.com/OmegaMc1331/agent-bridge/actions/runs/50730054882), [50732204895](https://github.com/OmegaMc1331/agent-bridge/actions/runs/50732204895) and [50736598236](https://github.com/OmegaMc1331/agent-bridge/actions/runs/50736598236). The causes were in the tests and in Playwright's recording, not in the product:
+  - The recording crashes Firefox with a window on the hosted Apple silicon runners, with v1.0.0 as with v1.0.1 (20 of 20 each). Without it, the suite passed 10 of 10.
+  - The recording slows WebKit down: on Windows the suite took 250 and 345 s with it, 46 s without. Without it, v1.0.0 and v1.0.1 take the same time.
+  - These two cases now run without the recording. No check was removed.
+- **One failure not reproduced as such:** in a comparison run, the message for a refused copy was once missing in WebKit on macOS. It then showed in 216 of 216 repetitions on Windows and both Macs. The likely cause is that xterm.js drops a selection when the terminal's number of rows changes; this was reproduced on Windows in Chromium, with v1.0.0 too. The test now waits for the terminal's final size.
+- **Limitations:**
+  - Pasting was tested with stand-ins for the five built-in agents, not with signed-in agents, and in WebKit, not in Safari itself.
+  - *Paste text* does not paste an image. An agent that reads images on `Ctrl+V` needs *Send to terminal*.
+  - WebKit as built for Windows and Linux does not always paste on `Ctrl+Shift+V`; `Ctrl+V` pastes there.
+  - Text selected in a terminal is deselected when the terminal's number of rows changes, as in v1.0.0.
+  - What v1.0.0 deferred to v1.1.0 stays deferred. The 24-hour endurance run was not started for this patch.
+- **Git:** every commit authored by OmegaMc1331, with no trailer. Nothing was forced or amended. No package registry was used.
 
 ## v1.0.0: stable release (2026-12-20)
 
