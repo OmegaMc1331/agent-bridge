@@ -126,7 +126,7 @@ Playwright drives the real binary in Chromium and Firefox, with a fresh data dir
 - text fields and dialogs, the native keys, and stand-ins for the programs of the five built-in profiles;
 - the *Ctrl+V behavior* setting, across a reload and from another window.
 
-The `clipboard` job of the qualification workflow runs it in Chromium, Firefox and WebKit on the five targets, then a second time with `AGENT_BRIDGE_E2E_SYSTEM_CLIPBOARD=1`: another program (`Set-Clipboard`, `xclip`, `pbcopy`) puts the text on the system's clipboard and a browser with a window pastes it. That mode replaces what is on the clipboard of the machine it runs on.
+The `clipboard` job of the qualification workflow runs it in Chromium, Firefox and WebKit on the five targets, then a second time with `AGENT_BRIDGE_E2E_SYSTEM_CLIPBOARD=1`: another program (`Set-Clipboard`, `xclip`, `pbcopy`) puts the text on the system's clipboard and a browser with a window pastes it. WebKit as built for Windows and Linux is checked with `Ctrl+V` only: it does not always paste on `Ctrl+Shift+V` by itself. That mode replaces what is on the clipboard of the machine it runs on.
 
 `e2e/resize.spec.ts` counts the resizes that reach the program (the fixture reports each one): switching tabs sends none, dragging a divider sends one per terminal after the drag, maximizing and restoring resize only the maximized terminal.
 

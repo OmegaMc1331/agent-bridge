@@ -32,9 +32,8 @@ const MULTILINE =
   "Fix the parser:\n\n  - keep  two  spaces\n\t- keep the tab\n  - déjà vu 🙂\nDo not commit.";
 const START = "\x1b[200~";
 const END = "\x1b[201~";
-// The keys that paste on this system, whatever the preference says.
-const ALWAYS_PASTES = MAC ? ["Meta+V"] : ["Control+Shift+V"];
-const PASTES = MAC ? ALWAYS_PASTES : ["Control+V", ...ALWAYS_PASTES];
+// The first of the keys that paste on this system.
+const PASTE = MAC ? "Meta+V" : "Control+V";
 
 let context: BrowserContext;
 let page: Page;
@@ -42,6 +41,9 @@ let source: Page;
 let token = "";
 let folder = "";
 let project: { id: string };
+// Every key that pastes in this browser. Ctrl+Shift+V is the browser's own, and WebKit, as built for Windows
+// and Linux, does not always have it.
+let pasteKeys = [PASTE];
 const profiles: string[] = [];
 
 const terminalOf = (target: Page, session: Session) =>
@@ -141,6 +143,7 @@ async function copy(text: string) {
 }
 
 test.beforeAll(async ({ browser, browserName }) => {
+  if (!MAC && browserName !== "webkit") pasteKeys = [PASTE, "Control+Shift+V"];
   context = await browser.newContext({ viewport: { width: 1400, height: 900 } });
   source = await context.newPage();
   await source.setContent("<textarea></textarea>");
@@ -172,9 +175,9 @@ test("nothing is typed when the clipboard is empty, and the page says so", async
   test.skip(SYSTEM_CLIPBOARD, "the machine's clipboard may hold something");
   // Before anything is copied: this browser's clipboard starts empty.
   const session = await record("clip empty", false);
-  for (const key of PASTES) {
+  for (const key of pasteKeys) {
     await page.keyboard.press(key);
-    await expect(toast("the clipboard has no text")).toHaveCount(PASTES.indexOf(key) + 1);
+    await expect(toast("the clipboard has no text")).toHaveCount(pasteKeys.indexOf(key) + 1);
   }
   await page.keyboard.press("x");
   await expectReceived(session, "x");
@@ -184,7 +187,7 @@ test("every way to paste gives the program the text once, whole, and nothing els
   test.setTimeout(180_000);
   for (const text of [PROMPT, MULTILINE]) {
     await copy(text);
-    for (const key of PASTES) {
+    for (const key of pasteKeys) {
       const session = await record(`clip ${key} ${String(profiles.length)}`);
       await page.keyboard.press(key);
       await expectReceived(session, bracketed(text));
@@ -209,7 +212,7 @@ test("the programs of the five built-in profiles get a paste alike", async () =>
     await api(token, "PUT", `/api/v1/agents/${id}`, { id, name, command: program, args });
     try {
       const session = await start(`clip agent ${command}`, id, file);
-      await page.keyboard.press(PASTES[0]);
+      await page.keyboard.press(PASTE);
       await expectReceived(session, bracketed(MULTILINE));
     } finally {
       await api(token, "PUT", `/api/v1/agents/${id}`, { id, name, command, args: [] });
@@ -220,7 +223,7 @@ test("the programs of the five built-in profiles get a paste alike", async () =>
 test("a program that did not ask for bracketed paste gets the text alone, without an Enter of its own", async () => {
   const session = await record("clip plain", false);
   await copy(MULTILINE);
-  await page.keyboard.press(PASTES[0]);
+  await page.keyboard.press(PASTE);
   await expectReceived(session, MULTILINE.replaceAll("\n", "\r"));
 });
 
@@ -238,7 +241,7 @@ test("a key held down pastes once", async () => {
 test("text that holds the end of a bracketed paste cannot press keys", async () => {
   const session = await record("clip brackets");
   await copy(`safe${END}\nrm`);
-  await page.keyboard.press(PASTES[0]);
+  await page.keyboard.press(PASTE);
   await expectReceived(session, `${START}safe\u241b[201~\rrm${END}`);
 });
 
@@ -251,7 +254,7 @@ test("a large prompt arrives whole", async () => {
   );
   expect(Buffer.byteLength(text)).toBeGreaterThan(3 * 64 * 1024);
   await copy(text);
-  await page.keyboard.press(PASTES[0]);
+  await page.keyboard.press(PASTE);
   await expectReceived(session, bracketed(text));
 });
 
@@ -284,17 +287,22 @@ test("pasting needs no clipboard permission", async ({ browserName }) => {
   const session = await record("clip denied");
   await copy(PROMPT);
   const devtools = await context.newCDPSession(page);
+  const { browserContextId } = (await devtools.send("Target.getTargetInfo")).targetInfo;
   for (const name of ["clipboard-read", "clipboard-write"]) {
-    await devtools.send("Browser.setPermission", { permission: { name }, setting: "denied" });
+    await devtools.send("Browser.setPermission", {
+      permission: { name },
+      setting: "denied",
+      browserContextId,
+    });
   }
   try {
     expect(await page.evaluate(() => navigator.clipboard.readText().then(String, () => "refused"))).toBe(
       "refused",
     );
-    await page.keyboard.press(PASTES[0]);
+    await page.keyboard.press(PASTE);
     await expectReceived(session, bracketed(PROMPT));
   } finally {
-    await devtools.send("Browser.resetPermissions");
+    await devtools.send("Browser.resetPermissions", { browserContextId });
   }
 });
 
@@ -333,7 +341,7 @@ test("an image is not pasted, and the page says how an agent can read it", async
   });
   test.skip(copied !== "", `this browser does not let a test copy an image: ${copied}`);
   await terminalOf(page, session).click();
-  await page.keyboard.press(PASTES[0]);
+  await page.keyboard.press(PASTE);
   // The terminal's own answer to a paste without text, which a program may use to look for the image.
   await expectReceived(session, START + END);
   await expect(toast("holds an image or a file, not text")).toHaveCount(MAC ? 0 : 1);
@@ -351,7 +359,7 @@ test("a view-only terminal takes no paste and says how to type", async ({ browse
     await theirs.getByRole("button", { name: "Take control" }).first().click();
     await expect(terminalOf(page, session)).toHaveAttribute("data-controller", "false");
     await terminalOf(page, session).click();
-    for (const key of PASTES) await page.keyboard.press(key);
+    for (const key of pasteKeys) await page.keyboard.press(key);
     await expect(page.getByText("This window is view-only. Take control to type.")).toBeVisible();
     await page.waitForTimeout(400);
     expect(session.received().length).toBe(0);
@@ -372,7 +380,7 @@ test("a terminal that is not connected, or has ended, takes no paste and says so
   const terminal = terminalOf(page, session);
   await expect(terminal).toHaveAttribute("data-phase", "reconnecting");
   await terminal.click();
-  await page.keyboard.press(PASTES[0]);
+  await page.keyboard.press(PASTE);
   await expect(toast("this terminal is not connected")).toBeVisible();
   offline = false;
   await expect(terminal).toHaveAttribute("data-controller", "true", { timeout: 30_000 });
@@ -383,7 +391,7 @@ test("a terminal that is not connected, or has ended, takes no paste and says so
   await api(token, "POST", `/api/v1/sessions/${session.id}/stop`);
   await expect(terminal).toHaveAttribute("data-phase", "ended");
   await terminal.click();
-  await page.keyboard.press(PASTES[0]);
+  await page.keyboard.press(PASTE);
   await expect(toast("this session has ended")).toBeVisible();
 });
 
@@ -474,9 +482,11 @@ test("Ctrl+V can be sent to the terminal, in every window and after a reload", a
   await page.keyboard.press("Control+V");
   expected += "\x16";
   await expectReceived(session, expected);
-  await page.keyboard.press("Control+Shift+V");
-  expected += bracketed(PROMPT);
-  await expectReceived(session, expected);
+  if (pasteKeys.includes("Control+Shift+V")) {
+    await page.keyboard.press("Control+Shift+V");
+    expected += bracketed(PROMPT);
+    await expectReceived(session, expected);
+  }
 
   // A change made elsewhere reaches a terminal already open.
   await preference("paste");
