@@ -1,6 +1,6 @@
 # Release process
 
-How a version of Agent Bridge is prepared, qualified and published. Every release so far followed it; the [v1.0.0-rc.1 qualification](v1.0.0-rc.1-qualification.md) is the latest example.
+How a version of Agent Bridge is prepared, qualified and published. Past releases and their evidence are in the [maintainer index](maintainers.md#releases-and-qualification).
 
 ## Versions
 
@@ -10,10 +10,10 @@ How a version of Agent Bridge is prepared, qualified and published. Every releas
 
 ## Branches and tags
 
-1. Work happens on a branch (`release-candidate` for 1.0.0-rc.1 and 1.0.0-rc.2). Nothing is pushed to `main` until the release is qualified.
+1. Work happens on a branch, for example `release/v1.0.1`. Nothing is pushed to `main` until the release is qualified.
 2. CI runs on the branch (`gh workflow run ci.yml --ref <branch>`), then the runtime qualification (`qualification.yml`), which takes several hours.
 3. When everything passes, `main` is fast-forwarded to the branch: `git push origin <branch>:main`. No merge commit, no force push.
-4. The release commit is tagged with an annotated tag whose subject is the release title: `git tag -a v1.0.0-rc.1 -m "Agent Bridge v1.0.0-rc.1 — Release Candidate"`, then `git push origin v1.0.0-rc.1`.
+4. The release commit is tagged with an annotated tag whose subject is the release title: `git tag -a v1.0.1 -m "Agent Bridge v1.0.1 — Clipboard & Terminal Input Fix"`, then `git push origin v1.0.1`.
 5. Published history is never rewritten, a tag is never moved and a published file is never replaced. A problem found after publication is fixed in a new version.
 
 ## What the release workflow does

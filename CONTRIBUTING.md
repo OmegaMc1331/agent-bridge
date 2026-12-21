@@ -18,7 +18,10 @@ Agent Bridge has a deliberately narrow scope: it runs independent command-line a
 | `web/` | The interface (React, TypeScript, Vite, Tailwind, xterm.js). |
 | `tests/fidelity/` | Recorded terminal sessions for the fidelity check. |
 | `scripts/` | Performance, workspace performance and real-agent measurements, the interface check and the screenshots in `docs/images`. |
-| `docs/` | Design and reference documentation. |
+| `crates/bridge-sdk`, `sdk/typescript` | The Rust and TypeScript SDKs. |
+| `api/openapi.yaml` | The contract of the integration API. |
+| `examples/` | A custom adapter and two programs that use the SDKs. |
+| `docs/` | Documentation; [docs/README.md](docs/README.md) is its index. |
 
 [docs/architecture.md](docs/architecture.md) explains how the pieces fit.
 
@@ -94,8 +97,8 @@ npm run test:fidelity     # when you touch the terminal engine
 - **Shortcuts** must leave terminal programs their keys: no combination with a single modifier or with only `Alt+Shift`, and not the terminal's copy and paste keys (`bindingProblem` in `web/src/features/commands/keys.ts` refuses them).
 - **Never add arguments to agents** or anything that answers their prompts.
 - **Interface:** no `innerHTML` or `dangerouslySetInnerHTML` (ESLint enforces it), no resources from other origins, keyboard reachable controls with accessible names.
-- **Keep it small.** New dependencies need a good reason; the release binary is about 9 MB and the daemon idles around 16 MB.
-- **Documentation** in `docs/` describes behaviour; update it in the same pull request when behaviour changes.
+- **Keep it small.** New dependencies need a good reason.
+- **Documentation** describes the current behaviour: update it in the same pull request. Write short, direct sentences, and keep limits and warnings visible. Do not rewrite audits, qualification reports, evidence or past changelog entries, which are [records](docs/maintainers.md).
 - Code is formatted by `rustfmt` and Prettier; do not disable lint rules to make a check pass.
 
 ## Reporting bugs
