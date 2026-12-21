@@ -13,7 +13,7 @@ body:
     attributes:
       label: Version
       description: The output of `agent-bridge --version`.
-      placeholder: agent-bridge 1.0.0
+      placeholder: agent-bridge 1.0.1
     validations:
       required: true
   - type: input
