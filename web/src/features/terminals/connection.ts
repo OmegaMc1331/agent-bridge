@@ -196,6 +196,12 @@ export class TerminalConnection {
     this.connect();
   }
 
+  /** Whether what is typed now reaches the program: this window controls the terminal and is connected. */
+  get writable(): boolean {
+    const { phase, controller } = this.state;
+    return this.socket?.readyState === WebSocket.OPEN && phase === "live" && controller;
+  }
+
   sendInput(data: string): boolean {
     return this.sendBytes(encoder.encode(data));
   }
@@ -246,8 +252,7 @@ export class TerminalConnection {
 
   private sendBytes(bytes: Uint8Array<ArrayBuffer>): boolean {
     const socket = this.socket;
-    if (!socket || socket.readyState !== WebSocket.OPEN || this.state.phase !== "live") return false;
-    if (!this.state.controller) return false;
+    if (!socket || !this.writable) return false;
     for (const chunk of chunkInput(bytes)) socket.send(chunk);
     return true;
   }

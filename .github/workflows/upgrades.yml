@@ -10,10 +10,10 @@ on:
     inputs:
       release:
         description: The published release to install
-        default: v1.0.0
+        default: v1.0.1
       from:
         description: The published releases to update from, as a JSON list
-        default: '["v0.4.0", "v0.5.0", "v0.5.1", "v1.0.0-rc.1", "v1.0.0-rc.2", "v1.0.0-rc.3", "v1.0.0-rc.4"]'
+        default: '["v0.4.0", "v0.5.0", "v0.5.1", "v1.0.0-rc.1", "v1.0.0-rc.2", "v1.0.0-rc.3", "v1.0.0-rc.4", "v1.0.0"]'
       candidate_run:
         description: A CI run whose candidate archives to install instead of the release, before publication
         default: ""

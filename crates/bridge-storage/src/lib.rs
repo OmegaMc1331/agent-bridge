@@ -706,7 +706,7 @@ impl Database {
                 state = excluded.state,
                 updated_at = excluded.updated_at",
         )
-        .bind(serde_json::to_string(preferences)?)
+        .bind(preferences.to_stored()?.to_string())
         .bind(now_ms())
         .execute(&self.pool)
         .await?;
@@ -1152,7 +1152,7 @@ async fn convert_workspace(transaction: &mut Transaction<'_, Sqlite>) -> Result<
     .execute(&mut **transaction)
     .await?;
     sqlx::query("INSERT INTO preferences (id, state, updated_at) VALUES (1, ?, ?)")
-        .bind(serde_json::to_string(&preferences)?)
+        .bind(preferences.to_stored()?.to_string())
         .bind(now_ms())
         .execute(&mut **transaction)
         .await?;

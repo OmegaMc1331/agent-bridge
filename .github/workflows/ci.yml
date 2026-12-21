@@ -260,7 +260,7 @@ jobs:
         with:
           name: candidate-${{ matrix.os }}
           path: candidate
-      - name: Download v0.5.1 and v0.5.0 to update from
+      - name: Download v1.0.0 and v0.5.1 to update from
         run: |
           archive="$(cd candidate && ls agent-bridge-v*)"
           archive="${archive%.zip}"
@@ -269,8 +269,8 @@ jobs:
           version="$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)"
           target="${archive#agent-bridge-v"$version"-}"
           test "$target" != "$archive"
-          bash scripts/fetch-release.sh v0.5.1 "$target" previous
-          bash scripts/fetch-release.sh v0.5.0 "$target" older
+          bash scripts/fetch-release.sh v1.0.0 "$target" previous
+          bash scripts/fetch-release.sh v0.5.1 "$target" older
       - name: Install the shells to test with
         if: runner.os != 'Windows'
         run: |

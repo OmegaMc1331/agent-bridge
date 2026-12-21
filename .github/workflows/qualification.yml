@@ -52,7 +52,7 @@ on:
         description: The published release the performance jobs compare with
         default: v0.5.1
       jobs:
-        description: Jobs to run, all or a comma-separated list of activity, scenarios, git, restoration, stub, performance, integrations, sdk-matrix, endurance, liveness, extended-endurance, revocation and storage
+        description: Jobs to run, all or a comma-separated list of activity, scenarios, git, restoration, stub, performance, integrations, sdk-matrix, endurance, liveness, clipboard, extended-endurance, revocation and storage
         default: all
 
 permissions:
@@ -988,6 +988,73 @@ jobs:
         with:
           name: liveness-${{ matrix.os }}-${{ matrix.channel || matrix.browser }}
           path: failures
+          retention-days: 14
+
+  clipboard:
+    name: Clipboard (${{ matrix.os }}, ${{ matrix.browser }})
+    if: ${{ !inputs.jobs || inputs.jobs == 'all' || contains(format(',{0},', inputs.jobs), ',clipboard,') }}
+    needs: web
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest, ubuntu-24.04-arm, macos-latest, macos-15-intel]
+        browser: [chromium, firefox, webkit]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    env:
+      BROWSER: ${{ matrix.browser }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable branch
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: web-dist
+          path: web/dist
+      - name: Build
+        run: cargo build -p agent-bridge -p bridge-fixture --locked
+      - name: The published binary under test
+        if: ${{ inputs.release != '' }}
+        env:
+          RELEASE: ${{ inputs.release }}
+        run: |
+          set -euo pipefail
+          binary=$(bash scripts/use-published-binary.sh "$RELEASE" "$RUNNER_TEMP/published" 2> published-binary.txt)
+          cat published-binary.txt
+          echo "AGENT_BRIDGE_BIN=$binary" >> "$GITHUB_ENV"
+      - name: Install dependencies
+        working-directory: web
+        run: |
+          npm ci
+          npx playwright install --with-deps "$BROWSER"
+          if [ "$RUNNER_OS" = Linux ]; then sudo apt-get install -y -q xvfb xclip; fi
+      - name: The browser's own clipboard
+        working-directory: web
+        run: npx playwright test e2e/clipboard.spec.ts --project="$BROWSER" --reporter=list
+      - name: The system's clipboard, filled by another program, in a browser with a window
+        if: ${{ !cancelled() }}
+        working-directory: web
+        env:
+          AGENT_BRIDGE_E2E_SYSTEM_CLIPBOARD: "1"
+        run: |
+          display=""
+          if [ "$RUNNER_OS" = Linux ]; then display="xvfb-run -a"; fi
+          $display npx playwright test e2e/clipboard.spec.ts --project="$BROWSER" --reporter=list
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: failure()
+        with:
+          name: clipboard-${{ matrix.os }}-${{ matrix.browser }}
+          path: web/test-results
           retention-days: 14
 
   revocation:

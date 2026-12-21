@@ -34,6 +34,16 @@ pub enum Theme {
     Monochrome,
 }
 
+/// What Ctrl+V does in a terminal, on Windows and Linux: paste the clipboard's text, or reach the
+/// program as the control character it was before 1.0.1.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CtrlV {
+    #[default]
+    Paste,
+    Send,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct TerminalPreferences {
@@ -45,6 +55,7 @@ pub struct TerminalPreferences {
     pub cursor_blink: bool,
     pub theme: Theme,
     pub scrollback_lines: u32,
+    pub ctrl_v: CtrlV,
 }
 
 impl Default for TerminalPreferences {
@@ -58,6 +69,7 @@ impl Default for TerminalPreferences {
             cursor_blink: true,
             theme: Theme::AgentBridgeDark,
             scrollback_lines: DEFAULT_SCROLLBACK,
+            ctrl_v: CtrlV::Paste,
         }
     }
 }
@@ -193,6 +205,18 @@ impl Preferences {
                 tracing::warn!("stored preferences are invalid, using defaults");
                 Self::default()
             })
+    }
+
+    /// What the database keeps. 1.0.0 opens the same database and refuses preferences with a field it
+    /// does not know, so `ctrl_v` is left out unless it was changed.
+    pub fn to_stored(&self) -> Result<Value, serde_json::Error> {
+        let mut stored = serde_json::to_value(self)?;
+        if self.terminal.ctrl_v == CtrlV::default()
+            && let Some(terminal) = stored.get_mut("terminal").and_then(Value::as_object_mut)
+        {
+            terminal.remove("ctrl_v");
+        }
+        Ok(stored)
     }
 
     pub fn from_legacy(value: &Value) -> Self {
@@ -331,6 +355,34 @@ mod tests {
         assert!(!patched.shortcuts.contains_key("tab.next"));
         assert_eq!(patched.shortcuts["palette.open"], "");
         assert_eq!(patched.shortcuts["group.split-right"], "Mod+Alt+H");
+    }
+
+    #[test]
+    fn ctrl_v_pastes_unless_changed_and_is_stored_only_then() {
+        let before: Value = json!({"terminal": {"font_size": 15}});
+        let preferences = Preferences::from_stored(&before);
+        assert_eq!(preferences.terminal.ctrl_v, CtrlV::Paste);
+        assert_eq!(preferences.terminal.font_size, 15);
+        let stored = preferences.to_stored().unwrap();
+        assert_eq!(stored["terminal"]["font_size"], 15);
+        assert!(stored["terminal"].get("ctrl_v").is_none());
+
+        let sent = preferences
+            .patched(&json!({"terminal": {"ctrl_v": "send"}}))
+            .unwrap();
+        assert_eq!(sent.terminal.ctrl_v, CtrlV::Send);
+        let stored = sent.to_stored().unwrap();
+        assert_eq!(stored["terminal"]["ctrl_v"], "send");
+        assert_eq!(Preferences::from_stored(&stored), sent);
+        for back in [json!("paste"), Value::Null] {
+            let patch = json!({"terminal": {"ctrl_v": back}});
+            assert_eq!(sent.patched(&patch).unwrap(), preferences);
+        }
+        assert!(
+            preferences
+                .patched(&json!({"terminal": {"ctrl_v": "type"}}))
+                .is_err()
+        );
     }
 
     #[test]

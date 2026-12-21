@@ -47,6 +47,7 @@ import { GroupView } from "./Group";
 import { registry } from "./registry";
 
 registry.setPreferenceSource(() => useApp.getState().preferences.terminal);
+registry.setNoticeTarget((message) => useApp.getState().notify(message, "error"));
 
 const PRESETS: { preset: Preset; label: string; icon: typeof SquareTerminal }[] = [
   { preset: "single", label: "Single", icon: SquareTerminal },

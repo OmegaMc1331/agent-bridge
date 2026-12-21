@@ -116,6 +116,18 @@ Playwright drives the real binary in Chromium and Firefox, with a fresh data dir
 
 `e2e/workspace-sync.spec.ts` routes the page's event connection through the test and drops it right after a session is opened in a new tab, four times: each change reaches the daemon and stays on the page once the page has reconnected and read everything again.
 
+`e2e/clipboard.spec.ts` checks what reaches the program when the user pastes. It presses real keys in the browser and pastes text copied with the keyboard; the fixture (`bridge-fixture record`) writes the bytes its terminal gives it to a file, and the test compares them with what it expects, byte for byte. It covers:
+
+- `Ctrl+V`, `Ctrl+Shift+V` and `Cmd+V`, each pasting once, also with the key held down;
+- several lines, spaces, tabs, accents, other scripts and emoji, and a prompt of more than 192 KiB;
+- bracketed paste on and off, and text that holds the end marker of a bracketed paste;
+- an empty clipboard, a refused clipboard permission (Chromium) and a refused copy;
+- a tab changed right after the key, a view-only window, a terminal that is reconnecting or has ended;
+- text fields and dialogs, the native keys, and stand-ins for the programs of the five built-in profiles;
+- the *Ctrl+V behavior* setting, across a reload and from another window.
+
+The `clipboard` job of the qualification workflow runs it in Chromium, Firefox and WebKit on the five targets, then a second time with `AGENT_BRIDGE_E2E_SYSTEM_CLIPBOARD=1`: another program (`Set-Clipboard`, `xclip`, `pbcopy`) puts the text on the system's clipboard and a browser with a window pastes it. That mode replaces what is on the clipboard of the machine it runs on.
+
 `e2e/resize.spec.ts` counts the resizes that reach the program (the fixture reports each one): switching tabs sends none, dragging a divider sends one per terminal after the drag, maximizing and restoring resize only the maximized terminal.
 
 `e2e/reconstruction.spec.ts` compares rebuilt views with a terminal that never reconnected. A second client follows each session from the start in a headless xterm.js, applying output and resizes as they come, and the test compares its visible rows and size with what the browser shows, row by row, using the DOM renderer so the text can be read. The sessions replay recordings of vim, tmux and less (from `tests/fidelity/`) and a 6,000-line history. It checks the views after a tab change, after moving a tab to another group, maximizing and restoring, after five window sizes and a font size change, after a reload with several sessions running, and that raising the scrollback restores the history kept from then on while lines already dropped do not come back.
@@ -350,7 +362,7 @@ A process created in a new process group ignores `Ctrl+C`, and its children inhe
 
 ### Real releases
 
-With `INSTALLER_CANDIDATE_DIR` (archives and `SHA256SUMS` of the build under test), `INSTALLER_PREVIOUS_DIR` (the published release before it: v0.5.1 for 1.0.0-rc.1) and `INSTALLER_OLDER_DIR` (the one before that: v0.5.0), the tests use the real binaries:
+With `INSTALLER_CANDIDATE_DIR` (archives and `SHA256SUMS` of the build under test), `INSTALLER_PREVIOUS_DIR` (the stable release before it: v1.0.0 for 1.0.1) and `INSTALLER_OLDER_DIR` (the one before that: v0.5.1), the tests use the real binaries:
 
 - the candidate installs, starts, answers and stops;
 - the older and the previous release are each installed and started; a project (a real Git repository), an agent profile, a session that runs to completion, a saved layout and a preference are created through the API; Agent Bridge is stopped and updated to the candidate. Every file of the data directory except logs is unchanged by the installer, and the candidate shows the same projects, profiles, sessions, layouts and preferences; when a database is upgraded to a new schema a backup is written, when the schema is the same (v0.5.0 to v0.5.1, both schema 5) none is;

@@ -153,6 +153,8 @@ export type CursorStyle = "block" | "bar" | "underline";
 export type ThemeName =
   "agent-bridge-dark" | "agent-bridge-light" | "one-dark" | "nord" | "tokyo-night" | "monochrome";
 
+export type CtrlV = "paste" | "send";
+
 export interface TerminalPreferences {
   font_size: number;
   font_family: string;
@@ -162,6 +164,7 @@ export interface TerminalPreferences {
   cursor_blink: boolean;
   theme: ThemeName;
   scrollback_lines: number;
+  ctrl_v: CtrlV;
 }
 
 export interface GitPreferences {
@@ -212,6 +215,7 @@ export const DEFAULT_TERMINAL_PREFERENCES: TerminalPreferences = {
   cursor_blink: true,
   theme: "agent-bridge-dark",
   scrollback_lines: 5000,
+  ctrl_v: "paste",
 };
 
 export const DEFAULT_GIT_PREFERENCES: GitPreferences = { worktree_root: "" };

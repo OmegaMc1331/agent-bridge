@@ -7,6 +7,7 @@ import type { TerminalPreferences } from "../../api/types";
 import { DEFAULT_TERMINAL_PREFERENCES } from "../../api/types";
 import { type ConnectionDiagnostics, type ConnectionState, TerminalConnection } from "./connection";
 import { proposeSize } from "./fit";
+import { insideBrackets, noTextNotice, pastesOnKey } from "./paste";
 import { drawWithoutWebgl } from "./renderer";
 import { SEARCH_HIGHLIGHT_LIMIT, type SearchFlags } from "./search";
 import { setScrollback, terminalSink } from "./sink";
@@ -105,6 +106,7 @@ interface RenderServiceState {
 let instances = 0;
 
 let preferences: () => TerminalPreferences = () => DEFAULT_TERMINAL_PREFERENCES;
+let notice: (message: string) => void = () => undefined;
 
 export function terminalOptions(terminal: TerminalPreferences): ITerminalOptions {
   return {
@@ -322,6 +324,37 @@ export class TerminalHandle {
     this.hintTimer = setTimeout(() => this.emit({ hint: false }), HINT_DURATION);
   }
 
+  /** Every way to paste ends here: Ctrl+V, Ctrl+Shift+V, Cmd+V, the browser's menu, the middle button. The
+   * browser hands the text over in the event itself, for the terminal that has the focus, so there is no
+   * permission to ask for and no moment when the focus could move to another session. */
+  private paste(event: ClipboardEvent, term: Terminal, connection: TerminalConnection): void {
+    event.preventDefault();
+    event.stopPropagation();
+    if (!connection.writable) {
+      const { phase, controller } = connection.snapshot;
+      if (phase === "live" && !controller) this.showHint();
+      else if (phase === "ended") notice("Nothing was pasted: this session has ended.");
+      else notice("Nothing was pasted: this terminal is not connected.");
+      return;
+    }
+    if (!event.clipboardData) {
+      notice("Nothing was pasted: the browser gave no access to the clipboard.");
+      return;
+    }
+    const text = event.clipboardData.getData("text/plain");
+    if (text === "") {
+      const message = noTextNotice(event.clipboardData.types);
+      if (message) notice(message);
+    }
+    term.paste(term.modes.bracketedPasteMode ? insideBrackets(text) : text);
+  }
+
+  private copy(text: string): void {
+    const failed = () => notice("Nothing was copied: the browser refused access to the clipboard.");
+    if (navigator.clipboard) navigator.clipboard.writeText(text).catch(failed);
+    else failed();
+  }
+
   private create(): void {
     const term = new Terminal({
       ...terminalOptions(preferences()),
@@ -360,13 +393,19 @@ export class TerminalHandle {
         (event.ctrlKey && event.shiftKey && event.code === "KeyC") ||
         (event.metaKey && event.code === "KeyC");
       if (copy && term.hasSelection()) {
-        void navigator.clipboard?.writeText(term.getSelection()).catch(() => undefined);
+        this.copy(term.getSelection());
+        return false;
+      }
+      if (pastesOnKey(event, preferences().ctrl_v)) {
+        // Left to the browser, which pastes: see paste(). A key held down pastes once.
+        if (event.repeat) event.preventDefault();
         return false;
       }
       const live = connection.snapshot.phase === "live";
       if (live && !connection.snapshot.controller && !event.metaKey && event.key.length > 0) this.showHint();
       return true;
     });
+    this.element.addEventListener("paste", (event) => this.paste(event, term, connection), true);
     term.onResize(() => this.emit({ resized: this.view.resized + 1 }));
     if (window.agentBridgeReadScreens === true) {
       const parsed: ParsedState[] = [];
@@ -452,6 +491,11 @@ class Registry {
 
   setPreferenceSource(source: () => TerminalPreferences): void {
     preferences = source;
+  }
+
+  /** Where a terminal says that it could not copy or paste. */
+  setNoticeTarget(target: (message: string) => void): void {
+    notice = target;
   }
 
   applyPreferences(terminal: TerminalPreferences): void {

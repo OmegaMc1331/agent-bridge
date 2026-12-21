@@ -41,6 +41,7 @@ fn main() -> ExitCode {
     terminal::enable_vt_output();
     let result = match command.as_str() {
         "echo-keys" => echo_keys(),
+        "record" => record(rest),
         "lines" => lines(),
         "history" => history(rest),
         "burst" => burst(rest),
@@ -102,6 +103,40 @@ fn echo_keys() -> io::Result<()> {
         if chunk.contains(&b'q') {
             return say("BYE");
         }
+    }
+}
+
+/// Writes to a file, byte for byte, what the terminal gives the program, so that a test can tell what
+/// reached it and how often: `record <file> [bracketed]`, the second asking for bracketed paste.
+fn record(args: &[String]) -> io::Result<()> {
+    let Some(path) = args.first() else {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "record needs a file",
+        ));
+    };
+    let _raw = terminal::RawMode::enable()?;
+    let mut file = std::fs::File::create(path)?;
+    if args.iter().any(|arg| arg == "bracketed") {
+        print!("\x1b[?2004h");
+    }
+    say("READY")?;
+    let mut stdin = io::stdin().lock();
+    let mut buffer = [0u8; 8192];
+    let mut total = 0;
+    let mut ended = false;
+    loop {
+        let read = stdin.read(&mut buffer)?;
+        // On Windows, Rust reads Ctrl+Z from a console as the end of the input, once.
+        if read == 0 && (ended || cfg!(not(windows))) {
+            return Ok(());
+        }
+        ended = read == 0;
+        let chunk = if ended { &b"\x1a"[..] } else { &buffer[..read] };
+        file.write_all(chunk)?;
+        file.flush()?;
+        total += chunk.len();
+        say(&format!("BYTES {total}"))?;
     }
 }
 

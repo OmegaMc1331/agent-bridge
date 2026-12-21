@@ -2,6 +2,7 @@ import { RotateCcw } from "lucide-react";
 import { type ReactNode, useState } from "react";
 
 import {
+  type CtrlV,
   type CursorStyle,
   DEFAULT_PREFERENCES,
   DEFAULT_TERMINAL_PREFERENCES,
@@ -11,6 +12,7 @@ import {
 } from "../../api/types";
 import { Button } from "../../components/Button";
 import { useApp } from "../../stores/app";
+import { IS_MAC } from "../commands/keys";
 import { THEMES, themeFor } from "../terminals/theme";
 
 export const selectClass =
@@ -207,6 +209,22 @@ export function TerminalSettings() {
           ))}
         </select>
       </Row>
+      {IS_MAC ? null : (
+        <Row
+          label="Ctrl+V behavior"
+          hint="Send to terminal passes the key to the program, which some agents use to read an image from the clipboard. Ctrl+Shift+V always pastes text."
+        >
+          <select
+            aria-label="Ctrl+V behavior"
+            className={selectClass}
+            value={terminal.ctrl_v}
+            onChange={(event) => update("ctrl_v", event.target.value as CtrlV)}
+          >
+            <option value="paste">Paste text</option>
+            <option value="send">Send to terminal</option>
+          </select>
+        </Row>
+      )}
       <Row label="Confirm before stopping" hint="Ask before ending or restarting a running agent.">
         <input
           type="checkbox"

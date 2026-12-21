@@ -82,6 +82,12 @@ Fix the command in **Settings → Agents** ([agent profiles](agent-profiles.md#h
 
 **The agent starts and exits at once**. Its terminal shows what it printed, and the session shows its exit code. Run the same command in a regular terminal, in the same folder: most often the agent needs a sign-in or a setting it asks for there.
 
+## An agent says that the clipboard is empty
+
+Up to v1.0.0, `Ctrl+V` in a terminal reached the agent as a key instead of pasting. An agent that uses this key to read an image then looked for one, and could say that the clipboard was empty although it held text. Since v1.0.1, `Ctrl+V` pastes the text on Windows and Linux.
+
+If it still happens, look at **Settings → Terminal → Ctrl+V behavior**: *Send to terminal* passes the key to the agent, as before v1.0.1. To give an agent an image from the clipboard, choose *Send to terminal* and press `Ctrl+V`; `Ctrl+Shift+V` pastes text in both cases ([copy and paste](keyboard-shortcuts.md#copy-and-paste)).
+
 ## Git is not found
 
 Without Git, Agent Bridge starts and sessions work, but a project cannot be imported:

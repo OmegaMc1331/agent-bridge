@@ -33,14 +33,26 @@ In the find bar: `Enter` and `Shift+Enter` go to the next and previous match, `A
 
 ## Keys that stay with the terminal
 
-When a terminal has the focus, every key that is not an application shortcut goes to the program in it. The defaults are chosen so that terminal programs keep the keys they rely on:
+When a terminal has the focus, every key that is not an application shortcut or one of the [keys that copy and paste](#copy-and-paste) goes to the program in it. The defaults are chosen so that terminal programs keep the keys they rely on:
 
-- `Ctrl+C`, `Ctrl+D`, `Ctrl+Z`, `Ctrl+R`, `Ctrl+L` and every other `Ctrl+letter`, every `Ctrl+Shift+letter` other than `Ctrl+Shift+P` and `Ctrl+Shift+F`, and `Alt+letter` (word movement in shells and in Codex, Claude Code, OpenCode and Gemini CLI) reach the program.
+- `Ctrl+C`, `Ctrl+D`, `Ctrl+Z`, `Ctrl+R`, `Ctrl+L` and every other `Ctrl+letter` (except `Ctrl+V` on Windows and Linux, which pastes), every `Ctrl+Shift+letter` other than `Ctrl+Shift+P` and `Ctrl+Shift+F`, and `Alt+letter` (word movement in shells and in Codex, Claude Code, OpenCode and Gemini CLI) reach the program.
 - `Escape`, `Tab`, `Shift+Tab`, the arrows, `Home`, `End`, `Page Up`, `Page Down` and the function keys reach the program.
 - Text typed with `AltGr` (for example `@`, `{` or `\` on many European layouts) is never taken for a `Ctrl+Alt` shortcut.
-- `Ctrl+Shift+C` copies the selection and `Ctrl+Shift+V` pastes, as in most terminal emulators; neither can be assigned to a command. Without a selection, `Ctrl+Shift+C` goes to the program.
 
-The end-to-end tests check that `Ctrl+C`, `Ctrl+R` and `Alt+B` reach a program unchanged while the terminal has the focus, and that the palette and search shortcuts work from the same place without sending anything to it.
+The end-to-end tests check that `Ctrl+C`, `Ctrl+D`, `Ctrl+R`, `Ctrl+Z`, `Alt+B`, `Escape`, an arrow and `Home` reach a program unchanged while the terminal has the focus, and that the palette and search shortcuts work from the same place without sending anything to it.
+
+## Copy and paste
+
+| System | Paste | Copy the selection |
+|---|---|---|
+| Windows, Linux | `Ctrl+V` or `Ctrl+Shift+V` | `Ctrl+Shift+C` |
+| macOS | `Cmd+V` | `Cmd+C` |
+
+- The clipboard's text goes to the terminal that has the focus, once, as pasted text: programs that ask for bracketed paste, as agents do, receive several lines as one paste. Agent Bridge adds no Enter. A program that does not ask for bracketed paste, such as a plain shell, receives the line breaks of the text itself, as in any terminal.
+- Nothing is pasted in a view-only window, or in a terminal that is reconnecting or has ended; the page says so. It also says so when the clipboard has no text.
+- Without a selection, `Ctrl+Shift+C` goes to the program. None of these keys can be assigned to a command.
+
+**`Ctrl+V` changed in v1.0.1.** Until v1.0.0 it reached the program as the control character `^V` (0x16), and only `Ctrl+Shift+V` pasted. An agent that answers `^V` by looking for an image then said that the clipboard was empty, or held no image, though it held text. To get that behaviour back, for example to give an agent an image with `Ctrl+V`, choose **Settings → Terminal → Ctrl+V behavior → Send to terminal**; `Ctrl+Shift+V` still pastes text. On macOS nothing changed: `Ctrl+V` always goes to the program, and the setting is not shown.
 
 ## Dialogs
 
@@ -63,7 +75,7 @@ In **Settings → Shortcuts**, select a command and press the new combination.
 The settings refuse combinations that would take keys from terminal programs:
 
 - a combination with a single modifier (`Ctrl+X`, `Alt+X`, `Shift+X`) or with only `Alt+Shift`; use two modifiers, such as `Ctrl+Alt` or `Ctrl+Shift`, a function key, or `Cmd` on macOS;
-- `Ctrl+Shift+C` and `Ctrl+Shift+V`.
+- `Ctrl+Shift+C`, `Ctrl+Shift+V`, `Cmd+C` and `Cmd+V`.
 
 They accept, with a warning, combinations that the browser usually keeps for itself, such as `Ctrl+Shift+T`, `Ctrl+Shift+N`, `Ctrl+Shift+W`, `Ctrl+Shift+Tab`, `Ctrl+Shift+I`, `Cmd+T`, `Cmd+W`, `Cmd+Q`, `Cmd+Shift+N`, `Cmd+Option+I`, `J`, `C`, `U`, `B` and `L` on macOS, and `Ctrl+Shift+P` in Firefox. (Before v0.4.0 the macOS combinations with `Shift` or `Option` were not recognised, because they were compared in a different modifier order.) Such a shortcut may never reach the page. (Single-modifier combinations the browser keeps, such as `Ctrl+T` or `Ctrl+Tab`, are already refused by the first rule.)
 

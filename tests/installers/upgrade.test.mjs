@@ -23,7 +23,7 @@ import {
 // The schema of the candidate's database, and of the releases it updates
 // from: a patch release keeps the schema of the release before it.
 const CANDIDATE_SCHEMA = 5;
-const SCHEMAS = { "0.3.0": 3, "0.4.0": 4, "0.5.0": 5, "0.5.1": 5, "1.0.0-rc.1": 5, "1.0.0-rc.2": 5, "1.0.0-rc.3": 5, "1.0.0-rc.4": 5 };
+const SCHEMAS = { "0.3.0": 3, "0.4.0": 4, "0.5.0": 5, "0.5.1": 5, "1.0.0-rc.1": 5, "1.0.0-rc.2": 5, "1.0.0-rc.3": 5, "1.0.0-rc.4": 5, "1.0.0": 5 };
 
 function schemaOf(release) {
   const schema = SCHEMAS[release.version];
@@ -140,7 +140,11 @@ async function seed(box) {
     },
   });
   assert.equal(layout.status, 201, JSON.stringify(layout.body));
-  const preferences = await api(box, "PATCH", "/api/v1/preferences", { confirm_before_stop: false });
+  const preferences = await api(box, "PATCH", "/api/v1/preferences", {
+    confirm_before_stop: false,
+    terminal: { theme: "nord", font_size: 15 },
+    shortcuts: { "session.new": "Mod+Alt+J" },
+  });
   assert.equal(preferences.status, 200, JSON.stringify(preferences.body));
 }
 
@@ -221,8 +225,22 @@ async function view(box) {
       project: session.project_id,
     })),
     layouts: layouts.map((layout) => ({ id: layout.id, name: layout.name, root: layout.layout.root })),
-    confirmBeforeStop: preferences.confirm_before_stop,
+    preferences: {
+      confirmBeforeStop: preferences.confirm_before_stop,
+      theme: preferences.terminal.theme,
+      fontSize: preferences.terminal.font_size,
+      shortcuts: preferences.shortcuts,
+    },
   };
+}
+
+// Preferences are saved whole: the candidate writes them again, for the release before to read after it.
+async function preferencesSaved(box) {
+  for (const blink of [false, true]) {
+    const saved = await api(box, "PATCH", "/api/v1/preferences", { terminal: { cursor_blink: blink } });
+    assert.equal(saved.status, 200, JSON.stringify(saved.body));
+    assert.equal(saved.body.terminal.ctrl_v, "paste", "Ctrl+V pastes after an update");
+  }
 }
 
 async function linkedToWorktrees(box, seeded) {
@@ -300,6 +318,7 @@ async function upgradeFrom(t, source) {
     [{ command: "agy", args: [] }],
     "the Antigravity profile was added once",
   );
+  await preferencesSaved(box);
   await linkedToWorktrees(box, seeded);
   if (integrations) {
     assert.deepEqual(
