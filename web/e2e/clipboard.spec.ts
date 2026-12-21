@@ -50,6 +50,34 @@ const terminalOf = (target: Page, session: Session) =>
   target.locator(`[data-testid="terminal"][data-session="${session.id}"]`);
 const toast = (text: string | RegExp) => page.getByRole("alert").filter({ hasText: text });
 
+/**
+ * Notes whether the page shows a text from now on. Some messages leave after a few seconds, before a slow
+ * machine has answered the key press and looked for them.
+ */
+async function watchFor(text: string) {
+  await page.evaluate((wanted) => {
+    const target = window as unknown as { shownTexts?: Set<string> };
+    const shown = (target.shownTexts ??= new Set());
+    shown.delete(wanted);
+    const timer = setInterval(() => {
+      if (!document.body.innerText.includes(wanted)) return;
+      shown.add(wanted);
+      clearInterval(timer);
+    }, 100);
+  }, text);
+  return () =>
+    expect
+      .poll(
+        () =>
+          page.evaluate(
+            (wanted) => (window as unknown as { shownTexts?: Set<string> }).shownTexts?.has(wanted),
+            text,
+          ),
+        { message: `the page shows "${text}"` },
+      )
+      .toBe(true);
+}
+
 async function preference(value: "paste" | "send" | null) {
   await api(token, "PATCH", "/api/v1/preferences", { terminal: { ctrl_v: value } });
 }
@@ -325,8 +353,9 @@ test("a copy the browser refuses is reported", async () => {
   await terminalOf(page, session)
     .locator(".xterm-screen")
     .dblclick({ position: { x: 20, y: 8 } });
+  const reported = await watchFor("Nothing was copied");
   await page.keyboard.press(MAC ? "Meta+C" : "Control+Shift+C");
-  await expect(toast("Nothing was copied")).toBeVisible();
+  await reported();
   await page.evaluate(() => (window as unknown as { restoreClipboard: () => void }).restoreClipboard());
 });
 
@@ -365,8 +394,12 @@ test("a view-only terminal takes no paste and says how to type", async ({ browse
     await theirs.getByRole("button", { name: "Take control" }).first().click();
     await expect(terminalOf(page, session)).toHaveAttribute("data-controller", "false");
     await terminalOf(page, session).click();
-    for (const key of pasteKeys) await page.keyboard.press(key);
-    await expect(page.getByText("This window is view-only. Take control to type.")).toBeVisible();
+    for (const key of pasteKeys) {
+      await expect(page.getByText("This window is view-only.")).toHaveCount(0);
+      const explained = await watchFor("This window is view-only. Take control to type.");
+      await page.keyboard.press(key);
+      await explained();
+    }
     await page.waitForTimeout(400);
     expect(session.received().length).toBe(0);
   } finally {
@@ -386,8 +419,9 @@ test("a terminal that is not connected, or has ended, takes no paste and says so
   const terminal = terminalOf(page, session);
   await expect(terminal).toHaveAttribute("data-phase", "reconnecting");
   await terminal.click();
+  const disconnected = await watchFor("Nothing was pasted: this terminal is not connected.");
   await page.keyboard.press(PASTE);
-  await expect(toast("this terminal is not connected")).toBeVisible();
+  await disconnected();
   offline = false;
   await expect(terminal).toHaveAttribute("data-controller", "true", { timeout: 30_000 });
   await page.waitForTimeout(400);
@@ -397,8 +431,9 @@ test("a terminal that is not connected, or has ended, takes no paste and says so
   await api(token, "POST", `/api/v1/sessions/${session.id}/stop`);
   await expect(terminal).toHaveAttribute("data-phase", "ended");
   await terminal.click();
+  const ended = await watchFor("Nothing was pasted: this session has ended.");
   await page.keyboard.press(PASTE);
-  await expect(toast("this session has ended")).toBeVisible();
+  await ended();
 });
 
 test("text fields and dialogs keep their own paste", async () => {
