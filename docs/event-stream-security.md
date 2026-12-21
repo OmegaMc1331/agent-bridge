@@ -1,12 +1,12 @@
 # Event stream security
 
-`GET /api/integrations/v1/events/stream` sends supervision events to an integration as server-sent events (see [the integration API](integration-api.md#following-events)). This page says when a stream stops serving a caller, what a caller can learn from a stream and from event pages, and how these are tested. It describes v0.5.1, which fixed findings F-02, F-03 and F-05 of the [v0.5.1 audit](v0.5.1-audit.md).
+`GET /api/integrations/v1/events/stream` sends supervision events to an integration as server-sent events (see [the integration API](integration-api.md#following-events)). This page is for people who write a client or review Agent Bridge. It says when a stream stops, what a caller can learn from it, and how both are tested.
 
 ## When a stream stops
 
 | Cause | What the client receives last | When |
 |---|---|---|
-| The token is revoked (or deleted) | `token_revoked` (`"reason": "revoked"`) | At once: revocation wakes every stream of the token before anything is written, so a busy or failing database does not delay it (since v1.0.0-rc.4) |
+| The token is revoked (or deleted) | `token_revoked` (`"reason": "revoked"`) | At once: revocation wakes every stream of the token before anything is written, so a busy or failing database does not delay it |
 | The adapter run of a credential ends | `token_revoked` (`"reason": "run_ended"`) | At once |
 | The token expires | `token_expired` (`"reason": "expired"`) | Within about a second of its expiry time, quiet or busy |
 | The client leaves the stream unread | `too_slow` (`"reason": "consumer_too_slow"`) | After 60 seconds without room in its queue |
@@ -20,7 +20,7 @@ After any of these, the stream sends nothing else and closes. A client that want
 
 Revocation and expiry are checked at every step a stream takes, not only while it waits:
 
-1. **When the stream opens.** The request is authenticated like any other; a revoked or expired token gets `401` and no stream (HARD-08). The stream then subscribes to revocations, to shutdown and to the live journal **before** it looks at the token again, so a revocation made at any moment after the request was authenticated reaches it.
+1. **When the stream opens.** The request is authenticated like any other; a revoked or expired token gets `401` and no stream. The stream then subscribes to revocations, to shutdown and to the live journal **before** it looks at the token again, so a revocation made at any moment after the request was authenticated reaches it.
 2. **During the replay** of what the client missed, read from the database 500 events at a time. Before each event is queued, the token is checked.
 3. **While waiting for room** in the client's queue (64 events), the stream wakes on a revocation, on a shutdown, at the token's expiry time (reading the clock again at least every second, so a changed clock or a computer waking from sleep is noticed), and after 60 seconds without progress.
 4. **When an event is handed to the connection.** The response side checks the token again before taking each event from the queue. When a stream ends, everything still queued is dropped.
@@ -43,11 +43,9 @@ Delivery is at least once and in order within a stream, never exactly once. When
 | `retention_gap` | During a replay, retention deleted events not yet replayed | The replay goes on with what is left |
 | `read_failed` | The journal could not be read | The stream ends |
 
-Before v0.5.1, a replay that failed to read the journal went on as if it had succeeded, and events deleted by retention during a replay were skipped without a word (HARD-14, HARD-15).
-
 ## What a token can learn
 
-Event sequences number every event of the computer. A token limited to some projects, a working tree, a session or a run that could see sequences would learn how much happens in places it may not read: the newest sequence, the gaps between two of its events, the bounds of a page. In v0.5.0, which spoke only version 1.0 of the API, `latest`, `before`, `after`, `sequence`, the `id` of stream events, `ready` and `resync_required` carried such numbers to every token, whatever its reach.
+Event sequences number every event of the computer. A token limited to some projects, a working tree, a session or a run that could see sequences would learn how much happens in places it may not read: the newest sequence, the gaps between two of its events, the bounds of a page. Version 1.0 of the API carried such numbers.
 
 In version 1.1 (`Agent-Bridge-API-Version: 1.1`):
 
@@ -62,7 +60,7 @@ A cursor is an id the token was given, checked against the token's reach on ever
 
 - **Timing.** A token sees when its own events happen. Response times were measured as a channel for 1.0.0-rc.1 ([RC-F08](v1.0.0-rc.1-audit.md#rc-f08-response-times)): a token limited to some projects, a working tree or a session reads only its own sessions, so its requests no longer slow down with activity elsewhere. Its notifications still take about 4% longer after many notifications elsewhere, and a session of another project answers some 25 µs slower than one that does not exist. No delay is added to hide such differences.
 - **Ids.** Event ids are random UUIDs; they carry no count or order.
-- **Its own resources' history.** A token limited to one run sees that run's events and only those (HARD-23); a token limited to a project sees events of that project's sessions and working trees, including those of sessions deleted since.
+- **Its own resources' history.** A token limited to one run sees that run's events and only those; a token limited to a project sees events of that project's sessions and working trees, including those of sessions deleted since.
 
 ## How it is tested
 
@@ -81,4 +79,3 @@ A cursor is an id the token was given, checked against the token's reach on ever
 | Unit tests of the stream | `an_ended_outbox_drops_what_it_holds_and_refuses_more`, `delivery_sends_nothing_queued_once_the_caller_lapses`, `an_expiring_token_interrupts_a_silent_stream_when_it_expires` |
 | Under load for two hours | S-14 revokes and lets expire subscriptions among a hundred, while twenty clients saturate the API, and measures how long each takes to be told ([runtime qualification](runtime-qualification.md#s-14-prolonged-runtime-and-integration-recovery)) |
 
-Run against the v0.5.0 stream, HARD-09, HARD-11, HARD-12, HARD-13 and HARD-14 fail and HARD-15 never ends, since the replay carried on silently after the failed read. HARD-10 passes with v0.5.0 too: the token was already checked between the replay and live delivery.

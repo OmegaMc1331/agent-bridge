@@ -4,7 +4,7 @@ A Rust client for the local integration API of Agent Bridge, version 1.
 
 It talks only to Agent Bridge on the same computer, over the loopback
 interface, with an integration token created in Agent Bridge (Settings →
-API Tokens, or `agent-bridge token create`). Adapters use the credential
+API tokens, or `agent-bridge token create`). Adapters use the credential
 Agent Bridge gives the run instead.
 
 This crate is not published on crates.io. Each release of Agent Bridge
@@ -13,19 +13,19 @@ attaches it as `agent-bridge-sdk-<version>.crate`, listed in the release's
 depend on the folder:
 
 ```sh
-tar -xzf agent-bridge-sdk-0.5.1.crate
+tar -xzf agent-bridge-sdk-1.0.1.crate
 ```
 
 ```toml
 [dependencies]
-agent-bridge-sdk = { path = "agent-bridge-sdk-0.5.1" }
+agent-bridge-sdk = { path = "agent-bridge-sdk-1.0.1" }
 ```
 
 or depend on the repository at a release tag:
 
 ```toml
 [dependencies]
-agent-bridge-sdk = { git = "https://github.com/OmegaMc1331/agent-bridge", tag = "v0.5.1" }
+agent-bridge-sdk = { git = "https://github.com/OmegaMc1331/agent-bridge", tag = "v1.0.1" }
 ```
 
 ## Read and follow

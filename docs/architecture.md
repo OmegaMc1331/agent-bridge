@@ -1,11 +1,11 @@
 # Architecture
 
-Agent Bridge is one native binary, `agent-bridge`, that plays two roles:
+How Agent Bridge is built, for people who want to change it. It is one native binary, `agent-bridge`, that plays two roles:
 
 - **The command-line tool** finds or starts the background daemon, waits until it answers, and opens the browser.
 - **The daemon** (`agent-bridge serve`, started by the tool) owns the agent processes, their pseudo-terminals, the SQLite database and a small HTTP and WebSocket server on the loopback interface. The web interface is compiled into the binary.
 
-Agents are ordinary command-line programs. Agent Bridge starts each one in its own pseudo-terminal, streams the terminal to the browser and sends keystrokes back. It never reads the agent's output for meaning, never sends input the user did not type, and never adds arguments to the agent's command line.
+Agents are ordinary command-line programs. Agent Bridge starts each one in its own pseudo-terminal, streams the terminal to the browser and sends keystrokes back. It never reads the agent's output for meaning and never sends input the user did not type. It adds nothing to the agent's command line, except the single option that an [adapter](agent-integrations.md) you turned on documents.
 
 ```
  browser tab ──HTTP/WebSocket (127.0.0.1)──┐
@@ -31,7 +31,8 @@ Agents are ordinary command-line programs. Agent Bridge starts each one in its o
 | `bridge-core` | The domain model (projects, agent profiles, sessions, launch configurations, the workspace layout tree, saved layouts, preferences), input validation, the built-in agent presets, the terminal state engine (an `avt` emulator, encoded history, an output ring, the snapshot encoder and the exporter), and the session runtime that ties a PTY to that engine. |
 | `bridge-storage` | SQLite through SQLx: migrations with a backup before each upgrade, projects, profiles, sessions, terminal snapshots, the workspace with its revision, preferences, saved layouts, browser sessions, and the supervision tables (runs, events, notifications, rules) with their retention. |
 | `bridge-git` | A hardened wrapper around the `git` command line: version detection, repository location, working tree listing and changes, status with line counts, diffs, history pages, references, commit details and comparisons, branch creation, clones, and checks on destination folders. |
-| `bridge-daemon` | The Axum server: REST API, WebSocket endpoints, authentication, the security middleware, embedded web assets, the process supervisor that launches and ends sessions, single-instance lock and discovery file. Connections are accepted with `TCP_NODELAY`, so a small frame such as a keystroke's echo is sent at once instead of waiting for the browser to acknowledge the previous one. Its `repos` module links projects to repositories and working trees, runs Git operations under locks, recovers them after a crash, shares Git reads between requests and watches repositories. Its `supervision` module records runs, terminal activity, resource samples and events, and creates notifications ([supervision.md](supervision.md)). |
+| `bridge-daemon` | The Axum server: REST API, WebSocket endpoints, authentication, the security middleware, embedded web assets, the process supervisor that launches and ends sessions, single-instance lock and discovery file. Connections are accepted with `TCP_NODELAY`, so a small frame such as a keystroke's echo is sent at once instead of waiting for the browser to acknowledge the previous one. Its `repos` module links projects to repositories and working trees, runs Git operations under locks, recovers them after a crash, shares Git reads between requests and watches repositories. Its `supervision` module records runs, terminal activity, resource samples and events, and creates notifications ([supervision events](supervision-events.md)). Its `integrations` module serves the [integration API](integration-api.md), its tokens and event streams, the adapters and portable profiles. |
+| `bridge-sdk` (package `agent-bridge-sdk`) | The [Rust SDK](sdk-rust.md). It depends on the integration API only, on no other crate. |
 | `bridge-cli` (package `agent-bridge`) | The `agent-bridge` binary: command-line parsing, daemon discovery, detached start-up, readiness handshake, stop, status and the browser sign-in link. |
 | `bridge-fixture` | A small terminal program used by the tests (echo, colours, alternate screen, floods, process trees, ignoring hang-ups, …). Never shipped. |
 
@@ -39,7 +40,7 @@ The web interface lives in `web/` (React, TypeScript, Vite, Tailwind, xterm.js).
 
 ## The daemon
 
-**Single instance.** The daemon takes an exclusive lock on `daemon.lock` in the data directory before binding its port, and holds it for its whole life. If the lock is held, a second daemon reports `already_running` and exits. The lock is released by the operating system when the process ends, so a crashed daemon never leaves a lock behind.
+**Single instance.** The daemon takes an exclusive lock on `daemon.lock` in the data folder before binding its port, and holds it for its whole life. If the lock is held, a second daemon reports `already_running` and exits. The lock is released by the operating system when the process ends, so a crashed daemon never leaves a lock behind.
 
 **Discovery.** Once listening, the daemon writes `daemon.json` (pid, port, version, start time, CLI token) with owner-only permissions on Unix. The CLI reads it to find the daemon. If the file exists but the lock is free, the daemon is gone and the CLI deletes the stale file.
 
@@ -48,6 +49,25 @@ The web interface lives in `web/` (React, TypeScript, Vite, Tailwind, xterm.js).
 **Port.** The default port is 7432. `--port` or `AGENT_BRIDGE_PORT` picks another. A running daemon is never moved: asking for a different port while one runs is an error that tells you to stop it first. A port held by another program is reported, never taken over.
 
 **Data directory.** `%LOCALAPPDATA%\AgentBridge` on Windows, `~/Library/Application Support/AgentBridge` on macOS, `$XDG_DATA_HOME/agent-bridge` (usually `~/.local/share/agent-bridge`) on Linux. `AGENT_BRIDGE_HOME` overrides it. It holds `agent-bridge.db`, `daemon.json`, `daemon.lock` and `logs/` (daily rotation, seven files kept).
+
+**HTTP protections.** What they protect against is in [security](security.md). In detail:
+
+- Browser tokens and the command-line token are 32 random bytes, hex encoded. HTTP requests send them as `Authorization: Bearer`, WebSockets in `Sec-WebSocket-Protocol`. A sign-in code is valid for 120 seconds, and at most 32 are outstanding.
+- Every response carries the headers below; API responses also carry `Cache-Control: no-store`.
+
+  ```text
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline';
+    img-src 'self' data:; font-src 'self' data:; connect-src 'self' ws://127.0.0.1:<port> ws://localhost:<port>;
+    manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  Referrer-Policy: no-referrer
+  Cross-Origin-Opener-Policy: same-origin
+  Cross-Origin-Resource-Policy: same-origin
+  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=()
+  ```
+
+- Sizes are bounded: request bodies 256 KiB, WebSocket messages 1 MiB, names 80 characters, commands 1,024, at most 64 arguments of 4,096 characters and 64 environment variables of 8,192. The integration API has [its own limits](integration-api.md#limits).
 
 ## Sessions
 
@@ -73,9 +93,9 @@ Session states and transitions are described in [session-lifecycle.md](session-l
 
 ## Persistence
 
-SQLite (WAL mode, foreign keys on) holds projects (with their order and favorite flag), agent profiles, sessions with their launch snapshots and order, the latest terminal snapshot of each session, the workspace with its revision, the preferences, the saved layouts, and hashes of browser session tokens. Terminal snapshots are saved every 15 seconds while output changes and when a session ends, so a session's last screen is still shown after it exits or after Agent Bridge restarts.
+SQLite (WAL mode, foreign keys on) holds projects (with their order and favorite flag), agent profiles, sessions with their launch snapshots and order, the latest terminal snapshot of each session, the workspace with its revision, the preferences, the saved layouts, the supervision history, the registered integrations, and digests of browser and integration tokens. Terminal snapshots are saved every 15 seconds while output changes and when a session ends, so a session's last screen is still shown after it exits or after Agent Bridge restarts.
 
-The schema is versioned (version 4 since v0.4.0). Before upgrading an existing database, the daemon writes a full copy of it next to the original (`VACUUM INTO`); each migration then runs in one transaction. A database with a newer schema than the binary knows is refused. See [migration-v0.2.0.md](migration-v0.2.0.md), [migration-v0.3.0.md](migration-v0.3.0.md) and [migration-v0.4.0.md](migration-v0.4.0.md).
+The schema is versioned (version 5 since v0.5.0). Before upgrading an existing database, the daemon writes a full copy of it next to the original (`VACUUM INTO`); each migration then runs in one transaction. A database with a newer schema than the binary knows is refused. What each version changed is in the [migration notes](maintainers.md#migrations).
 
 **Supervision history** (runs, events, notifications, rules) is written by one writer task in batches and trimmed by age and count ([supervision-events.md](supervision-events.md#guarantees)). Its rows refer to sessions, projects and working trees by id without foreign keys, so the history of a deleted session keeps its names.
 
@@ -87,11 +107,11 @@ Nothing is stored outside the data directory, and nothing is sent anywhere else.
 
 A **repository** is identified by its Git common directory (the `.git` folder shared by all its working trees). A **project** is a folder you imported or cloned; it is linked to the repository it belongs to and to its **home working tree**, the working tree at its folder. A **working tree** is either **imported** (it existed before, Agent Bridge only tracks it) or **managed** (Agent Bridge created it with `git worktree add`, and is the only one allowed to remove it). A **session** records the working tree it runs in. These links are rows of the database (`repositories`, `worktrees`, and `repository_id` and `worktree_id` on projects and sessions), but Git stays the source of truth: every list is compared with `git worktree list --porcelain`, and a tracked working tree Git no longer lists, or whose folder is gone, is shown as such instead of being repaired.
 
-Creating, removing and switching are **operations** recorded in `git_operations` before they start, run under a repository lock and a working tree lock, and announced on the event stream; an operation interrupted by a crash is examined again at the next start. Reads (status, diffs, history, branches, commits, comparisons) run Git with optional locks off and limits on time and output. Every Git process runs at a lower priority than the daemon (below normal on Windows, niceness 10 or more elsewhere), so terminals keep the processor when Git and output compete for it. Reads go through **shared reads** (`repos/reads.rs`): requests for the same status, diff, history page or references share one Git process while it runs, and reuse its result for a second (thirty seconds for a history page); `?refresh=true` asks for a result read after the request arrived. A change seen by the repository monitor makes earlier results stale at once. At most 256 results (32 MiB) are kept, and none unused for five minutes. Git processes are admitted by class: at most 8 at a time, of which at most 6 reads and at most 3 background reads (the panel's periodic refresh and supervision), so background work never takes the places of a read you asked for or of an operation. `GET /api/v1/git/activity` returns the counters of both: Git processes running and, for each class, how many started, how many were refused, and the total and longest wait; and reads requested, computed, shared with a read already running, served from the cache, failed and evicted, with the number and size of the results kept. S-11 of the runtime qualification reads it.
+Creating, removing and switching are **operations** recorded in `git_operations` before they start, run under a repository lock and a working tree lock, and announced on the event stream; an operation interrupted by a crash is examined again at the next start. Reads (status, diffs, history, branches, commits, comparisons) run Git with optional locks off and limits on time and output. Every Git process runs at a lower priority than the daemon (below normal on Windows, niceness 10 or more elsewhere), so terminals keep the processor when Git and output compete for it. Reads go through **shared reads** (`repos/reads.rs`): requests for the same status, diff, history page or references share one Git process while it runs, and reuse its result for a second (thirty seconds for a history page); `?refresh=true` asks for a result read after the request arrived. A change seen by the repository monitor makes earlier results stale at once. At most 256 results (32 MiB) are kept, and none unused for five minutes. Git processes are admitted by class: at most 8 at a time, of which at most 6 reads and at most 3 background reads (the panel's periodic refresh and supervision), so background work never takes the places of a read you asked for or of an operation. `GET /api/v1/git/activity` returns the counters of both: Git processes running and, for each class, how many started, how many were refused, and the total and longest wait; and reads requested, computed, shared with a read already running, served from the cache, failed and evicted, with the number and size of the results kept.
 
 The **repository monitor** checks, every two seconds, small fingerprints of the Git metadata of the working trees someone looked at during the last minute or that have a running session: `HEAD`, the index, references, `packed-refs`, `FETCH_HEAD`, the working tree list and the files that mark a merge or rebase in progress. It also watches the output of sessions running in a working tree: when one has printed and then stayed quiet for a second, or every ten seconds while it keeps printing, the working tree's status is read again. It does not watch every file of a working tree; a change made by a program outside Agent Bridge, with no session printing, is picked up by the periodic refresh of the web interface (every 30 seconds while the page is visible, backing off up to five minutes while reads fail), when the window comes back to the foreground, or on demand.
 
-See [git-integration.md](git-integration.md), [worktrees.md](worktrees.md), [git-operations.md](git-operations.md), and [security.md](security.md#git) for how Git is invoked.
+See [Git operations](git-operations.md) for the changes, locks and routes, and [security](security.md#git) for how Git is invoked.
 
 ## Web interface
 

@@ -1,6 +1,6 @@
 # Git operations
 
-How Agent Bridge changes repositories, keeps two changes from colliding, recovers after a crash, and the API it offers. For what the interface does, see [Git integration](git-integration.md) and [Working trees](worktrees.md).
+How Agent Bridge changes repositories, keeps two changes from colliding, recovers after a crash, and the API it offers. This page is for developers; for what the interface does, see [Git integration and worktrees](git-integration.md).
 
 ## What Agent Bridge changes
 
@@ -12,9 +12,29 @@ Only these commands change anything, each started by an explicit action:
 | Remove a managed working tree | `git worktree remove <folder>` (never `--force`) |
 | Switch a working tree's branch | `git checkout --no-overwrite-ignore <branch> --` |
 | Create a branch | `git branch <name> <commit>` |
-| Clone a repository (since v0.2.0) | `git clone` |
+| Clone a repository | `git clone` |
 
 Everything else reads: `status`, `diff`, `log`, `show`, `for-each-ref`, `rev-parse`, `rev-list`, `merge-base`, `worktree list`. Reads run with `--no-optional-locks`, so they do not rewrite the index of a repository an agent is using. Agent Bridge never commits, merges, rebases, resets, cleans, stashes, fetches, pulls, pushes, prunes, repairs or deletes branches.
+
+## How Git is run
+
+Agent Bridge runs the `git` found on `PATH`. Every command runs:
+
+- with an argument list, never through a shell, with standard input closed and no console window on Windows;
+- with `GIT_TERMINAL_PROMPT=0`, so Git never asks for credentials, `GIT_PAGER=cat` and `LC_ALL=C`;
+- without the variables that would point Git at another repository, index, object store or configuration (`GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE`, `GIT_CONFIG*`, `GIT_EXTERNAL_DIFF`, `GIT_TRACE*` and similar), even if the daemon was started with them;
+- with `-c core.fsmonitor=false`, `-c protocol.ext.allow=never`, `-c protocol.fd.allow=never` and `--literal-pathspecs`;
+- for reads, with `GIT_NO_LAZY_FETCH=1`, so that a partial clone never fetches; for diffs, with `--no-ext-diff --no-textconv`;
+- with a limit on its output and on its time: 15 to 60 seconds for reads, 30 seconds to create a branch, 10 minutes to create, switch or remove a working tree, 30 minutes for a clone.
+
+At most eight Git processes run at once, at a lower priority than terminals.
+
+What a client sends is checked first:
+
+- **Files.** Working trees are named by id, never by path. A file path must be relative and stay inside the working tree. An untracked file is read only if it is a regular file; a link is shown, not followed.
+- **Folders.** The folder of a new working tree must be an absolute path without `.` or `..`, and be missing or empty. It cannot be inside a `.git` folder, another working tree of the repository, Agent Bridge's own folders or a system folder.
+- **Names.** A branch or revision that starts with `-` or holds control characters is refused. New branch names go through `git check-ref-format`, and revisions through `rev-parse --verify`.
+- **Clone addresses** must use `https`, `http`, `ssh`, `git` or `file`, or the `user@host:path` form.
 
 ## Operations
 
@@ -79,6 +99,23 @@ All routes are under `/api/v1` and need the same authentication as the rest of t
 | `POST /worktrees/{id}/forget` | Stops tracking it; the folder is left alone. |
 | `POST /worktrees/{id}/switch-branch` | `{ operation_id?, branch }` → operation. |
 | `POST /worktrees/{id}/relocate` | `{ path }` → points a missing working tree to its new folder. |
+
+#### Why a removal is refused
+
+`GET /worktrees/{id}/removal` returns every blocker with one of these codes:
+
+| Blocker | Why |
+| --- | --- |
+| `not_managed` | Agent Bridge did not create it. It can only be forgotten. |
+| `main_worktree`, `project_folder` | It is the repository's main working tree or the project's own folder. |
+| `active_sessions` | A session runs in it. |
+| `staged_changes`, `unstaged_changes`, `untracked_files`, `ignored_files`, `conflicts` | It has files that would be lost, ignored ones such as `.env` included. |
+| `unreachable_commits` | Its `HEAD` has commits that no branch or tag contains. |
+| `submodules` | It declares or holds submodules. |
+| `operation_in_progress` | A merge, rebase, cherry-pick, revert or bisect is in progress. |
+| `missing`, `unlisted`, `status_unavailable`, `locked` | Its state cannot be checked, or Git has it locked. |
+
+The request to remove carries the `path` and `HEAD` that were checked. The daemon checks everything again under the repository lock right before it runs Git, and answers `operation_conflict` if either changed.
 
 ### Reading Git
 

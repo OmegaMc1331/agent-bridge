@@ -6,7 +6,7 @@ between runs.
 
 It talks only to Agent Bridge on the same computer, over the loopback
 interface, with an integration token created in Agent Bridge (Settings →
-API Tokens, or `agent-bridge token create`). Adapters use the credential
+API tokens, or `agent-bridge token create`). Adapters use the credential
 Agent Bridge gives the run instead. Web pages cannot use the API: Agent
 Bridge refuses requests that browsers send.
 
@@ -17,7 +17,7 @@ package as `agent-bridge-sdk-<version>.tgz`, listed in the release's
 the file:
 
 ```sh
-npm install ./agent-bridge-sdk-0.5.1.tgz
+npm install ./agent-bridge-sdk-1.0.1.tgz
 ```
 
 or build it from the repository (`npm ci && npm run build` in

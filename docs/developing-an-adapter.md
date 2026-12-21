@@ -2,7 +2,7 @@
 
 An adapter lets an agent tell Agent Bridge what it is doing: a turn started, it waits for input, it asks for an approval, the turn ended. You can write one for any agent without changing Agent Bridge: an adapter is a manifest that describes it and a few lines of code, inside the agent or in a hook the agent runs, that send events over HTTP.
 
-[`examples/custom-adapter`](../examples/custom-adapter) is a complete adapter for a synthetic agent. CI runs it against a real Agent Bridge on every change (EXT-28). This guide follows it.
+[`examples/custom-adapter`](../examples/custom-adapter) is a complete adapter for a synthetic agent. This guide follows it.
 
 ## 1. Describe the adapter
 
@@ -37,7 +37,7 @@ An adapter lets an agent tell Agent Bridge what it is doing: a turn started, it 
 | `permissions` | Exactly `["agent-events:write"]` for an adapter; one or more read scopes for an integration. |
 | `capabilities` | The [event types](adapter-protocol.md#event-types) the adapter sends, each once. Integrations list none. |
 
-Any other field is refused, and the command line and the interface refuse a file over 64 KiB. A manifest is a description, not a program: it cannot name anything to run, install, download or change, and registering it grants nothing (EXT-29). Agent Bridge never runs code from a manifest.
+Any other field is refused, and the command line and the interface refuse a file over 64 KiB. A manifest is a description, not a program: it cannot name anything to run, install, download or change, and registering it grants nothing. Agent Bridge never runs code from a manifest.
 
 ## 2. Register it and turn it on
 
@@ -124,7 +124,7 @@ const adapter = AdapterClient.fromEnvironment();
 await adapter.send({ eventType: "approval_requested", detail: "command" }).catch(() => undefined);
 ```
 
-Both read the five variables, time out after 2 seconds, number events and make their ids. See [sdk-rust.md](sdk-rust.md) and [sdk-typescript.md](sdk-typescript.md).
+Both read the five variables, time out after 2 seconds, number events and make their ids. See the [Rust SDK](sdk-rust.md) and the [TypeScript SDK](sdk-typescript.md).
 
 ## 5. Handle errors by ignoring them
 
@@ -152,6 +152,4 @@ An adapter usually receives far more than it should pass on. A hook gets the pro
 
 ## Check it
 
-`node examples/custom-adapter/check.mjs path/to/agent-bridge` starts Agent Bridge in a temporary folder, registers and turns on the example, starts the synthetic agent in a session, checks the events and the state it reported, turns the adapter off and checks the state returns to unknown. Copy it for your own adapter.
-
-The CI of Agent Bridge runs it on Linux, Windows and macOS. Nothing in the daemon knows about the example: it uses only the manifest, the API and the environment described here.
+`node examples/custom-adapter/check.mjs path/to/agent-bridge` starts Agent Bridge in a temporary folder, registers and turns on the example, starts the synthetic agent in a session, checks the events and the state it reported, turns the adapter off and checks the state returns to unknown. Copy it for your own adapter. Nothing in the daemon knows about the example: it uses only the manifest, the API and the environment described here.

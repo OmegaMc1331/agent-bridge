@@ -1,6 +1,8 @@
-# Supervision events
+# Supervision events and API
 
-Agent Bridge records what it observes about sessions, working trees and itself as **events**. Events are facts the daemon saw (a process started, a terminal printed nothing for five minutes, a working tree changed), never guesses about what an agent is doing. They are kept in the database, listed in the **Activity** view, sent live to every open window, and are the only input of [notification rules](notifications.md).
+Agent Bridge records what it observes as **events**: a process started, a terminal printed nothing for five minutes, a working tree changed. Events are facts the daemon saw or an adapter reported, never guesses. They feed the **Activity** view and the [notification rules](supervision.md#rules).
+
+This page is the reference for the event catalog, its guarantees, and the interface's own API. A program of yours reads events through the [integration API](integration-api.md) instead. The [user guide](supervision.md) describes the views.
 
 ## What an event holds
 
@@ -41,11 +43,17 @@ The summary is written by the daemon from allowed metadata only (names, numbers,
 | `worktree_removed` | git | Git monitor | info | none | Working tree removed |
 | `worktree_missing` | git | Git monitor | warning | none | The working tree folder is missing |
 | `git_operation_failed` | git | Git operation | warning | `git_operation`: operation id, operation, error code | Git operation create worktree failed (branch exists) |
+| `agent_connected`, `agent_disconnected` | agent | adapter | info | `agent`: adapter, event, state, detail from a closed list, time given by the adapter | Agent connected (startup), reported by the claude-code adapter |
+| `agent_turn_started`, `agent_turn_completed`, `agent_turn_interrupted` | agent | adapter | info | `agent` | Turn started, reported by the claude-code adapter |
+| `agent_turn_failed` | agent | adapter | warning | `agent` | Turn failed, reported by the claude-code adapter |
+| `agent_input_requested`, `agent_input_received` | agent | adapter | info | `agent` | Waiting for input (prompt), reported by the codex adapter |
+| `agent_approval_requested`, `agent_approval_resolved` | agent | adapter | info | `agent` | Waiting for approval (tool permission), reported by the claude-code adapter |
+| `agent_state_changed` | agent | adapter | info | `agent` | State: unknown, reported by the opencode adapter |
 | `events_dropped` | supervision | daemon | warning | `dropped`: count | 12 supervision events were dropped while the journal was full |
 
 A non-zero exit code is a **warning**, not an error: it says how the process ended, not whether the agent's work failed. A stop the user asked for is never reported as a crash, whatever code the process returns. A run Agent Bridge could not watch to its end (the daemon was killed or the computer restarted) is `session_interrupted` and has no exit code; none is invented.
 
-Git events name the **working tree**, never a session: several programs can write to one working tree, and Agent Bridge cannot tell which one made a change. See [Git attribution](supervision.md#git).
+Git events name the **working tree**, never a session: several programs can write to one working tree, and Agent Bridge cannot tell which one made a change. Agent events say what the agent reported through its [adapter](agent-integrations.md); Agent Bridge does not check them.
 
 `terminal_idle` is recorded once per silence, when a running session has printed nothing for the silence threshold (30 seconds to 30 minutes, five minutes by default). It is measured on the monotonic clock, so changing the computer's clock neither creates nor hides one. The silence it reports is the threshold when it was noticed on the next check (every two seconds), and the measured silence when the threshold was lowered during a longer silence. `terminal_resumed` follows when output comes back, with the length of the silence.
 
@@ -94,8 +102,54 @@ All endpoints need a signed-in browser or the CLI token, like the rest of the AP
 
 On the event stream, new events arrive as `{ "type": "supervision_event", "event": { ... } }`.
 
+### Sessions and runs
+
+| Method and path | Purpose |
+|---|---|
+| `GET /api/v1/supervision` | Every session with its process state, terminal activity, resources, latest run and agent state; counts, journal counters and the sampling method. |
+| `GET /api/v1/supervision/sessions/{id}/metrics?range=5m\|1h` | The latest sample and the history. |
+| `GET /api/v1/supervision/sessions/{id}/executions?limit=` | Runs, newest first, at most 200, also for a deleted session. |
+
+The settings are part of `GET` and `PATCH /api/v1/preferences`: `supervision.silence_seconds`, `resource_sampling`, `desktop_notifications` and `retention_days`.
+
+### Notifications
+
+The daemon creates notifications, after the event is written. One event gives at most one notification, from the first rule that matches, however many windows are open, and an event replayed after a restart never notifies twice.
+
+| Method and path | Purpose |
+|---|---|
+| `GET /api/v1/notifications?before=&limit=` | A page, newest first, with `unread` and `more`. `limit` up to 200. |
+| `POST /api/v1/notifications/{id}/read?read=true\|false` | Mark one read or unread. |
+| `POST /api/v1/notifications/read` | Mark all read. |
+| `DELETE /api/v1/notifications/{id}` | Delete one. Its event is kept. |
+| `GET`, `POST /api/v1/notification-rules` | List the rules, or add one. At most 64 exist. |
+| `PUT`, `DELETE /api/v1/notification-rules/{id}` | Change a rule, or delete one you added; a built-in rule answers `409`. |
+| `POST /api/v1/notification-rules/reset` | Restore the defaults. |
+
+The event stream announces `notification_created`, `notifications_changed` (with the unread count) and `notification_rules_changed`.
+
+## Resource figures
+
+A session's processes are found by `sampling.method`:
+
+| System | Method | Processes counted |
+|---|---|---|
+| Windows | `job_object` | Every process in the session's job object. Time used by processes that ended between two samples is counted. |
+| Linux | `proc_session` | Every process in the session of the first process, or descended from it. |
+| macOS | `libproc_descendants` | Every process in the process group of the first process, or descended from it. |
+
+A process that leaves the job, session or process group is not counted. Processes are identified by their id and start time, so a reused id never adds the time of another process.
+
+| Reading | Meaning |
+|---|---|
+| `measured` | Every process was read. |
+| `warming` | One sample so far; CPU needs two. |
+| `partial` | Some processes could not be read; the figures cover the others. |
+| `unavailable` | The processes cannot be read, with the reason. |
+| `disabled` | Measurement is off, or the session is not running. |
+
+Samples are taken every 2 seconds while someone looks at the figures, and every 10 seconds otherwise. A run keeps five minutes at the fast rate and one hour at one point per 10 seconds, in memory only. A CPU or memory threshold is crossed when every sample over its duration is above it, and recovers below 90% of it.
+
 ## Privacy
 
 Events and exports are built from a fixed list of fields. The daemon never reads terminal output for meaning, and nothing an agent prints can reach an event: `terminal_unread` and `terminal_idle` record that output happened and when, not what it was. Program names are file names (`codex`, `node`), never the arguments. A launch failure records the error the operating system returned, cut to 300 characters.
-
-`crates/bridge-daemon/tests/daemon/supervision.rs` (SUP-25) starts a session whose environment holds a synthetic secret, named on its command line, and that prints it; then a session that exits with an error. It checks that neither the secret nor the variable name appears in events, notifications, the overview, the runs, either export or the daemon's logs. The end-to-end scenario does the same with a secret typed into a shell and printed by it.

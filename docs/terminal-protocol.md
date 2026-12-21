@@ -1,6 +1,8 @@
 # Terminal protocol
 
-The browser talks to the daemon over two WebSocket endpoints. Both use the subprotocol `agent-bridge.v1` and are subject to the same Host, Origin and token checks as the REST API (see [security.md](security.md)).
+This is the internal protocol between the web interface and the daemon. It is documented for people who work on Agent Bridge, and **may change in any version**: programs should use the [integration API](integration-api.md) instead.
+
+The browser talks to the daemon over two WebSocket endpoints. Both use the subprotocol `agent-bridge.v1` and are subject to the same Host, Origin and token checks as the REST API ([security](security.md)).
 
 ## Authentication
 
@@ -100,6 +102,16 @@ The counts of unresponsive clients and of disconnected ones are in the session's
 
 A dropped socket is reopened with exponential backoff (250 ms, doubling, at most 5 s). The new attachment starts with a snapshot, so the screen is restored exactly, including any output produced while the tab was disconnected. Reloading the page works the same way.
 
+Each step of an attempt has a deadline, so a view never waits on a socket that opened but does not answer:
+
+| Step | Ends with | Deadline |
+|---|---|---|
+| Opening | The socket opens | 5 seconds |
+| Attaching | `attached` | 5 seconds |
+| Synchronizing | The first snapshot | 10 seconds |
+
+An attempt that misses its deadline is closed and the next one is scheduled. Whatever a replaced attempt still sends is ignored. Input typed while the view is not live is not sent, and never queued for later.
+
 ## `/ws/v1/events`: application events
 
 The server sends JSON messages:
@@ -156,6 +168,8 @@ All endpoints are under `/api/v1`, take and return JSON, and require a token exc
 | `GET, PATCH, DELETE /layouts/{id}` | Read; rename or replace (`{"name"?, "layout"?}`); delete. |
 | `GET /fs/directories?path=` | List subdirectories for the folder picker (no file contents). |
 
+Routes for Git are in [Git operations](git-operations.md#api), and those for events, notifications and rules in [supervision events](supervision-events.md). The routes that manage tokens, integrations and portable profiles (`/integration-tokens`, `/integrations`, `/agents/import`, `/agents/{id}/export`) serve the settings and the command line.
+
 Errors are `{"error": {"code", "message"}}` with an appropriate HTTP status. API responses are sent with `Cache-Control: no-store`.
 
 ### Sessions
@@ -164,7 +178,7 @@ A session object has the stored session (`id`, `project_id`, `agent_profile_id`,
 
 ### Environment variables
 
-Profile and session responses list environment variable **names** only: `env` maps each name to `null`. The values are returned by `GET /agents/{id}/environment` alone. When a profile is created or replaced, each variable is either a string (the new value) or `null` (keep the stored value; refused with `422` if the variable has no stored value). A variable left out of the request is removed. The values are stored in the database in plain text, as in v0.1.0; see [security.md](security.md).
+Profile and session responses list environment variable **names** only: `env` maps each name to `null`. The values are returned by `GET /agents/{id}/environment` alone. When a profile is created or replaced, each variable is either a string (the new value) or `null` (keep the stored value; refused with `422` if the variable has no stored value). A variable left out of the request is removed. The values are stored in the database in plain text ([security](security.md#agents)).
 
 ### Workspace revisions
 

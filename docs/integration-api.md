@@ -6,12 +6,12 @@ It is read-only apart from that report. It cannot start or stop a session, type 
 
 - Base URL: `http://127.0.0.1:<port>/api/integrations/v1` (default port 7432). Agent Bridge listens on the loopback interface only.
 - Authentication: `Authorization: Bearer <token>` with an [integration token](api-authentication.md). Never in the URL.
-- Permissions: each route needs one [scope](api-permissions.md), and a token sees only the [resources](api-permissions.md#resources) it was given.
+- Permissions: each route needs one [scope](api-authentication.md#scopes), and a token sees only the [resources](api-authentication.md#resources) it was given.
 - Format: JSON, UTF-8. Times are milliseconds since 1970 (UTC). Identifiers are UUIDs.
 - Contract: [`api/openapi.yaml`](../api/openapi.yaml) (OpenAPI 3.1). CI checks that it lists exactly the routes the daemon answers and that real responses match its schemas.
 - Clients: the [Rust SDK](sdk-rust.md), the [TypeScript SDK](sdk-typescript.md) and the [command line](#command-line). Any HTTP client works.
 
-Browsers are refused: a request with an `Origin` header or any `Sec-Fetch-*` header gets `403 browser_requests_refused`, so a web page you visit cannot use a token even if it learns one. See [integration-security.md](integration-security.md).
+Browsers are refused: a request with an `Origin` header or any `Sec-Fetch-*` header gets `403 browser_requests_refused`, so a web page you visit cannot use a token even if it learns one. See [security of integrations](integration-security.md).
 
 ## Versions
 
@@ -20,7 +20,7 @@ Browsers are refused: a request with an `Origin` header or any `Sec-Fetch-*` hea
 ```json
 {
   "product": "Agent Bridge",
-  "product_version": "1.0.0-rc.1",
+  "product_version": "1.0.1",
   "api_version": "1.1",
   "api_versions": ["1.0", "1.1"],
   "adapter_protocol_version": "1.0",
@@ -57,9 +57,9 @@ Version 1.1 (v0.5.1) changes what `/events`, `/events/stream` and `/notification
 - A token that reaches every resource may keep speaking 1.0; nothing changes for it.
 - A token limited to some resources must send `Agent-Bridge-API-Version: 1.1` on these three routes; otherwise it gets `400 api_version_required`. It cannot page with a sequence (`400 invalid_cursor`).
 - An id given as a cursor that is no longer kept, or that the token does not reach, gets `410 cursor_unknown`; read the newest page and go on from there.
-- The SDKs of v0.5.1 and the command line speak 1.1. The SDKs of v0.5.0 speak 1.0: with a token that reaches every resource they keep working against v0.5.1; with a limited token, their event and notification calls get `api_version_required` (checked with the published v0.5.0 packages, HARD-31).
+- The SDKs of v0.5.1 and the command line speak 1.1. The SDKs of v0.5.0 speak 1.0: with a token that reaches every resource they keep working against v0.5.1; with a limited token, their event and notification calls get `api_version_required`.
 
-This is a contract for 1.x of the API, not a promise that Agent Bridge itself is stable: the product is still before 1.0, and a later 0.x release may start API 2.0 if it has to, with 1.0 kept beside it.
+How long a version is kept is in the [compatibility policy](compatibility-policy.md).
 
 `GET /capabilities` lists every route with the scope it needs and whether the caller may use it, and every scope with whether the caller has it, so a program can see what it can do without trying.
 
@@ -87,7 +87,7 @@ This is a contract for 1.x of the API, not a promise that Agent Bridge itself is
 
 What the responses hold is limited on purpose:
 
-- a session has its name, project, working tree, profile name, program name (without its folder), process state, terminal activity, current run, exit code, and the [state its agent reported](adapter-protocol.md#agent-state) with where it came from; never its arguments, environment, terminal contents or saved screen. A token limited to one run sees the session only while that run is its latest: once the session starts another run, the session, its metrics and the later runs answer `404` to it ([permissions](api-permissions.md#resources));
+- a session has its name, project, working tree, profile name, program name (without its folder), process state, terminal activity, current run, exit code, and the [state its agent reported](adapter-protocol.md#agent-state) with where it came from; never its arguments, environment, terminal contents or saved screen. A token limited to one run sees the session only while that run is its latest: once the session starts another run, the session, its metrics and the later runs answer `404` to it ([permissions](api-authentication.md#resources));
 - a working tree status has counts (staged, unstaged, untracked, conflicted), never file names or diffs;
 - an event has its kind, category, severity, time, the session, run, project and working tree it concerns, a short summary and the fields its kind defines; never terminal output or anything an agent was asked.
 
@@ -108,7 +108,7 @@ Git status is read through the same shared, limited Git reads the interface uses
 | `since`, `until` | Times in milliseconds. |
 | `q` | Text in the summary. |
 
-Give one cursor at most. In 1.1 the answer is `{ "events": [...], "before_id": id, "after_id": id, "more": bool }`; read on with `after_id=<after_id>` (or `before_id=<before_id>`) while `more` is true. In 1.0 it is `{ "events": [...], "before": n, "after": n, "more": bool, "latest": n }`, read on with `after` or `before`; `latest` is the newest sequence in the journal. `more` is true when another page follows in the same direction, including after a page of the largest size (before v0.5.1, a page of 500 events always said `false`).
+Give one cursor at most. In 1.1 the answer is `{ "events": [...], "before_id": id, "after_id": id, "more": bool }`; read on with `after_id=<after_id>` (or `before_id=<before_id>`) while `more` is true. In 1.0 it is `{ "events": [...], "before": n, "after": n, "more": bool, "latest": n }`, read on with `after` or `before`; `latest` is the newest sequence in the journal. `more` is true when another page follows in the same direction, including after a page of the largest size.
 
 Sequences only increase, across the whole journal; they are given only to tokens that reach every resource. Events older than the retention period (Settings → Supervision, 30 days by default) are deleted.
 
@@ -136,7 +136,7 @@ In 1.0, `ready` is `{"after": n}` and each event's `id` is its sequence.
 
 Delivery is at least once in order, not exactly once: after a reconnection you can receive an event you already had. Keep the ids (or, with 1.0, the highest `sequence`) you processed and skip what you already had. Events are never sent out of order within a stream.
 
-A client that stops reading is not waited for. Each subscription has a buffer of 64 events; when it is full Agent Bridge waits for room until the token is revoked or expires, Agent Bridge stops, or 60 seconds pass without progress, and then ends the subscription. If a client falls behind the live events, Agent Bridge reads what it missed from the database instead of keeping it in memory. Neither the journal, the terminals nor other clients wait for it (EXT-10, S-13, S-14).
+A client that stops reading is not waited for. Each subscription has a buffer of 64 events; when it is full Agent Bridge waits for room until the token is revoked or expires, Agent Bridge stops, or 60 seconds pass without progress, and then ends the subscription. If a client falls behind the live events, Agent Bridge reads what it missed from the database instead of keeping it in memory. Neither the journal, the terminals nor other clients wait for it.
 
 At most 10 subscriptions are open per token and 100 in all.
 
@@ -177,9 +177,7 @@ Limits protect the terminals and the interface from a busy or broken integration
 | Time per request | 30 seconds |
 | Tokens | 200; registered integrations: 50 |
 
-The rate of each caller is counted in a bucket that is forgotten once it is full again (at most a second after the caller's last request, swept at most once a second), so the number of buckets follows the callers active in the last second, not every token or run ever seen. `GET /api/v1/status` (internal API) reports, under `integrations`, the open subscriptions and `limits.requests_running` and `limits.rate_buckets`; S-14 checks that they return to zero once the load stops.
-
-S-13 in the [runtime qualification](runtime-qualification.md) prints 100,000 lines in a terminal while three clients read through a token as fast as they are allowed, three subscriptions follow the journal, a fourth stops reading and an adapter reports 15 events a second: the output arrives complete, in order and as fast as without them, and typed input reaches the agent once each, in order.
+The rate of each caller is counted in a bucket that is forgotten once it is full again (at most a second after the caller's last request, swept at most once a second), so the number of buckets follows the callers active in the last second, not every token or run ever seen. `GET /api/v1/status` (internal API) reports, under `integrations`, the open subscriptions and `limits.requests_running` and `limits.rate_buckets`.
 
 ## Command line
 
@@ -187,6 +185,7 @@ The `agent-bridge` command reads through this API with the token in the daemon's
 
 | Command | What it does |
 |---|---|
+| `data info`, `data compact`, `data remove-backup NAME` | [Data management](data-management.md); these work on the data folder, not through the API |
 | `projects list` | Projects |
 | `sessions list [--project ID] [--worktree ID] [--status S]` | Sessions with process, terminal and reported agent state |
 | `sessions show ID` | One session |
@@ -195,7 +194,7 @@ The `agent-bridge` command reads through this API with the token in the daemon's
 | `events watch [filters] [--after EVENT_ID]` | Follows events until Ctrl+C |
 | `notifications list [--unread] [--limit N]` | Notifications |
 | `token create --name N --scope S[,S] [--project ID]... [--expires-in-days D\|--no-expiry]` | Creates a token and prints its secret once |
-| `token list`, `token revoke ID` | Tokens |
+| `token list`, `token revoke ID [--yes]` | Tokens. Outside a terminal, revoking needs `--yes` |
 | `token scopes` | The scopes a token can be given, and what each allows |
 | `integrations list`, `integrations inspect ID` | Adapters and registered integrations |
 | `integrations enable ID [--yes]`, `integrations disable ID` | Turns one on (after showing what changes) or off |

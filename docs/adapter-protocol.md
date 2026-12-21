@@ -2,7 +2,7 @@
 
 An adapter tells Agent Bridge what an agent is doing: that a turn started or ended, that the agent waits for input or for an approval. Agent Bridge shows it beside what it observes itself (the process, the terminal, Git), marked as reported by the adapter. It never works an agent's state out from what a terminal prints, and it never acts on what an adapter reports: no answer, no approval, no keystroke.
 
-An adapter can be built into Agent Bridge ([agent-integrations.md](agent-integrations.md)) or written by anyone ([developing-an-adapter.md](developing-an-adapter.md)). Both use this protocol.
+[Built-in adapters](agent-integrations.md) and [those you write](developing-an-adapter.md) use the same protocol.
 
 ## How an adapter gets its credential
 
@@ -18,7 +18,7 @@ An adapter can be built into Agent Bridge ([agent-integrations.md](agent-integra
 | `AGENT_BRIDGE_SESSION_ID` | The session |
 | `AGENT_BRIDGE_EXECUTION_ID` | The run |
 
-The credential is valid for that adapter, session and run only, until the run ends, the adapter is turned off, Agent Bridge stops, or seven days pass. See [api-authentication.md](api-authentication.md#adapter-credentials).
+The credential is valid for that adapter, session and run only, until the run ends, the adapter is turned off, Agent Bridge stops, or seven days pass. See [API tokens and permissions](api-authentication.md#adapter-credentials).
 
 A program that does not find these variables was not started by Agent Bridge with an adapter turned on, and should do nothing.
 
@@ -139,7 +139,7 @@ An adapter must never slow its agent down or make it fail because Agent Bridge i
 - do not retry in a loop and do not keep a queue on disk: an event that could not be sent is lost, and the state shown in Agent Bridge returns to unknown or becomes stale;
 - never write to the agent's output.
 
-`agent-bridge adapter hook` and `adapter notify`, which the built-in adapters use, exit with code 0 and print nothing whatever happens. They give up on Agent Bridge after about two seconds: Agent Bridge stopped, a closed port, a server that never answers, malformed answers, `401`, `429` or another protocol version (EXT-25). Since v1.0.0-rc.3 they read the one JSON value they are given without waiting for the end of their input, and end at most four seconds after they start, even when the agent keeps their input open or the system holds them up (RC3-14).
+`agent-bridge adapter hook` and `adapter notify`, which the built-in adapters use, exit with code 0 and print nothing whatever happens. They give up on Agent Bridge after about two seconds: Agent Bridge stopped, a closed port, a server that never answers, malformed answers, `401`, `429` or another protocol version. They read the one JSON value they are given without waiting for the end of their input, and end at most four seconds after they start, even when the agent keeps their input open.
 
 ## Versions
 
