@@ -1,17 +1,13 @@
 # Getting started
 
-From nothing to two agents working side by side, each in its own working tree. Allow ten minutes.
+This guide takes you from nothing to two agents working side by side, each on its own branch. Allow ten minutes.
 
-## What you need
+You need a [supported system](installation.md#supported-systems), [Git](https://git-scm.com/) 2.36 or later, a recent Chromium-based browser, Firefox or Safari, and at least one agent. Install each agent with its own installer and sign in to it once in a regular terminal. Agent Bridge does not install agents or sign in for you.
 
-- Windows 10 1809 or later, Windows 11, Linux (x64 or ARM64, glibc 2.35 or later) or macOS 11 or later ([platform support](platform-support.md)).
-- [Git](https://git-scm.com/) 2.36 or later for working trees. Without Git, sessions work but projects cannot be imported ([Git integration](git-integration.md#requirements)).
-- A recent Chromium-based browser, Firefox or Safari.
-- The agents you want to use, each installed with its own installer, and signed in once in a regular terminal if it asks. Agent Bridge does not install, update or sign in to any agent.
-
+<a id="what-you-need"></a>
 ## 1. Install
 
-**Windows** (PowerShell):
+**Windows**, in PowerShell:
 
 ```powershell
 irm https://raw.githubusercontent.com/OmegaMc1331/agent-bridge/main/install.ps1 | iex
@@ -23,11 +19,7 @@ irm https://raw.githubusercontent.com/OmegaMc1331/agent-bridge/main/install.ps1 
 curl -fsSL https://raw.githubusercontent.com/OmegaMc1331/agent-bridge/main/install.sh | sh
 ```
 
-This installs the latest stable release. To install another version, see [going back to an earlier version](installation.md#going-back-to-an-earlier-version) and [pre-releases](installation.md#pre-releases). Open a new terminal afterwards so that `agent-bridge` is on your `PATH`, and check:
-
-```sh
-agent-bridge --version
-```
+Open a new terminal so that `agent-bridge` is on your `PATH`. Other ways to install are in [installation](installation.md).
 
 ## 2. Start
 
@@ -35,40 +27,41 @@ agent-bridge --version
 agent-bridge
 ```
 
-Agent Bridge starts in the background, waits until it is ready, opens the workspace in your browser and gives your terminal back. Closing the terminal or the browser does not stop it, nor the agents it runs.
+Agent Bridge starts in the background and opens the workspace in your browser. It keeps running when you close the terminal or the browser, and so do your agents.
 
-The page opens with a single-use sign-in link. If a page later says you are not signed in, run `agent-bridge open`. On a machine without a desktop browser, `agent-bridge --no-browser` prints the link instead.
+The page opens with a single-use sign-in link. If a page says you are not signed in, run `agent-bridge open`. On a machine without a browser, `agent-bridge --no-browser` prints the link.
 
-Agent Bridge listens on `http://localhost:7432` only, and nothing in it talks to the internet. `--port <PORT>` or `AGENT_BRIDGE_PORT` picks another port.
+Agent Bridge listens on `http://localhost:7432` only. `--port <PORT>` or `AGENT_BRIDGE_PORT` picks another port.
 
 ## 3. Add a project
 
-A project is a Git repository on your disk. At the top of the sidebar, **Import a local repository** picks a folder, and **Clone a repository** clones one into a folder you choose. The project appears with its main working tree.
+A project is a Git repository on your disk. At the top of the sidebar, choose **Import a local repository**, or **Clone a repository**.
 
 ## 4. Start a session
 
-**New session** (`Ctrl+Alt+N`): pick the project, the working tree and an agent profile. Agent Bridge has profiles for Codex, Claude Code, OpenCode, Gemini CLI and Antigravity (Google's Antigravity CLI, `agy`); each starts the agent exactly as if you had typed its name in the project folder, with its own login and permission prompts. Settings marks a profile whose command cannot be found, and New session links to the installation page of a built-in agent that is not installed. You can also make your own profiles, for a shell or any other program ([agent profiles](agent-profiles.md)).
+1. Choose **New session** (`Ctrl+Alt+N`).
+2. Pick the project and an [agent profile](agent-profiles.md): Codex, Claude Code, OpenCode, Gemini CLI, Antigravity, or one of your own.
+3. Start it. The session opens as a tab, in a real terminal.
 
-The session opens as a tab, in a real terminal. Type into it as you would anywhere else; `Ctrl+C` and the other terminal keys reach the agent.
+The agent starts as if you had typed its name in the project folder, with its own login and permission prompts. `Ctrl+C` and the other terminal keys reach it. `Ctrl+V` pastes ([copy and paste](keyboard-shortcuts.md#copy-and-paste)).
 
 ## 5. Give a second agent its own branch
 
-To let two agents work at once without editing the same files:
+Two agents in the same folder edit the same files. A Git *working tree* gives each its own folder and branch:
 
-1. In **New session**, choose **Create a new worktree…**. Give a branch name; Agent Bridge creates the branch and a working tree for it next to the repository ([working trees](worktrees.md)).
+1. In **New session**, choose **Create a new worktree…** and name a branch. Agent Bridge creates both.
 2. Pick an agent and start the session. It runs in the new working tree.
-3. Drag its tab near the right edge of the first terminal (`Ctrl+Alt+S` splits too) to see both terminals side by side.
+3. Drag its tab to the right edge of the first terminal to see both side by side.
 
-The Git panel (`Ctrl+Alt+G`) shows what each agent changed in its working tree. Agent Bridge never commits, merges, pushes, resets or deletes your work: you review and integrate the branches yourself.
+The Git panel (`Ctrl+Alt+G`) shows what each agent changed. Agent Bridge never commits, merges or pushes: you review and integrate the branches yourself ([Git integration](git-integration.md)).
 
 ## 6. Keep an eye on things
 
-- A dot on a tab means its session printed something while you were not looking.
-- `Ctrl+Alt+O` opens **Supervision**: every session, whether its process runs, when its terminal last printed, its processor and memory use, its runs and how each ended ([supervision](supervision.md)).
-- Notifications tell you when an agent exits with an error or prints in a session nobody is watching ([notifications](notifications.md)).
-- For Claude Code, turn on its adapter in **Settings → Integrations**, then choose it in the Claude Code profile (**Settings → Agents → Adapter**), to see when a turn runs, ends, or waits for an approval ([agent integrations](agent-integrations.md)). Adapters only observe: nothing in Agent Bridge approves or answers for an agent.
+- A dot on a tab means that its session printed something while you were not looking.
+- **Supervision** (`Ctrl+Alt+O`) shows every session: its process, its last output, its processor and memory use, and how each run ended.
+- Notifications tell you when an agent exits with an error or prints in a session nobody is watching ([supervision and notifications](supervision.md)).
 
-`Ctrl+Shift+P` (`Cmd+Shift+P` on macOS) lists every command with its shortcut ([keyboard shortcuts](keyboard-shortcuts.md)); on macOS, `Ctrl` in the shortcuts above is `Cmd` and `Alt` is `Option`.
+`Ctrl+Shift+P` lists every command. On macOS, read `Cmd` for `Ctrl` and `Option` for `Alt` in these shortcuts.
 
 ## 7. Stop
 
@@ -76,12 +69,11 @@ The Git panel (`Ctrl+Alt+G`) shows what each agent changed in its working tree. 
 agent-bridge stop
 ```
 
-stops every session and Agent Bridge, after asking when sessions are still running. Sessions and their screens are kept; the next start shows them as they were, without relaunching any agent.
+This ends every session and Agent Bridge, after asking if any still runs. Sessions keep their last screen. The next start shows them again, without starting any agent.
 
-## Where to go next
+<a id="where-to-go-next"></a>
+## Next
 
 - [Workspace](workspace.md): groups, tabs, layouts, search and export.
-- [Git integration](git-integration.md) and [working trees](worktrees.md).
-- [Data management](data-management.md): what Agent Bridge stores and how to remove it.
+- [Sessions](session-lifecycle.md): what survives a closed browser, a stop or a crash.
 - [Troubleshooting](troubleshooting.md), when something does not work.
-- [Integration API](integration-api.md), to read Agent Bridge from your own programs.

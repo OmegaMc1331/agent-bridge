@@ -1,90 +1,98 @@
-# Agent profiles
+# Agents and custom profiles
 
-An agent profile says how to start one command-line agent: a name, a command, optional arguments and optional environment variables. Profiles are managed in **Settings → Agents** or through `/api/v1/agents`.
+An agent profile says how to start one command-line agent: a name, a command, and optional arguments and environment variables. A profile can start any program that runs in a terminal, including a shell. Manage profiles in **Settings → Agents**.
 
-Agent Bridge does not install agents, manage their accounts or know anything about how they work. A profile can start any program that runs in a terminal, including a shell.
+Agent Bridge does not install agents or manage their accounts. Install each one with its own installer, and sign in to it once in a regular terminal.
 
 ## Built-in profiles
 
-On first start, Agent Bridge creates five profiles:
+| Profile | Command | Agent state | Project |
+|---|---|---|---|
+| Claude Code | `claude` | [Adapter](agent-integrations.md#claude-code), supported | <https://github.com/anthropics/claude-code> |
+| Codex | `codex` | [Adapter](agent-integrations.md#codex-cli), experimental | <https://github.com/openai/codex> |
+| OpenCode | `opencode` | [Adapter](agent-integrations.md#opencode), experimental | <https://github.com/sst/opencode> |
+| Gemini CLI | `gemini` | Unknown: no adapter | <https://github.com/google-gemini/gemini-cli> |
+| Antigravity | `agy` | Unknown: no adapter | <https://antigravity.google/product/antigravity-cli> |
 
-| Profile | Command | Project |
-|---|---|---|
-| Codex | `codex` | <https://github.com/openai/codex> |
-| Claude Code | `claude` | <https://github.com/anthropics/claude-code> |
-| OpenCode | `opencode` | <https://github.com/sst/opencode> |
-| Gemini CLI | `gemini` | <https://github.com/google-gemini/gemini-cli> |
-| Antigravity | `agy` | <https://antigravity.google/product/antigravity-cli> |
+They have **no arguments and no variables**: each agent starts as if you had typed its name, with its own login and permission prompts. You can edit or delete them. Settings offers a deleted one again under *Built-in agents not in your list*.
 
-They have **no arguments and no environment variables**: each agent starts exactly as if you had typed its name in a terminal, with its own defaults, its own login and its own permission prompts. They are ordinary profiles that you can edit or delete. A deleted built-in profile is not recreated; Settings offers it under "Built-in agents not in your list".
-
-Install each agent with its own installer, and sign in with it once in a regular terminal if it asks you to. Settings marks a profile whose command cannot be found. When the command of a built-in profile is not found, the message says where to get the agent (`` `agy` was not found in PATH; install Antigravity from https://antigravity.google/product/antigravity-cli ``), and **New session** links to that page.
+How far each agent was tested with a real account is in [platform support](platform-support.md#agents).
 
 ### Antigravity
 
-The Antigravity profile starts Google's Antigravity CLI, `agy`, in its interactive mode, in the session's project folder or working tree. It is a profile like the others, not an [adapter](agent-integrations.md): Agent Bridge runs `agy` in a terminal and supervises the process, and knows nothing of what the agent is doing, so the agent's state stays unknown. Antigravity keeps its own sign-in with Google, its workspace trust question, its permission prompts and modes, its settings (`~/.gemini/antigravity-cli/settings.json`) and its keys; Agent Bridge adds no argument (no `--print`, no `--mode`, no `--dangerously-skip-permissions`) and does not run `agy acp`. Install it with the [installer Google documents](https://antigravity.google/docs/cli/getting-started/) (`%LOCALAPPDATA%\agy\bin\agy.exe` on Windows, `~/.local/bin/agy` on Linux and macOS) and make sure that folder is on the `PATH` Agent Bridge starts with. Antigravity CLI is not Gemini CLI: both profiles exist side by side.
+This profile starts Google's Antigravity CLI, `agy`, which is not Gemini CLI. It keeps its own sign-in, workspace trust question and permission prompts, and Agent Bridge adds no argument to it. [Install it as Google documents](https://antigravity.google/docs/cli/getting-started/), and make sure its folder is on the `PATH` that Agent Bridge starts with.
 
 ### Built-in profiles added by a later version
 
-A version that brings a new built-in profile adds it to an existing installation once, on its first start: 1.0.0-rc.2 adds Antigravity to databases created by earlier versions. The profile is not added if you already have a profile with its id (`antigravity`) or one that runs the same program (any profile whose command is `agy`, or a path to a program named `agy`): yours is kept as it is, and Settings offers the built-in one under "Built-in agents not in your list". Which additions were made is recorded in the database (the `antigravity_profile_seeded` entry of the `metadata` table, next to `profiles_seeded` for the first four), so a built-in profile you delete afterwards, Antigravity included, stays deleted. Nothing else changes: other profiles, sessions and their launch settings are left as they are, and the schema stays at version 5.
+A new built-in profile is added to an existing installation once. It is not added if you already have a profile with its id or one that runs the same program. A built-in profile you delete stays deleted.
+
+## Custom profiles
+
+In **Settings → Agents**, add a profile with a name and a command. Some examples:
+
+| Name | Command | Arguments |
+|---|---|---|
+| Codex, another model | `codex` | `--model`, `<model name>` |
+| Shell | `bash` (Linux, macOS) or `pwsh` (Windows) | |
+| Local script | `./scripts/agent.sh`, relative to each project | |
 
 ## Fields
 
 | Field | Rules |
 |---|---|
-| Name | 1–80 characters, no control characters. |
-| Id | Derived from the name when the profile is created (`My Agent` → `my-agent`, `my-agent-2`, …), then fixed. Lowercase letters, digits and hyphens, at most 48 characters. |
-| Command | A program name looked up on `PATH`, or a path to a program. At most 1,024 characters, no control characters. |
-| Arguments | One per line in the editor, passed to the program exactly as written, without a shell. At most 64 arguments of 4,096 characters, no line breaks or NUL characters. |
-| Environment variables | Added on top of your environment. Names are letters, digits and `_`, not starting with a digit. At most 64 variables, values up to 8,192 characters. |
-| Adapter | Optional: the [adapter](agent-integrations.md) that reports the agent's state for this profile's sessions, if it is turned on. None by default. |
-| Reviewed | Profiles you create are reviewed. An [imported](profile-format.md) profile is not, and cannot start a session until you review it. |
+| Name | 1 to 80 characters. |
+| Id | Made from the name when the profile is created, then fixed: `My Agent` becomes `my-agent`. |
+| Command | A program name looked up on `PATH`, or a path. |
+| Arguments | One per line, passed exactly as written, without a shell. At most 64. |
+| Environment variables | Added to your environment. At most 64. |
+| Adapter | Optional: the [adapter](agent-integrations.md) that reports what the agent is doing. None by default. |
 
-Environment variables in a profile are stored in plain text in the local database. Keep API keys and tokens out of them: agents read their own credentials from their own configuration, and anything set in the shell you start Agent Bridge from is inherited anyway.
+**Do not put API keys or tokens in environment variables.** They are stored in plain text in the local database. Agents read their credentials from their own configuration, and inherit what is set in the shell you start Agent Bridge from.
 
 ## How the command is found
 
-- **A bare name** (`codex`) is looked up in the directories of `PATH`, in order. A `PATH` set in the profile's environment is used instead of yours. Relative `PATH` entries are ignored, and the project directory is never searched, so a repository cannot substitute its own program.
-- **A path** (anything containing a `/`, or a `\` on Windows) is used as given. A relative path is resolved against the project directory when a session starts.
-- **Windows** accepts `.exe`, `.com`, `.cmd` and `.bat` files. A name without an extension is tried with each of those, in the order given by `PATHEXT`. Other file types (for example `.ps1` or `.js`) cannot be started directly; make the profile run the interpreter instead (`powershell` with `-File script.ps1`, or `node` with `script.js`).
-- **Unix** requires the file to be executable.
+- **A name** (`codex`) is looked up on `PATH`, never in the project folder, so that a repository cannot substitute its own program.
+- **A path** is used as given. A relative path starts from the project folder.
+- **On Windows**, `.exe`, `.com`, `.cmd` and `.bat` files can be started. For another type, run its interpreter: `powershell` with `-File script.ps1`, or `node` with `script.js`.
+- **On Linux and macOS**, the file must be executable.
 
-Settings and `POST /api/v1/agents/{id}/validate` show where the command resolves (`available`, with the path and whether it is a native program or a batch script), or why it cannot (`not_found`, `invalid`). The check runs from your home directory; a relative path is checked again against the project when a session starts. If the program cannot be started, the session is created in the `failed` state with the reason, and nothing runs.
-
-## Windows `.cmd` launchers
-
-Package managers such as npm install command-line tools on Windows as `.cmd` scripts (`%APPDATA%\npm\codex.cmd`). Windows can only run those through `cmd.exe`, which parses the command line again with its own rules. Agent Bridge runs them as:
-
-```
-"C:\Windows\System32\cmd.exe" /d /s /v:off /e:on /c ""C:\...\codex.cmd" arg1 "arg 2""
-```
-
-- `cmd.exe` is taken from the system directory, not from `ComSpec` or `PATH`.
-- `/d` skips `AutoRun` commands from the registry; `/v:off` disables delayed `!` expansion.
-- Every argument that contains anything other than letters, digits and `# $ * + - . / : ? @ \ _` is quoted, so `&`, `|`, `<`, `>`, `^` and `(` are passed as text.
-- Characters that `cmd.exe` interprets even inside quotes (`%` and `!`), double quotes, line breaks and NUL are **refused** for batch scripts, in the script path and in the arguments. The session fails with a message naming the argument, rather than running something different from what you wrote. If you need such an argument, point the profile at the agent's real executable (for example `node` with the script path the `.cmd` file runs).
-
-Native programs get a command line quoted with the Microsoft C runtime rules, so arguments arrive exactly as written.
+Settings marks a profile whose command cannot be found. A session that cannot start its program ends as `failed`, with the reason.
 
 ## What a session receives
 
-When a session starts, the profile is copied into the session's launch configuration (see [session-lifecycle.md](session-lifecycle.md)). The program runs:
+The program runs in the project folder or working tree you chose, with:
 
-- in the project directory;
-- with your environment, plus the profile's variables, plus `TERM=xterm-256color`, `COLORTERM=truecolor`, `TERM_PROGRAM=AgentBridge`, `TERM_PROGRAM_VERSION` and `AGENT_BRIDGE_SESSION_ID`;
-- without the variables that describe the terminal Agent Bridge was started from (`TMUX`, `VSCODE_*`, `WT_SESSION`, `ITERM_*`, `COLUMNS`, `LINES`, …), unless the profile sets them;
-- with **exactly the profile's arguments**. Agent Bridge never adds arguments, in particular none that skip approvals or sandboxes. If you want an agent to run with different permissions, write those arguments in the profile yourself, knowing what they do. The only exception is an [adapter](agent-integrations.md) you turned on for the profile, which adds the one option or variable it documents and the run's adapter credential (`AGENT_BRIDGE_URL`, `AGENT_BRIDGE_ADAPTER`, `AGENT_BRIDGE_ADAPTER_TOKEN`, `AGENT_BRIDGE_SESSION_ID`, `AGENT_BRIDGE_EXECUTION_ID`).
+- **exactly the profile's arguments.** Agent Bridge never adds any, and none that skip approvals. To run an agent with other permissions, write its arguments in the profile yourself, knowing what they do. The one exception is an [adapter](agent-integrations.md) you turned on, which adds what it documents;
+- your environment and the profile's variables, plus `TERM=xterm-256color`, `COLORTERM=truecolor`, `TERM_PROGRAM=AgentBridge`, `TERM_PROGRAM_VERSION` and `AGENT_BRIDGE_SESSION_ID`;
+- without the variables that describe the terminal Agent Bridge was started from, such as `TMUX`, `VSCODE_*` and `WT_SESSION`, unless the profile sets them.
 
-## Custom profiles
+## Windows `.cmd` launchers
 
-Some examples:
+npm installs command-line tools on Windows as `.cmd` scripts, which only `cmd.exe` can run. Agent Bridge quotes their arguments so that characters such as `&` and `|` arrive as text.
 
-| Name | Command | Arguments |
-|---|---|---|
-| Codex, another model | `codex` | `--model`, `<model name>` |
-| Shell | `bash` (Unix) or `pwsh` (Windows) | |
-| Aider | `aider` | |
-| Local script | `./scripts/agent.sh` (relative to each project) | |
+It refuses arguments that hold `%`, `!`, double quotes or line breaks, because `cmd.exe` would change them. The session then fails with a message that names the argument. To use such an argument, point the profile at the real program, for example `node` with the script that the `.cmd` file runs.
+
+## Sharing profiles
+
+**Export** writes a profile to a file, `<profile>.agent-profile.json`:
+
+- *Portable*, the default, holds the name, the program's file name, the names of the variables without their values, and the adapter. No argument and no value leaves your computer.
+- *Custom* adds only what you pick, field by field. You see the file before it is saved.
+
+![Exporting a profile: the portable file, with every value set to null and no argument, and a note for what was left out](images/profile-export.png)
+
+**Import** shows what the profile would run before creating it, and runs nothing. An imported profile cannot start a session until you **review** it. The review shows the program, arguments, variable names and adapter; choose **Allow this profile** only if you trust them, because Agent Bridge does not sandbox what a profile runs. Changing what an imported profile runs asks for a new review.
+
+![Importing a profile: the name, the program and that it was not found on this computer, its arguments, the variable names, the value to fill in, no adapter, and the warnings, before anything is created](images/profile-import.png)
+
+From the command line:
+
+```sh
+agent-bridge profiles export reviewer -o reviewer.agent-profile.json
+agent-bridge profiles import reviewer.agent-profile.json
+```
+
+The file format and the API are described in [portable profiles](profile-format.md).
 
 ## API
 
@@ -92,8 +100,9 @@ Some examples:
 |---|---|
 | `GET /api/v1/agents` | Profiles, each with `availability`. |
 | `POST /api/v1/agents` | `{"name", "command", "args"?, "env"?, "adapter"?, "id"?}` |
-| `GET, PUT, DELETE /api/v1/agents/{id}` | `PUT` takes the same body as `POST` (without `id`). |
+| `GET, PUT, DELETE /api/v1/agents/{id}` | `PUT` takes the same body as `POST`, without `id`. |
 | `POST /api/v1/agents/validate` | `{"command", "env"?}`: check a command before saving. |
-| `POST /api/v1/agents/{id}/validate` | Check a saved profile again (for example after installing the agent). |
+| `POST /api/v1/agents/{id}/validate` | Check a saved profile again, for example after installing the agent. |
 | `GET /api/v1/agents/presets` | The built-in profiles. |
-| `GET /api/v1/agents/{id}/export`, `POST /api/v1/agents/import/preview`, `POST /api/v1/agents/import`, `POST /api/v1/agents/{id}/verify` | [Portable profiles](profile-format.md#api). |
+
+These routes belong to the interface; [integration tokens](api-authentication.md) cannot use them.

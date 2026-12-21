@@ -1,115 +1,93 @@
-# Supervision
+# Supervision and notifications
 
-Supervision shows, in one place, what every session is doing as far as Agent Bridge can observe it: whether its process runs, when its terminal last printed, how much processor time and memory its processes use, how its runs ended, and what happened in its working tree. It is **passive**: it observes and reports, and never stops, restarts, answers or types into an agent. Nothing it shows comes from reading what an agent prints.
+Supervision shows what every session is doing, in one place, and notifications tell you when something needs you. Both only observe: they never stop, restart, answer or type into an agent, and never read what it prints.
 
-It works the same for every command-line program you run in Agent Bridge, Codex, Claude Code, OpenCode, Gemini CLI, Antigravity or a shell, because it relies on the operating system and the terminal, not on the agent.
+<a id="in-the-interface"></a><a id="states"></a>
+## The Supervision view
 
-## In the interface
-
-The view switch at the left of the toolbar shows one of three views. The terminals stay connected and keep their state while another view is shown; output that arrives meanwhile counts as unseen, exactly as for a hidden tab.
-
-**Supervision** (`Ctrl+Alt+O`) is a table of all sessions with counts above it (running, printing now, quiet, no output, stopped, failed, unread):
-
-| Column | What it shows |
-|---|---|
-| Session | Name and project; a blue dot when it has output you have not seen. |
-| Process | Starting, running, stopping, exited, failed or interrupted; for an exit nobody asked for, how it ended. |
-| Terminal | *Output now* (printed during the last 10 seconds), *Quiet*, *No output* (nothing for the silence threshold) or *Not running*, and how long ago it last printed. |
-| CPU, Memory | See [resource-monitoring.md](resource-monitoring.md). "—" when not measured, never 0. |
-| Run | The run number and how long it has been running, or when it ended. |
-| Branch | The branch of the working tree when the run started, or *folder missing*. |
-| Agent | *Unknown*: no integration reports what the agent itself is doing (see [Agent integrations](#agent-integrations)). |
+`Ctrl+Alt+O` opens a table of every session.
 
 ![The Supervision view: seven sessions with their process state, terminal activity, CPU, memory, run and branch, and the details of a load test using 196% of one core, with its CPU and memory over five minutes and its runs](images/supervision.png)
 
-Columns sort when their header is selected; CPU and memory start with the largest value, and sessions without figures stay last. The filter above the table narrows by name, profile or branch, and by state (running, no recent output, needing attention, not running). Rows are reachable with the keyboard: `Tab` to the table, arrows to move, `Enter` to select.
+| Column | What it shows |
+|---|---|
+| Process | Whether the process runs, and how it ended. |
+| Terminal | *Output now*, *Quiet*, *No output* or *Not running*, and when it last printed. |
+| CPU, Memory | What its processes use on this computer. "—" means not measured, never zero. |
+| Run | The number of the run, and how long it has lasted. |
+| Branch | The branch of its working tree when the run started. |
+| Agent | What the agent says it is doing, through an [adapter](agent-integrations.md); otherwise *Unknown*. |
 
-Selecting a session opens its details: when it last printed and last received input, the agent state, the reading of its resources, CPU and memory over the last five minutes or hour, and its **runs**. **Open terminal** shows the session's existing terminal; it never creates a session.
+Select a session to see its resources over time and its runs. **Open terminal** goes to its terminal.
 
-![The terminal of the Rate limits session after Open terminal in its supervision details: the same PowerShell session, still running, showing its earlier git status output, with no new session created](images/supervision-open-terminal.png)
+**Agent Bridge never guesses.** *No output* means only that the terminal printed nothing: the agent may be thinking, waiting for a model, or waiting for you. Git changes are shown for a working tree, never for an agent, because several programs can write in it.
 
-**Activity** (`Ctrl+Alt+Y`) is the [event](supervision-events.md) timeline, newest first, filtered by category, severity, session and text. **Load older events** reads further back. **Export** downloads what the filters select as JSON or CSV.
+<a id="git"></a>
+## Runs
+
+Each start of a session is a run, with the reason it ended:
+
+| Reason | Meaning |
+|---|---|
+| `user_stop`, `restart` | You asked for it. This is never shown as a crash. |
+| `daemon_shutdown` | Agent Bridge was stopped. |
+| `process_exit` | The program ended by itself, with the code or signal shown. |
+| `launch_failed` | The program could not start. |
+| `daemon_lost` | Agent Bridge was killed or the computer restarted. No exit code is made up. |
+
+## Activity
+
+`Ctrl+Alt+Y` opens the timeline of [events](supervision-events.md): starts, exits, silences, Git changes and agent reports, recorded even with no window open. Filter it by category, severity, session or text. **Export** saves what is shown as JSON or CSV.
 
 ![The Activity view: sessions starting, working trees added, unread output, a stop requested by the user, a restart, an exit with code 3 marked as a warning, and two silences of 30 seconds, with the category, severity, session and text filters above](images/activity.png)
 
-The **bell** opens the [notification center](notifications.md).
+## Processor and memory
 
-**Settings → Supervision** holds:
+- **CPU** is a percentage of one logical processor: 250% is two and a half processors.
+- **Memory** adds up the resident memory of the session's processes. Memory they share is counted in each.
+- An asterisk means that some processes could not be read.
 
-- the silence threshold: 30 seconds, 1, 5 (default), 10 or 30 minutes;
-- resource measurement (on by default);
-- desktop notifications (off by default);
-- how long history is kept: 7, 14, 30 (default) or 90 days;
-- the notification rules.
+Only processes on this computer that belong to the session are counted, not a remote model, and not a helper that left the session. **Settings → Supervision → Measure CPU and memory** turns the measurement off. How it is measured is in [supervision events and API](supervision-events.md#resource-figures).
 
-Every action is also in the command palette: show supervision, show activity, show session details, show execution history, filter sessions, refresh resource metrics, show notifications, mark all notifications read, export activity as JSON or CSV, open notification settings.
+## Notifications
 
-## States
+A notification appears in the notification center (the bell in the toolbar), as a message at the bottom of a window in view, and on the desktop if you allow it. Selecting it opens the session's terminal.
 
-Agent Bridge keeps three kinds of state apart and never derives one from another:
+![The notification center open over the Activity view: seven unread notifications, an exit with code 3 marked as a warning and new output in six sessions, with desktop notifications off and a Turn on button](images/notifications.png)
 
-- **Process state** comes from the process itself: started, running, stopping, exited with a code or a signal, failed to start, or interrupted (Agent Bridge stopped before it could see the end).
-- **Terminal activity** comes from the time of the last output, measured on the monotonic clock: printing now, quiet, or no output for the silence threshold. A process that prints nothing for an hour is still running; supervision says *No output*, not *stopped* or *blocked*, because a silent agent may be thinking, waiting for a remote model, or waiting for you, and Agent Bridge cannot tell which.
-- **Agent state** comes from the agent, through an [adapter](agent-integrations.md) you turned on (v0.5.0). Without one it is *unknown*. Agent Bridge never guesses it from the terminal.
+### Rules
 
-## Runs
+**Settings → Supervision → Notification rules** decides what notifies you. These rules exist from the start:
 
-Each start of a session is a **run**, numbered from 1 per session. A run records the profile and program names (never the arguments), the working tree and branch, the process id, when it started and ended, and why it ended:
-
-| Stop reason | Meaning |
+| Rule | On by default |
 |---|---|
-| `user_stop` | You stopped it. Whatever code the process returns, this is not a crash. |
-| `restart` | You restarted it; the next run follows. |
-| `daemon_shutdown` | Agent Bridge was stopped. |
-| `process_exit` | The program ended by itself, with the recorded code or signal. |
-| `launch_failed` | The program could not be started; the error is recorded. |
-| `daemon_lost` | Agent Bridge was killed or the computer restarted while it ran. The run is *interrupted*, with no exit code: none is made up. |
+| Unexpected exit or failed start | Yes |
+| New output in a session nobody is viewing (at most once a minute per session) | Yes |
+| A working tree in use is missing | Yes |
+| A Git operation failed | Yes |
+| No output for the silence threshold | No |
+| CPU above 200%, or memory above 2048 MiB, for 30 seconds | No |
+| An agent asked for approval, is waiting for input, or reported a failed or completed turn | No |
 
-Runs are kept after the session is deleted, with the names they had (see [Retention](supervision-events.md#guarantees)).
+You can edit a rule, limit it to a project, working tree, profile or session, set a minimum time between two notifications, and add your own. **Restore defaults** resets the built-in rules and keeps yours. The rules about agents need an [adapter](agent-integrations.md).
 
-## Git
+### Desktop notifications
 
-Supervision watches the working trees of running sessions (and those someone looked at in the last minute) through the existing [repository monitor](architecture.md#git), and reads their status at background priority through the shared Git reads, so supervision never adds Git processes that a request for the same status would not run. A change records `git_status_changed`, `git_head_changed` or `git_branch_changed` **for the working tree**.
+They are off until you turn them on in **Settings → Supervision** or in the notification center, and allow them in the browser. They appear only while an Agent Bridge page is open and out of view. They hold a title and a summary, never what a terminal shows. If the browser refused them, allow them again in its site settings.
 
-Git changes are never attributed to a session or an agent. Several programs can write in one working tree (two sessions, an editor, a build), and Agent Bridge has no way to know which one changed a file. The Activity view shows them with the working tree's name; a session's own filter shows the events of its runs, not the Git changes of its folder.
+## Settings
 
-## Architecture
+| Setting | Values | Default |
+|---|---|---|
+| Silence threshold | 30 seconds, 1, 5, 10 or 30 minutes | 5 minutes |
+| Measure CPU and memory | On, off | On |
+| Desktop notifications | On, off | Off |
+| History kept | 7, 14, 30 or 90 days | 30 days |
 
-All of supervision runs in the daemon (`crates/bridge-daemon/src/supervision/`), so it works with no window open:
+Events, runs and notifications are kept for that time, and up to a maximum number ([data management](data-management.md)). The CPU and memory curves are lost when Agent Bridge stops.
 
-- **Runs** are created when a session's process is launched and finished when it exits, keyed by the session and the runtime instance, so the exit of a run that was restarted closes that run and not the next one.
-- **Activity**: a task checks every two seconds the monotonic time of each running session's last output and records silences and their end.
-- **Resources**: one sampler task for all sessions (see [resource-monitoring.md](resource-monitoring.md)).
-- **Events** go through a bounded queue to one writer task that stores them in batches, evaluates the notification rules and announces both on the event stream (see [supervision-events.md](supervision-events.md#guarantees)).
-- **Persistence**: four tables in schema 4 (see [migration-v0.4.0.md](migration-v0.4.0.md)).
+<a id="agent-integrations"></a><a id="api"></a><a id="architecture"></a><a id="limits"></a>
+## More
 
-Nothing in supervision is on the path of terminal output: the PTY reader only updates an atomic timestamp, and events from the terminal side are dropped rather than waited for when the queue is full. The terminal fidelity and throughput tests run with supervision active.
-
-In the web interface, `stores/supervision.ts` holds the views' state, the timeline (at most 2,000 events in memory, merged by sequence), notifications and rules; `features/supervision/` holds the views, the notification center and the desktop notification coordination.
-
-## API
-
-All routes need a signed-in browser or the CLI token.
-
-| Method and path | Purpose |
-|---|---|
-| `GET /api/v1/supervision` | Every session with process state, terminal activity, resources, latest run and agent state; counts; journal counters; sampling method. Reading it marks resource figures as viewed (two-second sampling). |
-| `GET /api/v1/supervision/sessions/{id}/metrics?range=5m\|1h` | Latest sample and history. |
-| `GET /api/v1/supervision/sessions/{id}/executions?limit=` | Runs, newest first (at most 200), also for a session that was deleted; `404` only for an id that has neither a session nor runs. |
-| `GET /api/v1/supervision/events`, `.../events/export`, `.../catalog` | See [supervision-events.md](supervision-events.md#api). |
-| Notifications and rules | See [notifications.md](notifications.md#api). |
-
-Supervision settings are part of `GET`/`PATCH /api/v1/preferences` (`supervision.silence_seconds`, `resource_sampling`, `desktop_notifications`, `retention_days`); values outside the choices above are refused.
-
-## Agent integrations
-
-Since v0.5.0, an adapter can report what an agent is doing: a turn running, waiting for input, waiting for an approval, turn completed, failed. Adapters are off by default and turned on per profile; the built-in ones (Claude Code, and Codex CLI and OpenCode as experimental) change no file of the agent's own configuration. The reported state is shown next to process state and terminal activity, labelled with the adapter that reported it, and never replaces them. See [agent-integrations.md](agent-integrations.md) and [adapter-protocol.md](adapter-protocol.md).
-
-## Limits
-
-- Agent state is unknown for a session whose profile has no adapter turned on, and is only as reliable as what the agent reports (above).
-- *No output* means only that: a silent agent may be working, waiting for a model or waiting for you.
-- Resource figures cover the processes Agent Bridge started and their descendants on this computer; a process that leaves the session's job, session or process group is not counted ([details](resource-monitoring.md#which-processes-belong-to-a-session)).
-- Git changes are attributed to working trees, never to agents.
-- Resource histories live in memory and are lost when Agent Bridge stops; events, runs and notifications are kept.
-- Desktop notifications depend on the browser's permission and on a page of Agent Bridge being open; with no page open, notifications wait in the center.
+- [Agent integrations](agent-integrations.md): let an agent report its state.
+- [Supervision events and API](supervision-events.md): the event catalog, its guarantees, and the routes of the API.
